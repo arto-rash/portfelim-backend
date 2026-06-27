@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+FROM php:8.3-fpm-bookworm
+
+# PHP extensions (the mlocati helper pulls in all the apt libraries automatically)
+COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/bin/
+RUN install-php-extensions pdo_pgsql pgsql mbstring bcmath gd zip intl exif \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends nginx supervisor gettext-base \
+    && rm -rf /var/lib/apt/lists/*
+
+# Composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+# Install PHP dependencies first for better layer caching
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts --no-progress
+
+# Application source
+COPY . .
+
+# Finalize autoloader + writable dirs
+RUN composer dump-autoload --optimize --no-dev --no-interaction \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache
+
+# Runtime config
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-app.ini
+COPY docker/nginx.conf.template /etc/nginx/templates/app.conf.template
+COPY docker/supervisord.conf /etc/supervisor/conf.d/app.conf
+COPY docker/start.sh /usr/local/bin/start.sh
+RUN chmod +x /usr/local/bin/start.sh \
+    && rm -f /etc/nginx/sites-enabled/default
+
+EXPOSE 8080
+CMD ["/usr/local/bin/start.sh"]

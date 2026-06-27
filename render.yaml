@@ -1,0 +1,63 @@
+# Render Blueprint. You can either:
+#   (a) push this repo and create the service via "New > Blueprint", or
+#   (b) create a "New > Web Service" manually and set the same env vars in the dashboard.
+# Secrets (sync: false) are NOT stored here — Render will prompt you for them.
+services:
+  - type: web
+    name: farida-ai-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /up
+    autoDeploy: true
+    envVars:
+      - key: APP_NAME
+        value: FaridaAI
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false           # paste output of: php artisan key:generate --show
+      - key: APP_URL
+        sync: false           # e.g. https://farida-ai-backend.onrender.com
+      - key: FRONTEND_URL
+        sync: false           # your Vercel URL, e.g. https://farida-ai-frontend.vercel.app
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: error
+      # ---- Database (Neon) ----
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_URL
+        sync: false           # full Neon connection string (postgresql://...?sslmode=require)
+      - key: DB_SSLMODE
+        value: require
+      # ---- Stateless-friendly drivers (no extra infra needed) ----
+      - key: SESSION_DRIVER
+        value: cookie
+      - key: CACHE_STORE
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: FILESYSTEM_DISK
+        value: local
+      # ---- OpenRouter ----
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: google/gemini-2.5-flash
+      - key: OPENROUTER_PDF_ENGINE
+        value: native
+      - key: OPENROUTER_TIMEOUT
+        value: "240"
+      # ---- Credits ----
+      - key: CREDITS_COST_PER_QUESTION
+        value: "1"
+      - key: CREDITS_MIN_COST
+        value: "1"
+      - key: CREDITS_SIGNUP_BONUS
+        value: "20"
+      - key: CREDITS_MAX_QUESTIONS
+        value: "50"
