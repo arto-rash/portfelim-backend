@@ -32,12 +32,16 @@ class Document extends Model
 
     public function isImage(): bool
     {
-        return str_starts_with((string) $this->mime_type, 'image/');
+        // Fall back to the file extension — some servers report uploads as
+        // application/octet-stream, which would otherwise hide the file from the AI.
+        return str_starts_with((string) $this->mime_type, 'image/')
+            || (bool) preg_match('/\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i', (string) $this->original_name);
     }
 
     public function isPdf(): bool
     {
-        return $this->mime_type === 'application/pdf';
+        return $this->mime_type === 'application/pdf'
+            || str_ends_with(strtolower((string) $this->original_name), '.pdf');
     }
 
     public function isUrl(): bool

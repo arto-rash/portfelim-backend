@@ -180,6 +180,7 @@ class OpenRouterService
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
+        $attached = 0; // how many documents actually contributed content
 
         foreach ($documents as $document) {
             // DOCX/PPTX/URL resources contribute pre-extracted text (the model can't
@@ -190,6 +191,7 @@ class OpenRouterService
                     'type' => 'text',
                     'text' => "Material from \"{$label}\":\n".$document->extracted_text,
                 ];
+                $attached++;
 
                 continue;
             }
@@ -197,26 +199,32 @@ class OpenRouterService
             $absolutePath = Storage::disk('local')->path($document->path);
 
             if (! is_file($absolutePath)) {
-                continue;
+                continue; // file gone (e.g. ephemeral disk wiped on restart) — handled below
             }
 
             $base64 = base64_encode((string) file_get_contents($absolutePath));
-            $dataUrl = 'data:'.$document->mime_type.';base64,'.$base64;
+            $mime = $document->isPdf() ? 'application/pdf' : ($document->mime_type ?: 'application/octet-stream');
+            $dataUrl = 'data:'.$mime.';base64,'.$base64;
 
             if ($document->isImage()) {
-                $content[] = [
-                    'type' => 'image_url',
-                    'image_url' => ['url' => $dataUrl],
-                ];
+                $content[] = ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]];
+                $attached++;
             } elseif ($document->isPdf()) {
                 $content[] = [
                     'type' => 'file',
-                    'file' => [
-                        'filename' => $document->original_name,
-                        'file_data' => $dataUrl,
-                    ],
+                    'file' => ['filename' => $document->original_name, 'file_data' => $dataUrl],
                 ];
+                $attached++;
             }
+        }
+
+        // The teacher attached material but we couldn't include ANY of it — fail
+        // loudly instead of letting the model invent an unrelated topic.
+        if ($documents->isNotEmpty() && $attached === 0) {
+            throw new RuntimeException(
+                "We couldn't read any of your uploaded material — the file may not have been saved or its "
+                .'format is unsupported. Please re-upload the file and try again.',
+            );
         }
 
         return $content;
