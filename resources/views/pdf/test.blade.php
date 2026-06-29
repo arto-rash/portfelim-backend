@@ -5,7 +5,7 @@
     <style>
         * { font-family: DejaVu Sans, sans-serif; }
         body { font-size: 13.5px; color: #111; line-height: 1.5; }
-        img.math { height: 16px; vertical-align: -0.25em; }
+        img.math { vertical-align: -0.15em; }
         sup, sub { font-size: 0.75em; }
         ul { list-style: disc; padding-left: 18px; margin: 3px 0; }
         ol { list-style: decimal; padding-left: 18px; margin: 3px 0; }

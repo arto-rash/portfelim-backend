@@ -135,8 +135,11 @@ class ExamMarkup
 
     private static function mathUrl(string $latex): string
     {
+        // Inline (text) style so fractions/sums stay compact; dpi tuned so the
+        // formula's natural size matches the ~13.5px body text (no forced height,
+        // which used to squash tall formulas and balloon simple ones).
         $base = (string) config('services.math.render_url', 'https://latex.codecogs.com/png.image?');
 
-        return $base.rawurlencode('\dpi{120}\bg{white} '.$latex);
+        return $base.rawurlencode('\inline\dpi{100}\bg{white} '.$latex);
     }
 }
