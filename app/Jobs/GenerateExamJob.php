@@ -21,9 +21,18 @@ class GenerateExamJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 1;
+    // Retry a few times: a *caught* generation error fails fast (handle() catches
+    // it and marks the set failed without re-throwing), so extra tries only kick
+    // in when the worker itself is interrupted — e.g. the host restarts/spins the
+    // container down mid-job (common on free hosting). Then the job is re-run on
+    // the next boot and completes instead of being lost.
+    public int $tries = 3;
 
-    public int $timeout = 600;
+    public int $backoff = 15;
+
+    // Must stay below the queue's retry_after (config/queue.php) so a job that is
+    // still running is never released to a second worker.
+    public int $timeout = 300;
 
     public function __construct(
         public int $questionSetId,
