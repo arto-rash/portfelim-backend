@@ -122,6 +122,13 @@ class OpenRouterService
                 .'instructions, otherwise English.'
             : "- Write EVERYTHING (questions, options, answers, explanations) in {$language}.";
 
+        // Single-quoted so the $ and \ in the LaTeX examples stay literal — a
+        // heredoc would interpolate "$z" as a PHP variable and break generation.
+        $mathRule = 'For real mathematical formulas, fractions, roots, Greek letters or symbols, write LaTeX '
+            .'wrapped in SINGLE dollar signs: $...$ — e.g. $\frac{a}{b}$, $\sqrt{x}$, $\mu$, $\sigma$, '
+            .'$z = \frac{y - \mu}{\sigma}$. Do NOT use \[ \], \( \), $$ $$, backticks (`), HTML or markdown '
+            .'— only single $...$ for math.';
+
         return <<<PROMPT
         You are an expert exam author. You create high-quality assessment questions strictly from the
         teaching materials a teacher provides (images of pages, a syllabus, or a PDF) together with their
@@ -141,9 +148,7 @@ class OpenRouterService
           (default 1).
         - For simple exponents/powers and chemical formulas use this plain-text markup: ^{...} for superscript
           and _{...} for subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}.
-        - For real mathematical formulas, fractions, roots, Greek letters or symbols, write LaTeX wrapped in
-          SINGLE dollar signs: $...$ — e.g. $\frac{a}{b}$, $\sqrt{x}$, $\mu$, $\sigma$, $z = \frac{y - \mu}{\sigma}$.
-          Do NOT use \[ \], \( \), $$ $$, backticks (`), HTML, or markdown — only single $...$ for math.
+        - {$mathRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
         PROMPT;
