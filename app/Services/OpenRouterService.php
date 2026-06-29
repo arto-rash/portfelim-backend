@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Document;
+use App\Support\ExamMarkup;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -51,14 +53,22 @@ class OpenRouterService
             ]];
         }
 
-        $response = Http::withHeaders([
-            'Authorization' => 'Bearer '.$apiKey,
-            'HTTP-Referer' => (string) config('services.openrouter.site_url'),
-            'X-Title' => (string) config('services.openrouter.app_name'),
-        ])
-            ->timeout((int) config('services.openrouter.timeout', 240))
-            ->acceptJson()
-            ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])
+                ->connectTimeout(15) // fail fast on DNS/connection problems
+                ->timeout((int) config('services.openrouter.timeout', 240))
+                ->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException $e) {
+            throw new RuntimeException(
+                'The AI service took too long to respond. Large PDFs are slow to read — try a smaller or '
+                .'lower-resolution file, fewer questions, or fewer variants.',
+            );
+        }
 
         if ($response->failed()) {
             $message = $response->json('error.message') ?? $response->body();
@@ -80,6 +90,7 @@ class OpenRouterService
 
         return [
             'model' => $response->json('model') ?? $model,
+            'language' => is_string($parsed['language'] ?? null) ? trim($parsed['language']) : '',
             'questions' => $this->normalizeQuestions($questions),
         ];
     }
@@ -98,15 +109,26 @@ class OpenRouterService
         return min(32000, 1500 + ($totalQuestions * 500));
     }
 
+    private function isAuto(string $language): bool
+    {
+        return strtolower(trim($language)) === 'auto';
+    }
+
     private function systemPrompt(string $language, int $numMcq, int $numOpen): string
     {
+        $langRule = $this->isAuto($language)
+            ? '- Detect the primary language of the teaching materials and write EVERYTHING (questions, options, '
+                ."answers, explanations) in that SAME language. With no materials, use the language of the teacher's "
+                .'instructions, otherwise English.'
+            : "- Write EVERYTHING (questions, options, answers, explanations) in {$language}.";
+
         return <<<PROMPT
         You are an expert exam author. You create high-quality assessment questions strictly from the
         teaching materials a teacher provides (images of pages, a syllabus, or a PDF) together with their
         instructions.
 
         Rules:
-        - Write EVERYTHING (questions, options, answers, explanations) in {$language}.
+        {$langRule}
         - Produce EXACTLY {$numMcq} multiple-choice question(s) (type "mcq") and EXACTLY {$numOpen} open-ended
           question(s) (type "open").
         - For each "mcq": provide exactly 4 plausible options, with EXACTLY ONE correct. The "answer" field
@@ -117,6 +139,9 @@ class OpenRouterService
           teacher's topic/instructions.
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
           (default 1).
+        - For exponents/powers and chemical formulas use this plain-text markup: ^{...} for superscript and
+          _{...} for subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Do NOT use HTML or LaTeX.
+        - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
         PROMPT;
     }
@@ -132,8 +157,11 @@ class OpenRouterService
         int $numOpen,
         ?string $instructions,
     ): array {
-        $intro = "Generate {$numMcq} multiple-choice and {$numOpen} open-ended questions in {$language} "
-            ."based on the attached teaching material.";
+        $intro = $this->isAuto($language)
+            ? "Generate {$numMcq} multiple-choice and {$numOpen} open-ended questions based on the attached "
+                .'teaching material, written in the same language as that material.'
+            : "Generate {$numMcq} multiple-choice and {$numOpen} open-ended questions in {$language} "
+                .'based on the attached teaching material.';
 
         if (! empty($instructions)) {
             $intro .= "\n\nTeacher's additional instructions:\n".$instructions;
@@ -146,6 +174,18 @@ class OpenRouterService
         $content = [['type' => 'text', 'text' => $intro]];
 
         foreach ($documents as $document) {
+            // DOCX/PPTX/URL resources contribute pre-extracted text (the model can't
+            // read those formats), while images and PDFs are sent as binaries.
+            if ($document->isTextResource()) {
+                $label = $document->title ?: $document->original_name;
+                $content[] = [
+                    'type' => 'text',
+                    'text' => "Material from \"{$label}\":\n".$document->extracted_text,
+                ];
+
+                continue;
+            }
+
             $absolutePath = Storage::disk('local')->path($document->path);
 
             if (! is_file($absolutePath)) {
@@ -185,6 +225,7 @@ class OpenRouterService
                     'type' => 'object',
                     'additionalProperties' => false,
                     'properties' => [
+                        'language' => ['type' => 'string'],
                         'questions' => [
                             'type' => 'array',
                             'items' => [
@@ -202,7 +243,7 @@ class OpenRouterService
                             ],
                         ],
                     ],
-                    'required' => ['questions'],
+                    'required' => ['language', 'questions'],
                 ],
             ],
         ];
@@ -240,15 +281,20 @@ class OpenRouterService
 
             $type = ($q['type'] ?? 'open') === 'mcq' ? 'mcq' : 'open';
             $options = $type === 'mcq' && is_array($q['options'] ?? null)
-                ? array_values(array_filter(array_map('strval', $q['options']), fn ($o) => $o !== ''))
+                ? array_values(array_filter(
+                    array_map(fn ($o) => ExamMarkup::stripCodeFences((string) $o), $q['options']),
+                    fn ($o) => $o !== '',
+                ))
                 : [];
+
+            $explanation = isset($q['explanation']) ? ExamMarkup::stripCodeFences((string) $q['explanation']) : '';
 
             $normalized[] = [
                 'type' => $type,
-                'prompt' => (string) $q['prompt'],
+                'prompt' => ExamMarkup::stripCodeFences((string) $q['prompt']),
                 'options' => $options,
-                'answer' => isset($q['answer']) ? (string) $q['answer'] : '',
-                'explanation' => isset($q['explanation']) ? (string) $q['explanation'] : null,
+                'answer' => isset($q['answer']) ? ExamMarkup::stripCodeFences((string) $q['answer']) : '',
+                'explanation' => $explanation !== '' ? $explanation : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
             ];
         }

@@ -24,6 +24,7 @@ class AuthController extends Controller
             'email' => $data['email'],
             'password' => $data['password'],
             'credits' => 0,
+            'is_admin' => $data['email'] === config('services.admin.email'),
         ]);
 
         $bonus = (int) config('credits.signup_bonus', 0);

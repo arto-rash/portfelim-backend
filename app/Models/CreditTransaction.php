@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CreditTransaction extends Model
 {
     public const TYPE_SPEND = 'spend';
+
     public const TYPE_TOPUP = 'topup';
 
     protected function casts(): array

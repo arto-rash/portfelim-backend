@@ -24,8 +24,9 @@ server {
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         include fastcgi_params;
-        # Allow long AI generation requests to complete.
-        fastcgi_read_timeout 300;
+        # Allow long AI generation requests to complete (several variants = several
+        # sequential model calls). PHP itself runs uncapped for generation.
+        fastcgi_read_timeout 600;
         fastcgi_buffers 16 16k;
         fastcgi_buffer_size 32k;
     }

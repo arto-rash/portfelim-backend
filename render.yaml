@@ -40,7 +40,7 @@ services:
       - key: CACHE_STORE
         value: file
       - key: QUEUE_CONNECTION
-        value: sync
+        value: database          # async exam generation; worker runs via supervisor
       - key: FILESYSTEM_DISK
         value: local
       # ---- OpenRouter ----

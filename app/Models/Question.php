@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Question extends Model
 {
     public const TYPE_MCQ = 'mcq';
+
     public const TYPE_OPEN = 'open';
 
     protected function casts(): array

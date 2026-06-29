@@ -3,15 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\GenerateExamJob;
 use App\Models\Document;
 use App\Models\QuestionSet;
-use App\Services\OpenRouterService;
+use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 class QuestionSetController extends Controller
 {
@@ -35,7 +36,7 @@ class QuestionSetController extends Controller
     /**
      * Upload material + generate an editable question set.
      */
-    public function store(Request $request, OpenRouterService $ai): JsonResponse
+    public function store(Request $request, ResourceExtractor $extractor): JsonResponse
     {
         $maxQuestions = (int) config('credits.max_questions_per_set', 50);
 
@@ -45,8 +46,11 @@ class QuestionSetController extends Controller
             'num_mcq' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
             'num_open' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
             'instructions' => ['nullable', 'string', 'max:5000'],
+            'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'document_ids' => ['nullable', 'array', 'max:20'],
+            'document_ids.*' => ['integer'],
             'files' => ['nullable', 'array', 'max:20'],
-            'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf', 'max:20480'],
+            'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,docx,pptx', 'max:20480'],
         ]);
 
         $total = $data['num_mcq'] + $data['num_open'];
@@ -78,72 +82,82 @@ class QuestionSetController extends Controller
             ], 402);
         }
 
-        // Persist uploads first so the AI service can read them off disk.
-        $documents = collect();
+        // Existing library resources the teacher picked (their own or admin-global).
+        $existing = collect();
+        if (! empty($data['document_ids'])) {
+            $existing = Document::query()
+                ->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('is_global', true))
+                ->whereIn('id', $data['document_ids'])
+                ->get();
+        }
+
+        // New uploads — persisted and added to the teacher's library (extract text for docx/pptx).
+        $newDocs = collect();
         foreach ($request->file('files', []) as $file) {
             $path = $file->store('documents/'.$user->id, 'local');
-            $documents->push(Document::create([
+            $newDocs->push(Document::create([
                 'user_id' => $user->id,
+                'title' => $file->getClientOriginalName(),
+                'kind' => 'file',
                 'path' => $path,
                 'original_name' => $file->getClientOriginalName(),
                 'mime_type' => $file->getMimeType() ?? $file->getClientMimeType(),
                 'size' => $file->getSize(),
+                'extracted_text' => $extractor->fromFile(
+                    Storage::disk('local')->path($path),
+                    $file->getClientOriginalName(),
+                ),
             ]));
         }
 
-        try {
-            $result = $ai->generateQuestions(
-                $documents,
-                $data['language'],
-                $data['num_mcq'],
-                $data['num_open'],
-                $data['instructions'] ?? null,
-            );
-        } catch (Throwable $e) {
-            // Generation failed: clean up files and do NOT charge the teacher.
-            foreach ($documents as $doc) {
+        $documents = $existing->concat($newDocs);
+        $documentIds = $documents->pluck('id')->all();
+
+        $numVariants = (int) ($data['num_variants'] ?? 1);
+        $groupId = (string) Str::uuid();
+        $variants = [];
+
+        // Create each variant up front in "processing" status with credits reserved,
+        // then generate it in the background — the slow model call must not block the
+        // request. The dashboard shows progress and the job marks each completed/failed.
+        for ($v = 1; $v <= $numVariants; $v++) {
+            if ($user->credits < $cost) {
+                break;
+            }
+
+            $set = DB::transaction(function () use ($user, $data, $documentIds, $cost, $groupId, $v) {
+                $set = $user->questionSets()->create([
+                    'title' => $data['title'],
+                    'language' => $data['language'], // requested (may be "auto"); the job resolves it
+                    'instructions' => $data['instructions'] ?? null,
+                    'group_id' => $groupId,
+                    'variant_number' => $v,
+                    'num_mcq' => $data['num_mcq'],
+                    'num_open' => $data['num_open'],
+                    'status' => QuestionSet::STATUS_PROCESSING,
+                    'credits_spent' => $cost,
+                ]);
+
+                $set->documents()->attach($documentIds);
+                $user->spendCredits($cost, 'Generating "'.$data['title'].'" — variant '.$v);
+
+                return $set;
+            });
+
+            GenerateExamJob::dispatch($set->id, $data['language']);
+            $variants[] = $set;
+        }
+
+        if (empty($variants)) {
+            foreach ($newDocs as $doc) {
                 Storage::disk('local')->delete($doc->path);
                 $doc->delete();
             }
 
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => 'Not enough credits to start generation.'], 402);
         }
 
-        $set = DB::transaction(function () use ($user, $data, $documents, $result, $cost) {
-            $set = $user->questionSets()->create([
-                'title' => $data['title'],
-                'language' => $data['language'],
-                'instructions' => $data['instructions'] ?? null,
-                'num_mcq' => $data['num_mcq'],
-                'num_open' => $data['num_open'],
-                'status' => QuestionSet::STATUS_COMPLETED,
-                'credits_spent' => $cost,
-                'model_used' => $result['model'],
-            ]);
-
-            $documents->each(fn (Document $doc) => $doc->update(['question_set_id' => $set->id]));
-
-            foreach ($result['questions'] as $i => $q) {
-                $set->questions()->create([
-                    'type' => $q['type'],
-                    'position' => $i + 1,
-                    'prompt' => $q['prompt'],
-                    'options' => $q['options'],
-                    'answer' => $q['answer'],
-                    'explanation' => $q['explanation'],
-                    'points' => $q['points'],
-                ]);
-            }
-
-            $user->spendCredits(
-                $cost,
-                'Generated "'.$data['title'].'" ('.count($result['questions']).' questions)',
-            );
-
-            return $set;
-        });
-
-        return response()->json($set->load('questions'), 201);
+        return response()->json(['group_id' => $groupId, 'variants' => $variants], 201);
     }
 
     /**
@@ -202,14 +216,9 @@ class QuestionSetController extends Controller
 
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $set = $request->user()->questionSets()->with('documents')->findOrFail($id);
+        $set = $request->user()->questionSets()->findOrFail($id);
 
-        foreach ($set->documents as $doc) {
-            Storage::disk('local')->delete($doc->path);
-            $doc->delete();
-        }
-
-        $set->delete(); // cascades questions
+        $set->delete(); // cascades questions + pivot links; library resources are kept
 
         return response()->json(['message' => 'Deleted.']);
     }

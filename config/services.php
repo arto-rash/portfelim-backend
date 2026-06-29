@@ -35,6 +35,18 @@ return [
         ],
     ],
 
+    // The user promoted to admin (can manage the shared/global resource library).
+    'admin' => [
+        'email' => env('ADMIN_EMAIL', 'rashid.artoghrul@gmail.com'),
+    ],
+
+    // External LaTeX -> image renderer used for $...$ equations in PDF/DOCX exports.
+    // Sup/sub render offline; only full equations hit this. Swap for a self-hosted
+    // renderer by setting MATH_RENDER_URL (must accept a url-encoded LaTeX suffix).
+    'math' => [
+        'render_url' => env('MATH_RENDER_URL', 'https://latex.codecogs.com/png.image?'),
+    ],
+
     'openrouter' => [
         'key' => env('OPENROUTER_API_KEY'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),

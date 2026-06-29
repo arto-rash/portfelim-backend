@@ -16,7 +16,10 @@ return [
 
     'exposed_headers' => [],
 
-    'max_age' => 0,
+    // Cache the CORS preflight for 24h so the browser stops sending an OPTIONS
+    // request before every API call (a non-simple cross-origin request is always
+    // preflighted once; this removes the repeats).
+    'max_age' => 86400,
 
     'supports_credentials' => false,
 

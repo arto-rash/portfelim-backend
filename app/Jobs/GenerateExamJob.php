@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\QuestionSet;
+use App\Services\OpenRouterService;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * Generates one exam (variant) in the background. The QuestionSet is created up
+ * front in `processing` status with credits already reserved; this fills in the
+ * questions and marks it `completed`, or marks it `failed` and refunds.
+ */
+class GenerateExamJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $tries = 1;
+
+    public int $timeout = 600;
+
+    public function __construct(
+        public int $questionSetId,
+        public string $requestedLanguage,
+    ) {}
+
+    public function handle(OpenRouterService $ai): void
+    {
+        $set = QuestionSet::with('documents')->find($this->questionSetId);
+        if (! $set || $set->status !== QuestionSet::STATUS_PROCESSING) {
+            return;
+        }
+
+        try {
+            $result = $ai->generateQuestions(
+                $set->documents,
+                $this->requestedLanguage,
+                $set->num_mcq,
+                $set->num_open,
+                $set->instructions,
+            );
+        } catch (Throwable $e) {
+            $this->failSet($set, $e->getMessage());
+
+            return;
+        }
+
+        $language = strtolower(trim($this->requestedLanguage)) === 'auto'
+            ? ($result['language'] ?: 'English')
+            : $this->requestedLanguage;
+
+        DB::transaction(function () use ($set, $result, $language) {
+            foreach ($result['questions'] as $i => $q) {
+                $set->questions()->create([
+                    'type' => $q['type'],
+                    'position' => $i + 1,
+                    'prompt' => $q['prompt'],
+                    'options' => $q['options'],
+                    'answer' => $q['answer'],
+                    'explanation' => $q['explanation'],
+                    'points' => $q['points'],
+                ]);
+            }
+
+            $set->update([
+                'status' => QuestionSet::STATUS_COMPLETED,
+                'language' => $language,
+                'model_used' => $result['model'],
+                'error_message' => null,
+            ]);
+        });
+    }
+
+    public function failed(Throwable $e): void
+    {
+        $set = QuestionSet::find($this->questionSetId);
+        if ($set) {
+            $this->failSet($set, $e->getMessage());
+        }
+    }
+
+    private function failSet(QuestionSet $set, string $message): void
+    {
+        DB::transaction(function () use ($set, $message) {
+            // Refund the reserved credits (only once).
+            if ($set->status === QuestionSet::STATUS_PROCESSING && $set->credits_spent > 0 && $set->user) {
+                $set->user->grantCredits($set->credits_spent, 'Refund — generation failed: "'.$set->title.'"');
+            }
+
+            $set->update([
+                'status' => QuestionSet::STATUS_FAILED,
+                'error_message' => mb_substr($message, 0, 500),
+            ]);
+        });
+    }
+}
