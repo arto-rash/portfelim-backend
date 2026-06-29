@@ -139,8 +139,11 @@ class OpenRouterService
           teacher's topic/instructions.
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
           (default 1).
-        - For exponents/powers and chemical formulas use this plain-text markup: ^{...} for superscript and
-          _{...} for subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Do NOT use HTML or LaTeX.
+        - For simple exponents/powers and chemical formulas use this plain-text markup: ^{...} for superscript
+          and _{...} for subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}.
+        - For real mathematical formulas, fractions, roots, Greek letters or symbols, write LaTeX wrapped in
+          SINGLE dollar signs: $...$ — e.g. $\frac{a}{b}$, $\sqrt{x}$, $\mu$, $\sigma$, $z = \frac{y - \mu}{\sigma}$.
+          Do NOT use \[ \], \( \), $$ $$, backticks (`), HTML, or markdown — only single $...$ for math.
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
         PROMPT;

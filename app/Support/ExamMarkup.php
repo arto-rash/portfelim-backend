@@ -24,7 +24,7 @@ class ExamMarkup
             return '';
         }
 
-        $source = self::stripCodeFences($source);
+        $source = self::normalizeMarkup($source);
 
         // 1) Pull out $...$ math first so its raw LaTeX is never escaped or
         //    treated as sup/sub. Replace each with a null-byte placeholder.
@@ -59,7 +59,7 @@ class ExamMarkup
 
     public static function hasMath(string $source): bool
     {
-        return (bool) preg_match('/\$(.+?)\$/s', $source);
+        return (bool) preg_match('/\$(.+?)\$/s', self::normalizeMarkup($source));
     }
 
     /** Remove markdown code fences (```lang … ```) the model occasionally wraps content in. */
@@ -68,6 +68,23 @@ class ExamMarkup
         $source = preg_replace('/```[a-zA-Z0-9]*\n?/', '', $source) ?? $source;
 
         return trim(str_replace('```', '', $source));
+    }
+
+    /**
+     * Normalize the many ways the model writes math into our canonical $...$ form:
+     * strips code fences + stray backticks and rewrites \[ \], \( \) and $$ $$ to $ $.
+     */
+    public static function normalizeMarkup(string $source): string
+    {
+        $source = self::stripCodeFences($source);
+        $source = str_replace('`', '', $source);
+
+        $toDollar = fn (array $m): string => '$'.$m[1].'$';
+        $source = preg_replace_callback('/\$\$(.+?)\$\$/s', $toDollar, $source) ?? $source;
+        $source = preg_replace_callback('/\\\\\[(.+?)\\\\\]/s', $toDollar, $source) ?? $source;
+        $source = preg_replace_callback('/\\\\\((.+?)\\\\\)/s', $toDollar, $source) ?? $source;
+
+        return $source;
     }
 
     /**
