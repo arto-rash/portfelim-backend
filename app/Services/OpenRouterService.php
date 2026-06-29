@@ -124,10 +124,14 @@ class OpenRouterService
 
         // Single-quoted so the $ and \ in the LaTeX examples stay literal — a
         // heredoc would interpolate "$z" as a PHP variable and break generation.
-        $mathRule = 'For real mathematical formulas, fractions, roots, Greek letters or symbols, write LaTeX '
-            .'wrapped in SINGLE dollar signs: $...$ — e.g. $\frac{a}{b}$, $\sqrt{x}$, $\mu$, $\sigma$, '
-            .'$z = \frac{y - \mu}{\sigma}$. Do NOT use \[ \], \( \), $$ $$, backticks (`), HTML or markdown '
-            .'— only single $...$ for math.';
+        $mathRule = 'Whenever a question, option or answer contains a mathematical FORMULA — anything with a '
+            .'fraction, root, summation, integral, a Greek letter, a bar/hat over a symbol, or a variable that '
+            .'carries a subscript/superscript — write that ENTIRE formula as ONE LaTeX expression inside single '
+            .'dollar signs $...$. Subscripts use _ and superscripts use ^. Examples (note y_i, not "yi"): '
+            .'$\bar{y} = \frac{1}{n}\sum_{i=1}^{n} y_i$, $s = \sqrt{\frac{\sum_{i=1}^{n}(y_i - \bar{y})^2}{n-1}}$, '
+            .'$z = \frac{y - \mu}{\sigma}$. Never write an index or power as plain text (write $y_i$ not '
+            .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ — do NOT mix plain text with LaTeX '
+            .'inside it, and never use \[ \], \( \), $$ $$, backticks, HTML or markdown.';
 
         return <<<PROMPT
         You are an expert exam author. You create high-quality assessment questions strictly from the
@@ -146,8 +150,9 @@ class OpenRouterService
           teacher's topic/instructions.
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
           (default 1).
-        - For simple exponents/powers and chemical formulas use this plain-text markup: ^{...} for superscript
-          and _{...} for subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}.
+        - For a SINGLE standalone superscript/subscript in ordinary prose, use this lightweight markup:
+          ^{...} superscript and _{...} subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
+          it — never leave an index/power as plain text.
         - {$mathRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
