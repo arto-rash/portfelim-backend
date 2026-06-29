@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\CreditController;
 use App\Http\Controllers\Api\DocxController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\PdfController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\PublicQuizController;
 use App\Http\Controllers\Api\QuestionSetController;
 use App\Http\Controllers\Api\QuizController;
@@ -24,6 +25,7 @@ Route::post('/public/quiz/{id}/submit', [PublicQuizController::class, 'submit'])
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::patch('/profile', [ProfileController::class, 'update']);
 
     Route::get('/credits', [CreditController::class, 'index']);
     Route::post('/credits/topup', [CreditController::class, 'topup']);

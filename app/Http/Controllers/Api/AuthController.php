@@ -16,12 +16,14 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'school' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user = User::create([
             'name' => $data['name'],
             'email' => $data['email'],
+            'school' => $data['school'] ?? null,
             'password' => $data['password'],
             'credits' => 0,
             'is_admin' => $data['email'] === config('services.admin.email'),

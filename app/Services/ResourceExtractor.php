@@ -30,7 +30,7 @@ class ResourceExtractor
     public function fromUrl(string $url): string
     {
         $response = Http::timeout(20)
-            ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; FaridaAI/1.0)'])
+            ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Portfelim/1.0)'])
             ->get($url);
 
         if ($response->failed()) {
