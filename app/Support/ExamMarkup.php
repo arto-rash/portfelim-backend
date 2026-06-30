@@ -159,7 +159,7 @@ class ExamMarkup
                     [$png, $w, $h] = $rendered;
 
                     return self::$imgCache[$latex] = '<img class="math" style="width:'.$w.'px;height:'.$h
-                        .'px;vertical-align:-0.12em" alt="'.$alt.'" src="data:image/png;base64,'
+                        .'px;vertical-align:-0.7em" alt="'.$alt.'" src="data:image/png;base64,'
                         .base64_encode($png).'" />';
                 }
             }
