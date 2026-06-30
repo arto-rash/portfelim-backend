@@ -136,8 +136,9 @@ class ExamMarkup
      * Render one LaTeX snippet to an <img> for the PDF. We fetch the formula at a
      * HIGH dpi for crispness, then display it at 1/3 size — so the image has 3×
      * the pixel density of its on-page size and stays sharp when printed/zoomed.
-     * Inline (text) style keeps fractions/sums compact; the 100-dpi display size
-     * matches the ~13.5px body text. Falls back to the remote URL if the fetch fails.
+     * The white padding CodeCogs adds is trimmed (with GD) so the image bottom is
+     * the actual ink and it sits on the text baseline; very tall formulas are
+     * capped so they can't overlap the line above. Falls back to the remote URL.
      */
     private static function mathImg(string $latex): string
     {
@@ -147,19 +148,19 @@ class ExamMarkup
 
         $renderDpi = 300;
         $displayDpi = 100;
+        $maxHeightPx = 22.0; // ~1.6x the body text — keeps tall formulas off the line above
         $alt = htmlspecialchars($latex, ENT_QUOTES, 'UTF-8');
 
         try {
             $response = Http::connectTimeout(5)->timeout(8)->get(self::mathUrl($latex, $renderDpi));
             if ($response->successful()) {
-                $bytes = $response->body();
-                $size = @getimagesizefromstring($bytes);
-                if ($size && $size[0] > 0) {
-                    $w = round($size[0] * $displayDpi / $renderDpi, 1);
-                    $h = round($size[1] * $displayDpi / $renderDpi, 1);
+                $rendered = self::trimAndSize($response->body(), $renderDpi, $displayDpi, $maxHeightPx);
+                if ($rendered !== null) {
+                    [$png, $w, $h] = $rendered;
 
                     return self::$imgCache[$latex] = '<img class="math" style="width:'.$w.'px;height:'.$h
-                        .'px" alt="'.$alt.'" src="data:image/png;base64,'.base64_encode($bytes).'" />';
+                        .'px;vertical-align:-0.12em" alt="'.$alt.'" src="data:image/png;base64,'
+                        .base64_encode($png).'" />';
                 }
             }
         } catch (\Throwable) {
@@ -168,6 +169,50 @@ class ExamMarkup
 
         return self::$imgCache[$latex] = '<img class="math" alt="'.$alt.'" src="'
             .htmlspecialchars(self::mathUrl($latex, $displayDpi), ENT_QUOTES, 'UTF-8').'" />';
+    }
+
+    /**
+     * Trim the white border from a CodeCogs PNG and compute its on-page size.
+     *
+     * @return array{string, float, float}|null [png bytes, width px, height px]
+     */
+    private static function trimAndSize(string $bytes, int $renderDpi, int $displayDpi, float $maxHeightPx): ?array
+    {
+        $im = @imagecreatefromstring($bytes);
+        if ($im === false) {
+            return null;
+        }
+        if (! imageistruecolor($im)) {
+            imagepalettetotruecolor($im);
+        }
+
+        $cropped = @imagecropauto($im, IMG_CROP_THRESHOLD, 0.5, imagecolorallocate($im, 255, 255, 255));
+        if ($cropped !== false) {
+            imagedestroy($im);
+            $im = $cropped;
+        }
+
+        $pw = imagesx($im);
+        $ph = imagesy($im);
+        if ($pw < 1 || $ph < 1) {
+            imagedestroy($im);
+
+            return null;
+        }
+
+        ob_start();
+        imagepng($im);
+        $png = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $w = $pw * $displayDpi / $renderDpi;
+        $h = $ph * $displayDpi / $renderDpi;
+        if ($h > $maxHeightPx) {
+            $w *= $maxHeightPx / $h;
+            $h = $maxHeightPx;
+        }
+
+        return [$png, round($w, 1), round($h, 1)];
     }
 
     private static function mathUrl(string $latex, int $dpi): string
