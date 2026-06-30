@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\Http;
+
 /**
  * Renders the lightweight exam markup teachers type (and the AI emits) into HTML.
  *
@@ -47,12 +49,11 @@ class ExamMarkup
         $text = nl2br($text);
 
         // 5) Swap the math placeholders for rendered equation images.
-        $text = preg_replace_callback('/\x00M(\d+)\x00/', function (array $m) use ($math): string {
-            $latex = $math[(int) $m[1]] ?? '';
-
-            return '<img class="math" alt="'.htmlspecialchars($latex, ENT_QUOTES, 'UTF-8').'" src="'
-                .htmlspecialchars(self::mathUrl($latex), ENT_QUOTES, 'UTF-8').'" />';
-        }, $text) ?? $text;
+        $text = preg_replace_callback(
+            '/\x00M(\d+)\x00/',
+            fn (array $m): string => self::mathImg($math[(int) $m[1]] ?? ''),
+            $text,
+        ) ?? $text;
 
         return $text;
     }
@@ -111,12 +112,7 @@ class ExamMarkup
 
         $html = preg_replace_callback(
             '/<span[^>]*\bdata-latex="([^"]*)"[^>]*>.*?<\/span>/s',
-            function (array $m): string {
-                $latex = html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
-
-                return '<img class="math" alt="'.htmlspecialchars($latex, ENT_QUOTES, 'UTF-8').'" src="'
-                    .htmlspecialchars(self::mathUrl($latex), ENT_QUOTES, 'UTF-8').'" />';
-            },
+            fn (array $m): string => self::mathImg(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8')),
             $html,
         ) ?? $html;
 
@@ -133,13 +129,51 @@ class ExamMarkup
         );
     }
 
-    private static function mathUrl(string $latex): string
+    /** @var array<string, string> per-request cache of rendered <img> tags (dedupes repeats) */
+    private static array $imgCache = [];
+
+    /**
+     * Render one LaTeX snippet to an <img> for the PDF. We fetch the formula at a
+     * HIGH dpi for crispness, then display it at 1/3 size — so the image has 3×
+     * the pixel density of its on-page size and stays sharp when printed/zoomed.
+     * Inline (text) style keeps fractions/sums compact; the 100-dpi display size
+     * matches the ~13.5px body text. Falls back to the remote URL if the fetch fails.
+     */
+    private static function mathImg(string $latex): string
     {
-        // Inline (text) style so fractions/sums stay compact; dpi tuned so the
-        // formula's natural size matches the ~13.5px body text (no forced height,
-        // which used to squash tall formulas and balloon simple ones).
+        if (isset(self::$imgCache[$latex])) {
+            return self::$imgCache[$latex];
+        }
+
+        $renderDpi = 300;
+        $displayDpi = 100;
+        $alt = htmlspecialchars($latex, ENT_QUOTES, 'UTF-8');
+
+        try {
+            $response = Http::connectTimeout(5)->timeout(8)->get(self::mathUrl($latex, $renderDpi));
+            if ($response->successful()) {
+                $bytes = $response->body();
+                $size = @getimagesizefromstring($bytes);
+                if ($size && $size[0] > 0) {
+                    $w = round($size[0] * $displayDpi / $renderDpi, 1);
+                    $h = round($size[1] * $displayDpi / $renderDpi, 1);
+
+                    return self::$imgCache[$latex] = '<img class="math" style="width:'.$w.'px;height:'.$h
+                        .'px" alt="'.$alt.'" src="data:image/png;base64,'.base64_encode($bytes).'" />';
+                }
+            }
+        } catch (\Throwable) {
+            // fall through to the remote URL below
+        }
+
+        return self::$imgCache[$latex] = '<img class="math" alt="'.$alt.'" src="'
+            .htmlspecialchars(self::mathUrl($latex, $displayDpi), ENT_QUOTES, 'UTF-8').'" />';
+    }
+
+    private static function mathUrl(string $latex, int $dpi): string
+    {
         $base = (string) config('services.math.render_url', 'https://latex.codecogs.com/png.image?');
 
-        return $base.rawurlencode('\inline\dpi{100}\bg{white} '.$latex);
+        return $base.rawurlencode('\inline\dpi{'.$dpi.'}\bg{white} '.$latex);
     }
 }
