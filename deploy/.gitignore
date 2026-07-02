@@ -1,0 +1,3 @@
+# Secrets — never commit the filled-in versions
+.env
+rclone.conf

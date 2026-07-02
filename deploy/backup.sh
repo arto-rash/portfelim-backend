@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Nightly DB dump + uploads archive -> Cloudflare R2. Cron as the `deploy` user.
+# Retains 30 days of each. rclone remote "r2" is defined in
+# /home/deploy/.config/rclone/rclone.conf (see rclone.conf.example).
+set -euo pipefail
+
+DIR=/opt/portfelim/deploy
+CFG=/home/deploy/.config/rclone/rclone.conf
+COMPOSE="docker compose -f $DIR/docker-compose.prod.yml"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+
+DB_DATABASE="$(grep -E '^DB_DATABASE=' "$DIR/.env" | cut -d= -f2-)"
+DB_USERNAME="$(grep -E '^DB_USERNAME=' "$DIR/.env" | cut -d= -f2-)"
+
+echo "==> dumping database"
+$COMPOSE exec -T db pg_dump -U "$DB_USERNAME" "$DB_DATABASE" | gzip \
+  | rclone rcat "r2:portfelim-backups/db/db-$STAMP.sql.gz" --config "$CFG"
+
+echo "==> archiving uploads"
+$COMPOSE exec -T app tar -C /var/www/html/storage/app -cf - . | gzip \
+  | rclone rcat "r2:portfelim-files/uploads/uploads-$STAMP.tar.gz" --config "$CFG"
+
+echo "==> pruning archives older than 30 days"
+rclone delete r2:portfelim-backups/db/ --min-age 30d --config "$CFG" || true
+rclone delete r2:portfelim-files/uploads/ --min-age 30d --config "$CFG" || true
+
+echo "backup $STAMP complete"

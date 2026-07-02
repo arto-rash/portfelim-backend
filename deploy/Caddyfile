@@ -1,0 +1,7 @@
+# API_DOMAIN is injected from deploy/.env. Caddy provisions + renews a
+# Let's Encrypt certificate for it automatically (needs ports 80/443 open and
+# DNS pointing at this droplet).
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8080
+}

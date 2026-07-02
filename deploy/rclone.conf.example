@@ -1,0 +1,12 @@
+# Copy to /home/deploy/.config/rclone/rclone.conf on the server and fill in the
+# R2 API token keys (Cloudflare dashboard -> R2 -> Manage R2 API Tokens).
+# The endpoint below is your account's S3 API endpoint.
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id = YOUR_R2_ACCESS_KEY_ID
+secret_access_key = YOUR_R2_SECRET_ACCESS_KEY
+endpoint = https://f36affcc005592ff8a68453c6fed5771.r2.cloudflarestorage.com
+region = auto
+acl = private
+no_check_bucket = true
