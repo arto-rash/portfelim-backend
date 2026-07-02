@@ -3,6 +3,8 @@
 # Retains 30 days of each. rclone remote "r2" is defined in
 # /home/deploy/.config/rclone/rclone.conf (see rclone.conf.example).
 set -euo pipefail
+# cron runs with a minimal PATH; pin it so docker/rclone/gzip are always found.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 DIR=/opt/portfelim/deploy
 CFG=/home/deploy/.config/rclone/rclone.conf
