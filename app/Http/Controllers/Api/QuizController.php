@@ -142,7 +142,7 @@ class QuizController extends Controller
         return [
             'total' => round($sub->score + $openAwarded, 2),
             'total_max' => $sub->max_score + $openMax,
-            'fully_graded' => $open->every(fn ($q) => array_key_exists($q->id, $grades)),
+            'fully_graded' => $sub->isFullyGraded(),
         ];
     }
 

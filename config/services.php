@@ -40,6 +40,12 @@ return [
         'email' => env('ADMIN_EMAIL', 'rashid.artoghrul@gmail.com'),
     ],
 
+    // Teacher premium placement (top of directory searches). Display price only
+    // for now — activation is self-service until a payment provider is wired in.
+    'premium' => [
+        'price_azn' => env('PREMIUM_PRICE_AZN', 5),
+    ],
+
     // External LaTeX -> image renderer used for $...$ equations in PDF/DOCX exports.
     // Sup/sub render offline; only full equations hit this. Swap for a self-hosted
     // renderer by setting MATH_RENDER_URL (must accept a url-encoded LaTeX suffix).

@@ -13,13 +13,18 @@ class ProfileController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'school' => ['nullable', 'string', 'max:255'],
+            'organization' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'current_password' => ['required_with:password', 'current_password'],
         ]);
 
         $user = $request->user();
         $user->name = $data['name'];
-        $user->school = $data['school'] ?? null;
+        if ($user->isHirer()) {
+            $user->organization = $data['organization'] ?? $user->organization;
+        } else {
+            $user->school = $data['school'] ?? null;
+        }
 
         if (! empty($data['password'])) {
             // The model casts 'password' as 'hashed', so assigning the plain

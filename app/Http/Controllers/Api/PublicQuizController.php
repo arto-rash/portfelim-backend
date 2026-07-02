@@ -52,6 +52,9 @@ class PublicQuizController extends Controller
 
         $submission = QuizSubmission::create([
             'quiz_id' => $quiz->id,
+            // Attribute to the viewer's account when a token is sent along;
+            // the anonymous flow stays exactly as before (null).
+            'user_id' => auth('sanctum')->user()?->id,
             'question_set_id' => $set->id,
             'token' => (string) Str::uuid(),
             'student_name' => $data['name'],

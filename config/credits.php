@@ -23,4 +23,23 @@ return [
     // Hard caps to keep a single request (and its token cost) bounded.
     'max_questions_per_set' => (int) env('CREDITS_MAX_QUESTIONS', 50),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Credit packs (self-service purchase)
+    |--------------------------------------------------------------------------
+    |
+    | A low-commitment entry price plus larger packs that reward buying more
+    | via BONUS credits (feels generous, not "cheaper"). `credits` is the base
+    | amount paid for; `bonus` is granted on top; the teacher receives
+    | credits + bonus. Effective rate falls with size (0.10 -> 0.09 -> 0.067
+    | AZN/credit) so bulk clearly wins without a scary sticker price.
+    | There is no real payment step yet — grants are instant; a provider later
+    | confirms `price_azn` before granting (see CreditController::purchase).
+    */
+    'packs' => [
+        ['id' => 'starter', 'credits' => 10, 'bonus' => 0, 'price_azn' => 1],
+        ['id' => 'teacher', 'credits' => 100, 'bonus' => 10, 'price_azn' => 10, 'popular' => true],
+        ['id' => 'pro', 'credits' => 500, 'bonus' => 100, 'price_azn' => 40, 'best_value' => true],
+    ],
+
 ];

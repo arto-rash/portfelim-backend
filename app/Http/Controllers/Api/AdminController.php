@@ -4,8 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Document;
+use App\Models\JobApplication;
+use App\Models\JobPost;
+use App\Models\Purchase;
+use App\Models\Quiz;
 use App\Models\QuestionSet;
+use App\Models\TeacherProfile;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +30,192 @@ class AdminController extends Controller
             'sets' => QuestionSet::count(),
             'global_resources' => Document::where('is_global', true)->count(),
         ]);
+    }
+
+    /** Platform-wide overview powering the admin dashboard. */
+    public function overview(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $byRole = User::query()
+            ->selectRaw('role, count(*) as total')
+            ->groupBy('role')
+            ->pluck('total', 'role');
+
+        $premiumCount = TeacherProfile::where('premium_until', '>', now())->count();
+        $price = (int) config('services.premium.price_azn', 5);
+
+        return response()->json([
+            'users' => [
+                'total' => User::count(),
+                'teachers' => (int) ($byRole['teacher'] ?? 0),
+                'hirers' => (int) ($byRole['hirer'] ?? 0),
+                'students' => (int) ($byRole['student'] ?? 0),
+                'admins' => User::where('is_admin', true)->count(),
+                'new_this_week' => User::where('created_at', '>=', now()->subDays(7))->count(),
+            ],
+            'content' => [
+                'exams' => QuestionSet::count(),
+                'quizzes' => Quiz::count(),
+                'public_profiles' => TeacherProfile::where('is_public', true)->count(),
+                'global_resources' => Document::where('is_global', true)->count(),
+            ],
+            'jobs' => [
+                'open' => JobPost::where('status', 'open')->count(),
+                'total' => JobPost::count(),
+                'applications' => JobApplication::count(),
+            ],
+            'premium' => [
+                'active' => $premiumCount,
+                'price_azn' => $price,
+                'mrr_azn' => $premiumCount * $price,
+            ],
+            'revenue' => [
+                'total_azn' => round((float) Purchase::sum('amount_azn'), 2),
+                'this_month_azn' => round((float) Purchase::where('created_at', '>=', now()->startOfMonth())->sum('amount_azn'), 2),
+            ],
+            'recent_users' => User::latest()->limit(6)->get(['id', 'name', 'email', 'role', 'created_at']),
+        ]);
+    }
+
+    /**
+     * Revenue report: filterable by date range + kind. Returns a summary
+     * (total AZN + count), a per-day breakdown, and the purchase rows.
+     */
+    public function revenue(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $query = Purchase::query()->with('user:id,name,email');
+
+        if ($from = $request->query('from')) {
+            $query->where('created_at', '>=', Carbon::parse($from)->startOfDay());
+        }
+        if ($to = $request->query('to')) {
+            $query->where('created_at', '<=', Carbon::parse($to)->endOfDay());
+        }
+        if ($kind = $request->query('kind')) {
+            $query->where('kind', $kind);
+        }
+
+        // Summary over the whole filtered set (before pagination).
+        $summary = (clone $query)
+            ->selectRaw('count(*) as count, coalesce(sum(amount_azn), 0) as total')
+            ->first();
+
+        // Per-day totals (portable date grouping) — newest first, cap 60 days.
+        $byDay = (clone $query)
+            ->selectRaw('date(created_at) as day, coalesce(sum(amount_azn), 0) as total, count(*) as count')
+            ->groupByRaw('date(created_at)')
+            ->orderByDesc('day')
+            ->limit(60)
+            ->get()
+            ->map(fn ($row) => [
+                'day' => $row->day,
+                'total_azn' => round((float) $row->total, 2),
+                'count' => (int) $row->count,
+            ]);
+
+        $page = $query->latest()->paginate(25);
+        $page->getCollection()->transform(fn (Purchase $p) => [
+            'id' => $p->id,
+            'kind' => $p->kind,
+            'reference' => $p->reference,
+            'credits' => $p->credits,
+            'amount_azn' => (float) $p->amount_azn,
+            'description' => $p->description,
+            'user' => $p->user ? ['name' => $p->user->name, 'email' => $p->user->email] : null,
+            'created_at' => $p->created_at->toIso8601String(),
+        ]);
+
+        return response()->json([
+            'summary' => [
+                'total_azn' => round((float) $summary->total, 2),
+                'count' => (int) $summary->count,
+            ],
+            'by_day' => $byDay,
+            'purchases' => $page,
+        ]);
+    }
+
+    /** Paginated user list with role filter + name/email search. */
+    public function users(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $query = User::query()->withCount(['questionSets', 'jobPosts']);
+
+        if ($role = $request->query('role')) {
+            $query->where('role', $role);
+        }
+        if ($q = trim((string) $request->query('q'))) {
+            $like = '%'.mb_strtolower($q).'%';
+            $query->where(fn ($w) => $w->whereRaw('lower(name) like ?', [$like])
+                ->orWhereRaw('lower(email) like ?', [$like]));
+        }
+
+        $page = $query->latest()->paginate(20);
+
+        $page->getCollection()->transform(fn (User $u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'role' => $u->role,
+            'is_admin' => $u->is_admin,
+            'credits' => $u->credits,
+            'exams_count' => $u->question_sets_count,
+            'jobs_count' => $u->job_posts_count,
+            'created_at' => $u->created_at->toIso8601String(),
+        ]);
+
+        return response()->json($page);
+    }
+
+    /** Remove a user (cascades their content). Cannot delete self or admins. */
+    public function destroyUser(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $user = User::findOrFail($id);
+        abort_if($user->id === $request->user()->id, 422, 'You cannot delete your own account.');
+        abort_if($user->is_admin, 422, 'Admin accounts cannot be deleted here.');
+
+        $user->delete();
+
+        return response()->json(['message' => 'Deleted.']);
+    }
+
+    /** All job posts across hirers, for moderation. */
+    public function jobs(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $page = JobPost::query()
+            ->with('user:id,name,organization')
+            ->withCount('applications')
+            ->latest()
+            ->paginate(20);
+
+        $page->getCollection()->transform(fn (JobPost $post) => [
+            'id' => $post->id,
+            'title' => $post->title,
+            'organization' => $post->user->organization ?? $post->user->name,
+            'status' => $post->status,
+            'is_open' => $post->isOpen(),
+            'applications_count' => $post->applications_count,
+            'created_at' => $post->created_at->toIso8601String(),
+        ]);
+
+        return response()->json($page);
+    }
+
+    public function destroyJob(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        JobPost::findOrFail($id)->delete();
+
+        return response()->json(['message' => 'Deleted.']);
     }
 
     /** Shared resources every teacher can pick from (the books-library). */
