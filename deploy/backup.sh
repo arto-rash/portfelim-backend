@@ -9,6 +9,10 @@ CFG=/home/deploy/.config/rclone/rclone.conf
 COMPOSE="docker compose -f $DIR/docker-compose.prod.yml"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
+# Run from the compose dir so `docker compose` can resolve relative paths
+# regardless of the caller's cwd (cron uses ~, manual runs may inherit /root).
+cd "$DIR"
+
 DB_DATABASE="$(grep -E '^DB_DATABASE=' "$DIR/.env" | cut -d= -f2-)"
 DB_USERNAME="$(grep -E '^DB_USERNAME=' "$DIR/.env" | cut -d= -f2-)"
 
