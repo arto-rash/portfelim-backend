@@ -9,6 +9,7 @@ use App\Models\RosterStudent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Student dashboard data (routes under role:student).
@@ -69,5 +70,58 @@ class StudentController extends Controller
             'lessons' => $lessons,
             'submissions' => $submissions,
         ]);
+    }
+
+    /**
+     * The linked student's lessons as calendar occurrences for [from, to].
+     * Shaped exactly like the teacher /lessons feed, but the "student" slot
+     * carries the TEACHER — the student calendar is coloured/labelled by teacher.
+     */
+    public function lessons(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date'],
+            'to' => ['required', 'date', 'after:from'],
+        ]);
+
+        $from = Carbon::parse($data['from']);
+        $to = Carbon::parse($data['to']);
+
+        if ($from->diffInDays($to) > 62) {
+            throw ValidationException::withMessages([
+                'to' => ['Window too large (max 62 days).'],
+            ]);
+        }
+
+        $student = $request->user();
+        $occurrences = [];
+
+        $rosterEntries = RosterStudent::query()
+            ->where('linked_user_id', $student->id)
+            ->with('teacher:id,name')
+            ->get();
+
+        foreach ($rosterEntries->groupBy('user_id') as $entries) {
+            $teacher = $entries->first()->teacher;
+            $entryIds = $entries->pluck('id')->all();
+
+            foreach (Lesson::occurrencesBetween($teacher, $from, $to) as $occ) {
+                if (! in_array($occ['student']['id'], $entryIds, true)) {
+                    continue;
+                }
+
+                // The student calendar is coloured/labelled by teacher.
+                $occ['student'] = [
+                    'id' => $teacher->id,
+                    'name' => $teacher->name,
+                    'linked_user_id' => null,
+                ];
+                $occurrences[] = $occ;
+            }
+        }
+
+        usort($occurrences, fn ($a, $b) => strcmp($a['starts_at'], $b['starts_at']));
+
+        return response()->json($occurrences);
     }
 }

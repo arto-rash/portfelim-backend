@@ -114,6 +114,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Student features: dashboard with linked lessons + quiz history.
     Route::middleware('role:student')->group(function () {
         Route::get('/student/overview', [StudentController::class, 'overview']);
+        Route::get('/student/lessons', [StudentController::class, 'lessons']);
     });
 
     // Hirer features: job posts + applicant review.
