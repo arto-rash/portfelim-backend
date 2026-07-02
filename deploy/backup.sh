@@ -23,12 +23,13 @@ DB_USERNAME="$(grep -E '^DB_USERNAME=' "$DIR/.env" | cut -d= -f2-)"
 echo "==> dumping database"
 TMPDB="$(mktemp /tmp/portfelim-db-XXXXXX.sql.gz)"
 trap 'rm -f "$TMPDB" "${TMPF:-}"' EXIT
-$COMPOSE exec -T db pg_dump -U "$DB_USERNAME" "$DB_DATABASE" | gzip > "$TMPDB"
+# </dev/null on exec -T so it never drains the caller's stdin.
+$COMPOSE exec -T db pg_dump -U "$DB_USERNAME" "$DB_DATABASE" </dev/null | gzip > "$TMPDB"
 rclone copyto "$TMPDB" "r2:portfelim-backups/db/db-$STAMP.sql.gz" --config "$CFG"
 
 echo "==> archiving uploads"
 TMPF="$(mktemp /tmp/portfelim-files-XXXXXX.tar.gz)"
-$COMPOSE exec -T app tar -C /var/www/html/storage/app -cf - . | gzip > "$TMPF"
+$COMPOSE exec -T app tar -C /var/www/html/storage/app -cf - . </dev/null | gzip > "$TMPF"
 rclone copyto "$TMPF" "r2:portfelim-files/uploads/uploads-$STAMP.tar.gz" --config "$CFG"
 
 echo "==> pruning archives older than 30 days"
