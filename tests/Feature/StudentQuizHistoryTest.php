@@ -132,7 +132,7 @@ class StudentQuizHistoryTest extends TestCase
     {
         $this->actingAs($this->teacher, 'sanctum')->getJson('/api/student/overview')->assertForbidden();
 
-        $hirer = User::factory()->hirer()->create();
-        $this->actingAs($hirer, 'sanctum')->getJson('/api/student/overview')->assertForbidden();
+        $staff = User::factory()->staff()->create();
+        $this->actingAs($staff, 'sanctum')->getJson('/api/student/overview')->assertForbidden();
     }
 }

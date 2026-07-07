@@ -20,7 +20,7 @@ class ProfileController extends Controller
 
         $user = $request->user();
         $user->name = $data['name'];
-        if ($user->isHirer()) {
+        if ($user->isStaff()) {
             $user->organization = $data['organization'] ?? $user->organization;
         } else {
             $user->school = $data['school'] ?? null;

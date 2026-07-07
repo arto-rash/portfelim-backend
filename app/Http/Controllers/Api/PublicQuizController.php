@@ -3,44 +3,111 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\GradeOpenAnswersJob;
 use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
- * Student-facing quiz at /quiz/{id}. The id identifies the quiz; a separate
- * password (quiz.code) gates entry. Students have no account.
+ * Student-facing assignment runner at /quiz/{id}. Two audiences:
+ *
+ *  LINK share (classroom_id null): anyone with the link; password when
+ *  password_required (the legacy flow — all pre-existing rows). Multiple
+ *  attempts allowed, anonymous or logged-in.
+ *
+ *  CLASS share: logged-in student members only (via linked roster entries),
+ *  no password unless the teacher opted in, ONE attempt with resume.
  */
 class PublicQuizController extends Controller
 {
-    /** Title + status so the student page can render before the password. */
+    /** Status + flags so the runner can render the right entry state. */
     public function info(int $id): JsonResponse
     {
         $quiz = Quiz::findOrFail($id);
 
         return response()->json([
             'title' => $quiz->title,
+            'kind' => $quiz->kind,
             'open' => $quiz->isLive(),
             'expired' => $quiz->isExpired(),
+            'opens_at' => $quiz->opens_at?->toIso8601String(),
+            'not_yet_open' => $quiz->isNotYetOpen(),
+            'expires_at' => $quiz->expires_at?->toIso8601String(),
+            'password_required' => $quiz->password_required,
+            'requires_login' => $quiz->isClassShare(),
+            'show_results' => $quiz->show_results,
         ]);
     }
 
-    /** Verify the password, assign a random (completed) variant, return its questions. */
+    /** Gate entry (see matrix above), assign a variant, return its questions. */
     public function start(Request $request, int $id): JsonResponse
     {
+        $quiz = Quiz::findOrFail($id);
+        $viewer = auth('sanctum')->user();
+
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'password' => ['required', 'string', 'max:50'],
+            'name' => [$viewer ? 'nullable' : 'required', 'string', 'max:120'],
+            'password' => [$quiz->password_required ? 'required' : 'nullable', 'string', 'max:50'],
         ]);
 
-        $quiz = Quiz::findOrFail($id);
-        abort_if($quiz->isExpired(), 403, 'This quiz link has expired.');
-        abort_unless($quiz->is_open, 403, 'This quiz is closed.');
-        abort_unless(strtoupper(trim($data['password'])) === strtoupper((string) $quiz->code), 403, 'Wrong password.');
+        // Gate order: closed → expired → not yet open → audience.
+        abort_unless($quiz->is_open, 403, trans('quiz.closed'));
+        abort_if($quiz->isExpired(), 403, trans('quiz.expired'));
+        abort_if($quiz->isNotYetOpen(), 403, trans('quiz.not_yet_open'));
+
+        if ($quiz->isClassShare()) {
+            abort_if($viewer === null, 401, trans('quiz.login_required'));
+            abort_unless($viewer->role === User::ROLE_STUDENT, 403, trans('quiz.students_only'));
+            abort_unless(
+                $quiz->classroom !== null && $quiz->classroom->hasStudentUser($viewer),
+                403,
+                trans('quiz.not_class_member'),
+            );
+        }
+
+        if ($quiz->password_required) {
+            abort_unless(
+                strtoupper(trim((string) ($data['password'] ?? ''))) === strtoupper((string) $quiz->code),
+                403,
+                trans('quiz.wrong_password'),
+            );
+        }
+
+        // Class assignments: one attempt per student, with resume.
+        if ($quiz->isClassShare() && $viewer) {
+            $existing = QuizSubmission::where('quiz_id', $quiz->id)
+                ->where('user_id', $viewer->id)
+                ->latest()
+                ->first();
+
+            if ($existing !== null && $existing->submitted_at !== null) {
+                $existing->load('questionSet.questions');
+
+                return response()->json([
+                    'message' => trans('quiz.already_submitted'),
+                    'submitted' => true,
+                    ...($quiz->show_results ? $existing->totals() : []),
+                ], 409);
+            }
+
+            if ($existing !== null) {
+                // Resume the started attempt: same token, same variant.
+                $set = QuestionSet::with('questions')->find($existing->question_set_id);
+                if ($set !== null) {
+                    return response()->json([
+                        'token' => $existing->token,
+                        'title' => $quiz->title,
+                        'resumed' => true,
+                        'questions' => $this->questionPayload($set),
+                    ]);
+                }
+            }
+        }
 
         $set = QuestionSet::where('group_id', $quiz->group_id)
             ->where('status', 'completed')
@@ -53,26 +120,18 @@ class PublicQuizController extends Controller
         $submission = QuizSubmission::create([
             'quiz_id' => $quiz->id,
             // Attribute to the viewer's account when a token is sent along;
-            // the anonymous flow stays exactly as before (null).
-            'user_id' => auth('sanctum')->user()?->id,
+            // the anonymous link flow stays exactly as before (null).
+            'user_id' => $viewer?->id,
             'question_set_id' => $set->id,
             'token' => (string) Str::uuid(),
-            'student_name' => $data['name'],
+            'student_name' => trim((string) ($data['name'] ?? '')) ?: $viewer?->name ?? 'Student',
             'max_score' => $set->questions->where('type', 'mcq')->sum('points'),
         ]);
-
-        $questions = $set->questions->map(fn ($q) => [
-            'id' => $q->id,
-            'type' => $q->type,
-            'prompt' => $q->prompt,
-            'options' => $q->options ?? [],
-            'points' => $q->points,
-        ])->values();
 
         return response()->json([
             'token' => $submission->token,
             'title' => $quiz->title,
-            'questions' => $questions,
+            'questions' => $this->questionPayload($set),
         ]);
     }
 
@@ -88,7 +147,7 @@ class PublicQuizController extends Controller
             ->where('token', $data['token'])
             ->firstOrFail();
 
-        abort_if($submission->submitted_at !== null, 409, 'This quiz was already submitted.');
+        abort_if($submission->submitted_at !== null, 409, trans('quiz.already_submitted'));
 
         $set = QuestionSet::with('questions')->findOrFail($submission->question_set_id);
         $answers = $data['answers'] ?? [];
@@ -115,6 +174,33 @@ class PublicQuizController extends Controller
             'submitted_at' => Carbon::now(),
         ]);
 
+        // AI autograding of open answers: opt-in per assignment, silently
+        // skipped when the teacher can't afford it (manual grading remains).
+        $hasOpenAnswers = $set->questions->contains(fn ($q) => $q->type === 'open'
+            && is_string($answers[$q->id] ?? null) && trim($answers[$q->id]) !== '');
+        $gradingCost = (int) config('credits.grading_cost_per_submission', 1);
+
+        if ($quiz->ai_grading && $hasOpenAnswers && ($quiz->user?->credits ?? 0) >= $gradingCost) {
+            $submission->update(['ai_grade_status' => QuizSubmission::AI_QUEUED]);
+            GradeOpenAnswersJob::dispatch($submission->id);
+        }
+
+        if (! $quiz->show_results) {
+            return response()->json(['submitted' => true]);
+        }
+
         return response()->json(['score' => $score, 'max_score' => $max]);
+    }
+
+    /** The student payload never includes answers/explanations. */
+    private function questionPayload(QuestionSet $set)
+    {
+        return $set->questions->map(fn ($q) => [
+            'id' => $q->id,
+            'type' => $q->type,
+            'prompt' => $q->prompt,
+            'options' => $q->options ?? [],
+            'points' => $q->points,
+        ])->values();
     }
 }

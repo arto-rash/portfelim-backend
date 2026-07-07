@@ -46,6 +46,13 @@ return [
         'price_azn' => env('PREMIUM_PRICE_AZN', 5),
     ],
 
+    // Qurum (organization) plan. New qurums start on a free trial; after that
+    // the admin activates the plan manually (payment seam — no provider yet).
+    'org_plan' => [
+        'price_azn' => env('ORG_PLAN_PRICE_AZN', 50),
+        'trial_days' => env('ORG_PLAN_TRIAL_DAYS', 30),
+    ],
+
     // External LaTeX -> image renderer used for $...$ equations in PDF/DOCX exports.
     // Sup/sub render offline; only full equations hit this. Swap for a self-hosted
     // renderer by setting MATH_RENDER_URL (must accept a url-encoded LaTeX suffix).

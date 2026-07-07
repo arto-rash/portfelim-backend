@@ -18,7 +18,7 @@ class AdminConsoleTest extends TestCase
     public function test_overview_reports_platform_metrics(): void
     {
         User::factory()->count(2)->create(); // teachers
-        User::factory()->hirer()->create();
+        User::factory()->staff()->create();
         User::factory()->student()->count(3)->create();
 
         $response = $this->actingAs($this->admin(), 'sanctum')
@@ -27,7 +27,7 @@ class AdminConsoleTest extends TestCase
 
         // 6 created above + the admin itself = 7.
         $this->assertSame(7, $response->json('users.total'));
-        $this->assertSame(1, $response->json('users.hirers'));
+        $this->assertSame(1, $response->json('users.staff'));
         $this->assertSame(3, $response->json('users.students'));
         $this->assertSame(1, $response->json('users.admins'));
         $this->assertSame(0, $response->json('premium.active'));
@@ -37,10 +37,10 @@ class AdminConsoleTest extends TestCase
     public function test_users_list_filters_and_searches(): void
     {
         User::factory()->create(['name' => 'Findme Teacher', 'email' => 'find@example.com']);
-        User::factory()->hirer()->create(['name' => 'Some Hirer']);
+        User::factory()->staff()->create(['name' => 'Some Staff']);
         $admin = $this->admin();
 
-        $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?role=hirer')->json('total'));
+        $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?role=staff')->json('total'));
         $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?q=findme')->json('total'));
     }
 
@@ -58,8 +58,8 @@ class AdminConsoleTest extends TestCase
 
     public function test_admin_can_list_and_delete_jobs(): void
     {
-        $hirer = User::factory()->hirer()->create();
-        $post = $hirer->jobPosts()->create(['title' => 'Math teacher', 'description' => 'desc']);
+        $staff = User::factory()->staff()->create();
+        $post = $staff->jobPosts()->create(['title' => 'Math teacher', 'description' => 'desc']);
 
         $admin = $this->admin();
         $this->actingAs($admin, 'sanctum')->getJson('/api/admin/jobs')
@@ -72,7 +72,7 @@ class AdminConsoleTest extends TestCase
 
     public function test_non_admins_are_forbidden(): void
     {
-        foreach ([User::factory(), User::factory()->hirer(), User::factory()->student()] as $factory) {
+        foreach ([User::factory(), User::factory()->staff(), User::factory()->student()] as $factory) {
             $user = $factory->create();
             $this->actingAs($user, 'sanctum')->getJson('/api/admin/overview')->assertForbidden();
             $this->actingAs($user, 'sanctum')->getJson('/api/admin/users')->assertForbidden();

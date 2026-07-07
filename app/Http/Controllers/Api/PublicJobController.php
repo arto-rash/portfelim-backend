@@ -18,7 +18,7 @@ class PublicJobController extends Controller
         $query = JobPost::query()
             ->where('status', JobPost::STATUS_OPEN)
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
-            ->with('user:id,name,organization');
+            ->with(['user:id,name,organization', 'organization:id,name,slug']);
 
         if ($q = trim((string) $request->query('q'))) {
             $like = '%'.mb_strtolower($q).'%';
@@ -48,7 +48,7 @@ class PublicJobController extends Controller
     {
         // Closed/expired posts still render (with a closed flag) so shared
         // links don't dead-end.
-        $post = JobPost::with('user:id,name,organization')->findOrFail($id);
+        $post = JobPost::with(['user:id,name,organization', 'organization:id,name,slug'])->findOrFail($id);
 
         $viewer = auth('sanctum')->user();
         $application = $viewer
@@ -73,7 +73,8 @@ class PublicJobController extends Controller
             'location' => $post->location,
             'employment_type' => $post->employment_type,
             'salary' => $post->salary,
-            'organization' => $post->user->organization ?? $post->user->name,
+            'organization' => $post->organizationLabel(),
+            'organization_slug' => $post->organization?->slug,
             'is_open' => $post->isOpen(),
             'expires_at' => $post->expires_at?->toIso8601String(),
             'created_at' => $post->created_at->toIso8601String(),

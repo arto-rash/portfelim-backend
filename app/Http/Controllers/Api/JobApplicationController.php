@@ -39,7 +39,7 @@ class JobApplicationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $applications = $request->user()->jobApplications()
-            ->with('jobPost.user:id,name,organization')
+            ->with(['jobPost.user:id,name,organization', 'jobPost.organization:id,name,slug'])
             ->latest()
             ->get()
             ->map(fn (JobApplication $app) => [
@@ -50,7 +50,7 @@ class JobApplicationController extends Controller
                 'job' => $app->jobPost ? [
                     'id' => $app->jobPost->id,
                     'title' => $app->jobPost->title,
-                    'organization' => $app->jobPost->user->organization ?? $app->jobPost->user->name,
+                    'organization' => $app->jobPost->organizationLabel(),
                     'is_open' => $app->jobPost->isOpen(),
                 ] : null,
             ]);

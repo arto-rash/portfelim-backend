@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Document;
 use App\Models\JobApplication;
 use App\Models\JobPost;
+use App\Models\Organization;
 use App\Models\Purchase;
 use App\Models\Quiz;
 use App\Models\QuestionSet;
 use App\Models\TeacherProfile;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,10 +51,14 @@ class AdminController extends Controller
             'users' => [
                 'total' => User::count(),
                 'teachers' => (int) ($byRole['teacher'] ?? 0),
-                'hirers' => (int) ($byRole['hirer'] ?? 0),
+                'staff' => (int) ($byRole['staff'] ?? 0),
                 'students' => (int) ($byRole['student'] ?? 0),
                 'admins' => User::where('is_admin', true)->count(),
                 'new_this_week' => User::where('created_at', '>=', now()->subDays(7))->count(),
+            ],
+            'orgs' => [
+                'total' => Organization::count(),
+                'active_plans' => Organization::where('plan_until', '>', now())->count(),
             ],
             'content' => [
                 'exams' => QuestionSet::count(),
@@ -185,13 +191,13 @@ class AdminController extends Controller
         return response()->json(['message' => 'Deleted.']);
     }
 
-    /** All job posts across hirers, for moderation. */
+    /** All job posts across qurums, for moderation. */
     public function jobs(Request $request): JsonResponse
     {
         $this->ensureAdmin($request);
 
         $page = JobPost::query()
-            ->with('user:id,name,organization')
+            ->with(['user:id,name,organization', 'organization:id,name,slug'])
             ->withCount('applications')
             ->latest()
             ->paginate(20);
@@ -199,7 +205,7 @@ class AdminController extends Controller
         $page->getCollection()->transform(fn (JobPost $post) => [
             'id' => $post->id,
             'title' => $post->title,
-            'organization' => $post->user->organization ?? $post->user->name,
+            'organization' => $post->organizationLabel(),
             'status' => $post->status,
             'is_open' => $post->isOpen(),
             'applications_count' => $post->applications_count,
@@ -207,6 +213,66 @@ class AdminController extends Controller
         ]);
 
         return response()->json($page);
+    }
+
+    /** Paginated qurum list with plan state, for moderation + manual activation. */
+    public function orgs(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $query = Organization::query()
+            ->with('owner:id,name,email')
+            ->withCount('members');
+
+        if ($q = trim((string) $request->query('q'))) {
+            $like = '%'.mb_strtolower($q).'%';
+            $query->where(fn ($w) => $w->whereRaw('lower(name) like ?', [$like])
+                ->orWhereRaw('lower(slug) like ?', [$like]));
+        }
+
+        $page = $query->latest()->paginate(20);
+
+        $page->getCollection()->transform(fn (Organization $org) => [
+            'id' => $org->id,
+            'name' => $org->name,
+            'slug' => $org->slug,
+            'owner' => $org->owner ? ['name' => $org->owner->name, 'email' => $org->owner->email] : null,
+            'members_count' => $org->members_count,
+            'plan' => $org->plan,
+            'plan_until' => $org->plan_until?->toIso8601String(),
+            'plan_active' => $org->isPlanActive(),
+            'created_at' => $org->created_at->toIso8601String(),
+        ]);
+
+        return response()->json($page);
+    }
+
+    /** Manually activate/extend a qurum plan (payment seam — logs revenue). */
+    public function activateOrgPlan(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $data = $request->validate([
+            'months' => ['required', 'integer', 'min:1', 'max:36'],
+        ]);
+
+        $org = OrgPlanService::activate(Organization::findOrFail($id), $data['months']);
+
+        return response()->json([
+            'id' => $org->id,
+            'plan' => $org->plan,
+            'plan_until' => $org->plan_until?->toIso8601String(),
+            'plan_active' => $org->isPlanActive(),
+        ]);
+    }
+
+    public function destroyOrg(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        Organization::findOrFail($id)->delete();
+
+        return response()->json(['message' => 'Deleted.']);
     }
 
     public function destroyJob(Request $request, int $id): JsonResponse

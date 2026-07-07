@@ -23,6 +23,15 @@ return [
     // Hard caps to keep a single request (and its token cost) bounded.
     'max_questions_per_set' => (int) env('CREDITS_MAX_QUESTIONS', 50),
 
+    // AI autograding of open questions: charged per graded submission, on
+    // success only. If the teacher can't afford it, grading silently skips
+    // (manual grading always remains available).
+    'grading_cost_per_submission' => (int) env('CREDITS_GRADING_COST', 1),
+
+    // AI class materials (lesson plan / worksheet / study notes) — flat cost
+    // per generation, reserved up front and refunded on failure like exams.
+    'material_cost' => (int) env('CREDITS_MATERIAL_COST', 3),
+
     /*
     |--------------------------------------------------------------------------
     | Credit packs (self-service purchase)

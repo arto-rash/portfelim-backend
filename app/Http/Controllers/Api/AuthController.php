@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Organization;
 use App\Models\User;
 use App\Services\RosterLinker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -17,22 +19,43 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'role' => ['required', 'in:teacher,hirer,student'],
+            'role' => ['required', 'in:teacher,staff,student'],
             'school' => ['nullable', 'string', 'max:255'],
-            'organization' => ['nullable', 'string', 'max:255', 'required_if:role,hirer'],
+            'organization' => ['nullable', 'string', 'max:255', 'required_if:role,staff'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'role' => $data['role'],
-            'school' => $data['school'] ?? null,
-            'organization' => $data['organization'] ?? null,
-            'password' => $data['password'],
-            'credits' => 0,
-            'is_admin' => $data['email'] === config('services.admin.email'),
-        ]);
+        $user = DB::transaction(function () use ($data) {
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'role' => $data['role'],
+                'school' => $data['school'] ?? null,
+                'organization' => $data['organization'] ?? null,
+                'password' => $data['password'],
+                'credits' => 0,
+                'is_admin' => $data['email'] === config('services.admin.email'),
+            ]);
+
+            // A staff registration IS a qurum: the org entity is created with
+            // the account and the registrant becomes its owner/admin.
+            if ($user->isStaff()) {
+                $org = Organization::create([
+                    'owner_id' => $user->id,
+                    'name' => $data['organization'],
+                    'slug' => Organization::generateSlug($data['organization']),
+                    'invite_code' => Organization::generateInviteCode(),
+                    'plan' => Organization::PLAN_TRIAL,
+                    'plan_until' => now()->addDays((int) config('services.org_plan.trial_days', 30)),
+                ]);
+                $org->members()->attach($user->id, [
+                    'org_role' => Organization::ROLE_ADMIN,
+                    'status' => Organization::MEMBER_ACTIVE,
+                ]);
+            }
+
+            return $user;
+        });
 
         // Credits only mean something to teachers (exam generation).
         $bonus = (int) config('credits.signup_bonus', 0);
@@ -46,7 +69,7 @@ class AuthController extends Controller
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
-            'user' => $user,
+            'user' => $user->withOrgMembership(),
             'token' => $token,
         ], 201);
     }
@@ -69,14 +92,14 @@ class AuthController extends Controller
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
-            'user' => $user,
+            'user' => $user->withOrgMembership(),
             'token' => $token,
         ]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json($request->user());
+        return response()->json($request->user()->withOrgMembership());
     }
 
     public function logout(Request $request): JsonResponse

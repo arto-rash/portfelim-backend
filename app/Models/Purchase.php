@@ -13,6 +13,8 @@ class Purchase extends Model
 
     public const KIND_PREMIUM = 'premium';
 
+    public const KIND_ORG_PLAN = 'org_plan';
+
     protected function casts(): array
     {
         return [

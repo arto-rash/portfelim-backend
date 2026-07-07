@@ -21,7 +21,7 @@ class PremiumTest extends TestCase
         ], $attrs));
     }
 
-    public function test_activation_sets_premium_for_30_days(): void
+    public function test_activation_sets_premium_for_one_calendar_month(): void
     {
         $teacher = User::factory()->create();
 
@@ -31,9 +31,11 @@ class PremiumTest extends TestCase
             ->assertJsonPath('premium.active', true)
             ->assertJsonPath('premium.price_azn', 5);
 
+        // The service adds a calendar month (addMonthsNoOverflow), NOT 30 days
+        // — asserting addDays(30) breaks in 31-day months.
         $until = new \DateTimeImmutable($response->json('premium.until'));
         $this->assertEqualsWithDelta(
-            now()->addDays(30)->timestamp,
+            now()->addMonthsNoOverflow(1)->timestamp,
             $until->getTimestamp(),
             60,
         );
@@ -50,7 +52,11 @@ class PremiumTest extends TestCase
         $response = $this->actingAs($teacher, 'sanctum')->postJson('/api/premium/activate');
 
         $until = new \DateTimeImmutable($response->json('premium.until'));
-        $this->assertEqualsWithDelta(now()->addDays(40)->timestamp, $until->getTimestamp(), 60);
+        $this->assertEqualsWithDelta(
+            now()->addDays(10)->addMonthsNoOverflow(1)->timestamp,
+            $until->getTimestamp(),
+            60,
+        );
     }
 
     public function test_expired_premium_reactivates_from_now(): void
@@ -61,7 +67,11 @@ class PremiumTest extends TestCase
         $response = $this->actingAs($teacher, 'sanctum')->postJson('/api/premium/activate');
 
         $until = new \DateTimeImmutable($response->json('premium.until'));
-        $this->assertEqualsWithDelta(now()->addDays(30)->timestamp, $until->getTimestamp(), 60);
+        $this->assertEqualsWithDelta(
+            now()->addMonthsNoOverflow(1)->timestamp,
+            $until->getTimestamp(),
+            60,
+        );
     }
 
     public function test_directory_sorts_premium_first(): void
@@ -106,10 +116,10 @@ class PremiumTest extends TestCase
 
     public function test_only_teachers_can_activate(): void
     {
-        $hirer = User::factory()->hirer()->create();
+        $staff = User::factory()->staff()->create();
         $student = User::factory()->student()->create();
 
-        $this->actingAs($hirer, 'sanctum')->postJson('/api/premium/activate')->assertForbidden();
+        $this->actingAs($staff, 'sanctum')->postJson('/api/premium/activate')->assertForbidden();
         $this->actingAs($student, 'sanctum')->postJson('/api/premium/activate')->assertForbidden();
     }
 }

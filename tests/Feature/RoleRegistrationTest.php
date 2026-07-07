@@ -32,23 +32,29 @@ class RoleRegistrationTest extends TestCase
         $this->assertSame(20, $response->json('user.credits'));
     }
 
-    public function test_hirer_registration_requires_organization_and_gets_no_bonus(): void
+    public function test_staff_registration_requires_organization_and_gets_no_bonus(): void
     {
         config(['credits.signup_bonus' => 20]);
 
-        $this->postJson('/api/register', $this->payload(['role' => 'hirer']))
+        $this->postJson('/api/register', $this->payload(['role' => 'staff']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('organization');
 
         $response = $this->postJson('/api/register', $this->payload([
-            'role' => 'hirer',
+            'role' => 'staff',
             'organization' => 'Test School LLC',
         ]));
 
         $response->assertCreated();
-        $this->assertSame('hirer', $response->json('user.role'));
+        $this->assertSame('staff', $response->json('user.role'));
         $this->assertSame('Test School LLC', $response->json('user.organization'));
         $this->assertSame(0, $response->json('user.credits'));
+
+        // A staff registration creates the qurum entity + owner membership.
+        $this->assertSame('Test School LLC', $response->json('user.org_memberships.0.name'));
+        $this->assertSame('admin', $response->json('user.org_memberships.0.org_role'));
+        $this->assertSame('active', $response->json('user.org_memberships.0.status'));
+        $this->assertDatabaseHas('organizations', ['name' => 'Test School LLC']);
     }
 
     public function test_student_registration_works_without_organization(): void

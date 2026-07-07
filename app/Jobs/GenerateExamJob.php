@@ -23,7 +23,7 @@ class GenerateExamJob implements ShouldQueue
 
     // Retry a few times: a *caught* generation error fails fast (handle() catches
     // it and marks the set failed without re-throwing), so extra tries only kick
-    // in when the worker itself is interrupted — e.g. the host restarts/spins the
+    // in when the worker itself is interrupted – e.g. the host restarts/spins the
     // container down mid-job (common on free hosting). Then the job is re-run on
     // the next boot and completes instead of being lost.
     public int $tries = 3;
@@ -99,7 +99,7 @@ class GenerateExamJob implements ShouldQueue
         DB::transaction(function () use ($set, $message) {
             // Refund the reserved credits (only once).
             if ($set->status === QuestionSet::STATUS_PROCESSING && $set->credits_spent > 0 && $set->user) {
-                $set->user->grantCredits($set->credits_spent, 'Refund — generation failed: "'.$set->title.'"');
+                $set->user->grantCredits($set->credits_spent, 'Refund – generation failed: "'.$set->title.'"');
             }
 
             $set->update([

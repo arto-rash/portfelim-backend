@@ -77,10 +77,10 @@ class RosterTest extends TestCase
 
     public function test_other_roles_cannot_access_roster(): void
     {
-        $hirer = User::factory()->hirer()->create();
+        $staff = User::factory()->staff()->create();
         $student = User::factory()->student()->create();
 
-        $this->actingAs($hirer, 'sanctum')->getJson('/api/roster')->assertForbidden();
+        $this->actingAs($staff, 'sanctum')->getJson('/api/roster')->assertForbidden();
         $this->actingAs($student, 'sanctum')->getJson('/api/roster')->assertForbidden();
     }
 }

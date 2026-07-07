@@ -2,16 +2,22 @@
 
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ClassInviteController;
+use App\Http\Controllers\Api\ClassroomController;
 use App\Http\Controllers\Api\CreditController;
 use App\Http\Controllers\Api\DocxController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\JobApplicationController;
 use App\Http\Controllers\Api\JobPostController;
 use App\Http\Controllers\Api\LessonController;
+use App\Http\Controllers\Api\MaterialController;
+use App\Http\Controllers\Api\OrganizationController;
+use App\Http\Controllers\Api\OrgInviteController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PremiumController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\PublicJobController;
+use App\Http\Controllers\Api\PublicOrgController;
 use App\Http\Controllers\Api\PublicQuizController;
 use App\Http\Controllers\Api\PublicTeacherController;
 use App\Http\Controllers\Api\QuestionSetController;
@@ -44,6 +50,16 @@ Route::get('/public/teachers/{slug}/certificates/{certificate}', [PublicTeacherC
 Route::get('/public/jobs', [PublicJobController::class, 'index']);
 Route::get('/public/jobs/{id}', [PublicJobController::class, 'show']);
 
+// Qurum invite preview (public — the /join/{code} landing page).
+Route::get('/org-invites/{code}', [OrgInviteController::class, 'show']);
+
+// Public qurum pages (/q/{slug}).
+Route::get('/public/orgs/{slug}', [PublicOrgController::class, 'show']);
+Route::get('/public/orgs/{slug}/logo', [PublicOrgController::class, 'logo']);
+
+// Class join-code preview (public — shown on the student join form).
+Route::get('/class-invites/{code}', [ClassInviteController::class, 'show']);
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -73,6 +89,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/resources', [ResourceController::class, 'index']);
         Route::post('/resources', [ResourceController::class, 'store']);
         Route::delete('/resources/{id}', [ResourceController::class, 'destroy']);
+        Route::patch('/resources/{id}/share', [ResourceController::class, 'share']);
+
+        Route::get('/materials', [MaterialController::class, 'index']);
+        Route::post('/materials', [MaterialController::class, 'store']);
+        Route::get('/materials/{id}', [MaterialController::class, 'show']);
+        Route::patch('/materials/{id}', [MaterialController::class, 'update']);
+        Route::delete('/materials/{id}', [MaterialController::class, 'destroy']);
+        Route::patch('/materials/{id}/share', [MaterialController::class, 'share']);
+        Route::patch('/materials/{id}/classes', [MaterialController::class, 'shareClasses']);
+        Route::get('/materials/{id}/pdf', [MaterialController::class, 'pdf']);
+        Route::get('/materials/{id}/docx', [MaterialController::class, 'docx']);
 
         Route::get('/question-sets', [QuestionSetController::class, 'index']);
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
@@ -93,6 +120,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/quizzes/{id}', [QuizController::class, 'results']);
         Route::get('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'submission']);
         Route::patch('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'gradeSubmission']);
+        Route::post('/quizzes/{quiz}/submissions/{submission}/ai-grade', [QuizController::class, 'retryAiGrading']);
         Route::patch('/quizzes/{id}', [QuizController::class, 'update']);
         Route::delete('/quizzes/{id}', [QuizController::class, 'destroy']);
 
@@ -105,27 +133,59 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/roster/{id}', [RosterController::class, 'update']);
         Route::delete('/roster/{id}', [RosterController::class, 'destroy']);
 
+        Route::get('/classrooms', [ClassroomController::class, 'index']);
+        Route::post('/classrooms', [ClassroomController::class, 'store']);
+        Route::get('/classrooms/{id}', [ClassroomController::class, 'show']);
+        Route::patch('/classrooms/{id}', [ClassroomController::class, 'update']);
+        Route::delete('/classrooms/{id}', [ClassroomController::class, 'destroy']);
+        Route::post('/classrooms/{id}/students', [ClassroomController::class, 'addStudent']);
+        Route::delete('/classrooms/{id}/students/{rosterStudent}', [ClassroomController::class, 'removeStudent']);
+        Route::post('/classrooms/{id}/code/regenerate', [ClassroomController::class, 'regenerateCode']);
+
         Route::get('/lessons', [LessonController::class, 'index']);
         Route::post('/lessons', [LessonController::class, 'store']);
         Route::patch('/lessons/{id}', [LessonController::class, 'update']);
         Route::delete('/lessons/{id}', [LessonController::class, 'destroy']);
+
+        Route::post('/org-invites/{code}/join', [OrgInviteController::class, 'join']);
     });
 
     // Student features: dashboard with linked lessons + quiz history.
     Route::middleware('role:student')->group(function () {
         Route::get('/student/overview', [StudentController::class, 'overview']);
         Route::get('/student/lessons', [StudentController::class, 'lessons']);
+        Route::get('/student/classes', [ClassInviteController::class, 'myClasses']);
+        Route::post('/class-invites/{code}/join', [ClassInviteController::class, 'join']);
+        Route::get('/student/assignments', [StudentController::class, 'assignments']);
+        Route::get('/student/submissions/{id}', [StudentController::class, 'submission']);
+        Route::get('/student/materials', [StudentController::class, 'materials']);
+        Route::get('/student/materials/{id}', [StudentController::class, 'material']);
     });
 
-    // Hirer features: job posts + applicant review.
-    Route::middleware('role:hirer')->group(function () {
-        Route::get('/my-jobs', [JobPostController::class, 'index']);
-        Route::post('/my-jobs', [JobPostController::class, 'store']);
-        Route::patch('/my-jobs/{id}', [JobPostController::class, 'update']);
-        Route::delete('/my-jobs/{id}', [JobPostController::class, 'destroy']);
-        Route::get('/my-jobs/{id}/applications', [JobPostController::class, 'applications']);
-        Route::patch('/my-jobs/{id}/applications/{application}', [JobPostController::class, 'updateApplication']);
-    });
+    // Qurum (organization) space. Access is gated by MEMBERSHIP inside the
+    // controllers (staff owners + promoted teacher org-admins manage; plain
+    // teacher members view) — not by user role.
+    Route::get('/org', [OrganizationController::class, 'index']);
+    Route::get('/org/{id}', [OrganizationController::class, 'show']);
+    Route::patch('/org/{id}', [OrganizationController::class, 'update']);
+    Route::get('/org/{id}/overview', [OrganizationController::class, 'overview']);
+    Route::get('/org/{id}/members', [OrganizationController::class, 'members']);
+    Route::post('/org/{id}/members', [OrganizationController::class, 'addMember']);
+    Route::patch('/org/{id}/members/{user}', [OrganizationController::class, 'updateMember']);
+    Route::delete('/org/{id}/members/{user}', [OrganizationController::class, 'removeMember']);
+    Route::delete('/org/{id}/membership', [OrganizationController::class, 'leave']);
+    Route::post('/org/{id}/invite/regenerate', [OrganizationController::class, 'regenerateInvite']);
+    Route::post('/org/{id}/logo', [OrganizationController::class, 'storeLogo']);
+    Route::delete('/org/{id}/logo', [OrganizationController::class, 'destroyLogo']);
+    Route::get('/org/{id}/library', [OrganizationController::class, 'library']);
+    Route::get('/org/{id}/library/materials/{material}', [OrganizationController::class, 'libraryMaterial']);
+
+    Route::get('/org/{organization}/jobs', [JobPostController::class, 'index']);
+    Route::post('/org/{organization}/jobs', [JobPostController::class, 'store']);
+    Route::patch('/org/{organization}/jobs/{id}', [JobPostController::class, 'update']);
+    Route::delete('/org/{organization}/jobs/{id}', [JobPostController::class, 'destroy']);
+    Route::get('/org/{organization}/jobs/{id}/applications', [JobPostController::class, 'applications']);
+    Route::patch('/org/{organization}/jobs/{id}/applications/{application}', [JobPostController::class, 'updateApplication']);
 
     // Admin-only (enforced inside AdminController::ensureAdmin).
     Route::prefix('admin')->group(function () {
@@ -136,6 +196,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/users/{id}', [AdminController::class, 'destroyUser']);
         Route::get('/jobs', [AdminController::class, 'jobs']);
         Route::delete('/jobs/{id}', [AdminController::class, 'destroyJob']);
+        Route::get('/orgs', [AdminController::class, 'orgs']);
+        Route::post('/orgs/{id}/plan', [AdminController::class, 'activateOrgPlan']);
+        Route::delete('/orgs/{id}', [AdminController::class, 'destroyOrg']);
         Route::get('/resources', [AdminController::class, 'resources']);
         Route::post('/resources', [AdminController::class, 'storeResource']);
         Route::delete('/resources/{id}', [AdminController::class, 'destroyResource']);

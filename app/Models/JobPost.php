@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'user_id', 'title', 'subject', 'description', 'location',
+    'user_id', 'organization_id', 'title', 'subject', 'description', 'location',
     'employment_type', 'salary', 'status', 'expires_at',
 ])]
 class JobPost extends Model
@@ -29,6 +29,19 @@ class JobPost extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /** Display label: org entity first, legacy free-text string as fallback. */
+    public function organizationLabel(): string
+    {
+        return $this->organization?->name
+            ?? $this->user->organization
+            ?? $this->user->name;
     }
 
     public function applications(): HasMany

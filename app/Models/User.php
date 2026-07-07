@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -22,11 +23,11 @@ class User extends Authenticatable
 
     public const ROLE_TEACHER = 'teacher';
 
-    public const ROLE_HIRER = 'hirer';
+    public const ROLE_STAFF = 'staff';
 
     public const ROLE_STUDENT = 'student';
 
-    public const ROLES = [self::ROLE_TEACHER, self::ROLE_HIRER, self::ROLE_STUDENT];
+    public const ROLES = [self::ROLE_TEACHER, self::ROLE_STAFF, self::ROLE_STUDENT];
 
     /**
      * Mirror the DB column default so unsaved/unrefreshed models report a role.
@@ -40,9 +41,9 @@ class User extends Authenticatable
         return $this->role === self::ROLE_TEACHER;
     }
 
-    public function isHirer(): bool
+    public function isStaff(): bool
     {
-        return $this->role === self::ROLE_HIRER;
+        return $this->role === self::ROLE_STAFF;
     }
 
     public function isStudent(): bool
@@ -100,9 +101,59 @@ class User extends Authenticatable
         return $this->hasMany(RosterStudent::class);
     }
 
+    public function classrooms(): HasMany
+    {
+        return $this->hasMany(Classroom::class);
+    }
+
+    public function materials(): HasMany
+    {
+        return $this->hasMany(Material::class);
+    }
+
     public function lessons(): HasMany
     {
         return $this->hasMany(Lesson::class);
+    }
+
+    public function organizations(): BelongsToMany
+    {
+        return $this->belongsToMany(Organization::class, 'organization_members')
+            ->withPivot(['org_role', 'status'])
+            ->withTimestamps();
+    }
+
+    /** Memberships that actually count (approved, not suspended). */
+    public function activeOrganizations(): BelongsToMany
+    {
+        return $this->organizations()->wherePivot('status', Organization::MEMBER_ACTIVE);
+    }
+
+    /** Organizations this user can manage (owner or promoted org admin). */
+    public function adminOrganizations(): BelongsToMany
+    {
+        return $this->activeOrganizations()->wherePivot('org_role', Organization::ROLE_ADMIN);
+    }
+
+    /**
+     * Attach an `org_memberships` summary (ALL rows, with status, so the UI
+     * can show pending/suspended states) for auth payloads (/me, login,
+     * register) — the frontend nav needs no extra request. Deliberately NOT
+     * in $appends — user lists elsewhere must not pay a query per row.
+     */
+    public function withOrgMembership(): self
+    {
+        $memberships = $this->organizations()->get()->map(fn (Organization $org) => [
+            'id' => $org->id,
+            'name' => $org->name,
+            'slug' => $org->slug,
+            'org_role' => $org->pivot->org_role,
+            'status' => $org->pivot->status,
+        ])->values();
+
+        $this->setAttribute('org_memberships', $memberships);
+
+        return $this;
     }
 
     /**

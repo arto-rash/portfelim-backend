@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'user_id',
     'group_id',
     'variant_number',
+    'purpose',
     'title',
     'language',
     'instructions',
@@ -29,6 +30,10 @@ class QuestionSet extends Model
     public const STATUS_COMPLETED = 'completed';
 
     public const STATUS_FAILED = 'failed';
+
+    public const PURPOSE_EXAM = 'exam';
+
+    public const PURPOSE_HOMEWORK = 'homework';
 
     protected function casts(): array
     {

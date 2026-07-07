@@ -136,8 +136,8 @@ class TeacherProfileTest extends TestCase
 
     public function test_other_roles_cannot_touch_teacher_profile(): void
     {
-        $hirer = User::factory()->hirer()->create();
+        $staff = User::factory()->staff()->create();
 
-        $this->actingAs($hirer, 'sanctum')->getJson('/api/teacher-profile')->assertForbidden();
+        $this->actingAs($staff, 'sanctum')->getJson('/api/teacher-profile')->assertForbidden();
     }
 }

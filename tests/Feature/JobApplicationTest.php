@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\JobPost;
+use App\Models\Organization;
 use App\Models\TeacherProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,15 +13,19 @@ class JobApplicationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private User $hirer;
+    private Organization $org;
+
+    private User $staff;
 
     private JobPost $post;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->hirer = User::factory()->hirer()->create();
-        $this->post = $this->hirer->jobPosts()->create([
+        $this->org = Organization::factory()->create();
+        $this->staff = $this->org->owner;
+        $this->post = $this->org->jobPosts()->create([
+            'user_id' => $this->staff->id,
             'title' => 'Math teacher wanted',
             'description' => 'Grades 5-9.',
         ]);
@@ -54,9 +59,9 @@ class JobApplicationTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_hirer_and_student_cannot_apply(): void
+    public function test_staff_and_student_cannot_apply(): void
     {
-        $this->actingAs($this->hirer, 'sanctum')
+        $this->actingAs($this->staff, 'sanctum')
             ->postJson("/api/jobs/{$this->post->id}/apply")
             ->assertForbidden();
 
@@ -66,7 +71,7 @@ class JobApplicationTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_hirer_sees_applicants_with_profile_slug_only_when_public(): void
+    public function test_org_admin_sees_applicants_with_profile_slug_only_when_public(): void
     {
         $teacher = User::factory()->create();
         TeacherProfile::create([
@@ -78,38 +83,39 @@ class JobApplicationTest extends TestCase
 
         $this->actingAs($teacher, 'sanctum')->postJson("/api/jobs/{$this->post->id}/apply")->assertCreated();
 
-        $response = $this->actingAs($this->hirer, 'sanctum')
-            ->getJson("/api/my-jobs/{$this->post->id}/applications")
+        $response = $this->actingAs($this->staff, 'sanctum')
+            ->getJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications")
             ->assertOk();
 
         $this->assertCount(1, $response->json('applications'));
         $this->assertNull($response->json('applications.0.profile_slug'));
 
         $teacher->teacherProfile->update(['is_public' => true]);
-        $response = $this->actingAs($this->hirer, 'sanctum')
-            ->getJson("/api/my-jobs/{$this->post->id}/applications");
+        $response = $this->actingAs($this->staff, 'sanctum')
+            ->getJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications");
         $this->assertSame('test-teacher', $response->json('applications.0.profile_slug'));
     }
 
-    public function test_hirer_updates_application_status_and_teacher_sees_it(): void
+    public function test_org_admin_updates_application_status_and_teacher_sees_it(): void
     {
         $teacher = User::factory()->create();
         $appId = $this->actingAs($teacher, 'sanctum')
             ->postJson("/api/jobs/{$this->post->id}/apply")
             ->json('id');
 
-        $this->actingAs($this->hirer, 'sanctum')
-            ->patchJson("/api/my-jobs/{$this->post->id}/applications/{$appId}", ['status' => 'accepted'])
+        $this->actingAs($this->staff, 'sanctum')
+            ->patchJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications/{$appId}", ['status' => 'accepted'])
             ->assertOk()
             ->assertJsonPath('status', 'accepted');
 
-        $this->actingAs($this->hirer, 'sanctum')
-            ->patchJson("/api/my-jobs/{$this->post->id}/applications/{$appId}", ['status' => 'bogus'])
+        $this->actingAs($this->staff, 'sanctum')
+            ->patchJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications/{$appId}", ['status' => 'bogus'])
             ->assertUnprocessable();
 
         $mine = $this->actingAs($teacher, 'sanctum')->getJson('/api/my-applications')->assertOk();
         $this->assertSame('accepted', $mine->json('0.status'));
         $this->assertSame('Math teacher wanted', $mine->json('0.job.title'));
+        $this->assertSame($this->org->name, $mine->json('0.job.organization'));
     }
 
     public function test_teacher_can_withdraw_only_pending_applications(): void
@@ -119,27 +125,32 @@ class JobApplicationTest extends TestCase
             ->postJson("/api/jobs/{$this->post->id}/apply")
             ->json('id');
 
-        $this->actingAs($this->hirer, 'sanctum')
-            ->patchJson("/api/my-jobs/{$this->post->id}/applications/{$appId}", ['status' => 'reviewed']);
+        $this->actingAs($this->staff, 'sanctum')
+            ->patchJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications/{$appId}", ['status' => 'reviewed']);
 
         $this->actingAs($teacher, 'sanctum')
             ->deleteJson("/api/my-applications/{$appId}")
             ->assertForbidden();
 
-        $this->actingAs($this->hirer, 'sanctum')
-            ->patchJson("/api/my-jobs/{$this->post->id}/applications/{$appId}", ['status' => 'pending']);
+        $this->actingAs($this->staff, 'sanctum')
+            ->patchJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications/{$appId}", ['status' => 'pending']);
 
         $this->actingAs($teacher, 'sanctum')
             ->deleteJson("/api/my-applications/{$appId}")
             ->assertOk();
     }
 
-    public function test_applicant_list_scoped_to_owning_hirer(): void
+    public function test_applicant_list_scoped_to_owning_org(): void
     {
-        $otherHirer = User::factory()->hirer()->create();
+        $otherOrg = Organization::factory()->create();
 
-        $this->actingAs($otherHirer, 'sanctum')
-            ->getJson("/api/my-jobs/{$this->post->id}/applications")
+        $this->actingAs($otherOrg->owner, 'sanctum')
+            ->getJson("/api/org/{$this->org->id}/jobs/{$this->post->id}/applications")
+            ->assertNotFound();
+
+        // Not even via their own org id with a foreign post id.
+        $this->actingAs($otherOrg->owner, 'sanctum')
+            ->getJson("/api/org/{$otherOrg->id}/jobs/{$this->post->id}/applications")
             ->assertNotFound();
     }
 

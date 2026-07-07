@@ -13,18 +13,49 @@ use Throwable;
 
 class ResourceController extends Controller
 {
-    /** A teacher's own resources plus any admin-shared (global) ones. */
+    /** Own resources + admin-shared (global) + shared to the user's qurums. */
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        $orgIds = $user->activeOrganizations()->pluck('organizations.id');
 
         $resources = Document::query()
-            ->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('is_global', true))
+            ->where(fn ($q) => $q->where('user_id', $user->id)
+                ->orWhere('is_global', true)
+                ->orWhereIn('organization_id', $orgIds))
+            ->with('user:id,name')
             ->latest()
             ->get()
-            ->makeHidden('extracted_text');
+            ->map(function (Document $doc) use ($user) {
+                $arr = collect($doc->makeHidden('extracted_text')->toArray())->except('user')->all();
+                // Who shared it (only meaningful for a colleague's qurum-shared doc).
+                $arr['shared_by'] = $doc->organization_id && $doc->user_id !== $user->id
+                    ? $doc->user?->name
+                    : null;
+
+                return $arr;
+            });
 
         return response()->json($resources);
+    }
+
+    /** Share to (or unshare from) one of the caller's qurums. */
+    public function share(Request $request, int $id): JsonResponse
+    {
+        $document = Document::where('user_id', $request->user()->id)->findOrFail($id);
+
+        $data = $request->validate([
+            'organization_id' => ['nullable', 'integer'],
+        ]);
+
+        $orgId = $data['organization_id'] ?? null;
+        if ($orgId !== null) {
+            $request->user()->activeOrganizations()->findOrFail($orgId);
+        }
+
+        $document->update(['organization_id' => $orgId]);
+
+        return response()->json($document->fresh()->makeHidden('extracted_text'));
     }
 
     public function store(Request $request, ResourceExtractor $extractor): JsonResponse

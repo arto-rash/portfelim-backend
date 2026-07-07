@@ -96,6 +96,257 @@ class OpenRouterService
     }
 
     /**
+     * Generate a class material (lesson plan / worksheet / study notes) from
+     * documents + instructions. Returns markdown content.
+     *
+     * @param  Collection<int, Document>  $documents
+     * @return array{model: string, language: string, content: string}
+     */
+    public function generateMaterial(
+        Collection $documents,
+        string $language,
+        string $kind,
+        ?string $instructions = null,
+    ): array {
+        $apiKey = config('services.openrouter.key');
+
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set. Add it to your .env file.');
+        }
+
+        $model = config('services.openrouter.model');
+
+        $kindBrief = match ($kind) {
+            'lesson_plan' => 'a complete LESSON PLAN: learning objectives, required materials, a timed sequence '
+                .'of activities (warm-up, presentation, practice, wrap-up), differentiation tips and a homework idea',
+            'worksheet' => 'a student WORKSHEET: a short recap of the key ideas, then varied practice exercises '
+                .'grouped from easier to harder (fill-in, matching, short problems), WITHOUT answers inline; put '
+                .'a compact answer key at the very end under a heading',
+            default => 'clear STUDY NOTES: a well-structured summary of the material with headings, bullet '
+                .'points, key terms with short definitions, worked examples and common pitfalls',
+        };
+
+        $langRule = $this->isAuto($language)
+            ? 'Detect the primary language of the teaching materials and write EVERYTHING in it. Report that '
+                .'language (in English, e.g. "Azerbaijani") in the `language` field.'
+            : "Write EVERYTHING in {$language}. Set the `language` field to \"{$language}\".";
+
+        $mathRule = 'For real math (fractions, roots, powers, sums, Greek letters), write inline LaTeX between '
+            .'single dollar signs. Simple superscripts/subscripts in prose may use ^{...} and _{...}.';
+
+        $system = "You are an experienced teacher and instructional designer creating {$kindBrief}.\n"
+            ."- {$langRule}\n"
+            ."- {$mathRule}\n"
+            .'- Return well-formatted MARKDOWN in the `content` field: use ## headings, bullet lists, numbered '
+            ."steps and tables where they help. No preamble — start directly with the material.\n"
+            .'- Ground everything in the attached material; do not invent facts beyond it.';
+
+        $intro = 'Create the material based on the attached teaching material.';
+        if (! empty($instructions)) {
+            $intro .= "\n\nTeacher's additional instructions:\n".$instructions;
+        }
+        if ($documents->isEmpty()) {
+            $intro .= "\n\n(No files were attached — base the material on the instructions above.)";
+        }
+
+        $payload = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => array_merge(
+                    [['type' => 'text', 'text' => $intro]],
+                    $this->documentParts($documents),
+                )],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'material',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'language' => ['type' => 'string'],
+                            'content' => ['type' => 'string'],
+                        ],
+                        'required' => ['language', 'content'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            'max_tokens' => (int) config('services.openrouter.max_tokens') ?: 16000,
+        ];
+
+        if ($documents->contains(fn (Document $d) => $d->isPdf())) {
+            $payload['plugins'] = [[
+                'id' => 'file-parser',
+                'pdf' => ['engine' => config('services.openrouter.pdf_engine', 'native')],
+            ]];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])
+                ->connectTimeout(15)
+                ->timeout((int) config('services.openrouter.timeout', 240))
+                ->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            throw new RuntimeException(
+                'The AI service took too long to respond. Large PDFs are slow to read — try a smaller file.',
+            );
+        }
+
+        if ($response->failed()) {
+            $message = $response->json('error.message') ?? $response->body();
+            throw new RuntimeException('OpenRouter request failed: '.$message);
+        }
+
+        $raw = $response->json('choices.0.message.content');
+
+        if (! is_string($raw) || $raw === '') {
+            throw new RuntimeException('OpenRouter returned an empty response.');
+        }
+
+        $parsed = $this->decodeJson($raw);
+        $content = trim((string) ($parsed['content'] ?? ''));
+
+        if ($content === '') {
+            throw new RuntimeException('The AI did not return any content. Try again or adjust your inputs.');
+        }
+
+        return [
+            'model' => $response->json('model') ?? $model,
+            'language' => is_string($parsed['language'] ?? null) ? trim($parsed['language']) : '',
+            'content' => $content,
+        ];
+    }
+
+    /**
+     * Grade a student's open answers against the model answers. Items:
+     * [{id, prompt, model_answer, points, student_answer}]. Returns
+     * ['grades' => [id => score], 'feedback' => [id => text], 'model' => ...].
+     * Scores are clamped server-side — the model is never trusted on bounds.
+     */
+    public function gradeOpenAnswers(array $items, string $language): array
+    {
+        $apiKey = config('services.openrouter.key');
+
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set. Add it to your .env file.');
+        }
+
+        $model = config('services.openrouter.model');
+
+        $system = <<<PROMPT
+You are a fair, encouraging teacher grading a student's answers to open questions.
+For EVERY item you receive, compare the student's answer to the model answer and award a score.
+
+Rules:
+- Score between 0 and the item's max points (fractions like 1.5 are allowed).
+- Judge MEANING, not wording. Partial understanding earns partial credit.
+- An empty, irrelevant or "I don't know" answer earns 0.
+- Write 1-2 sentences of feedback for the student: what was right, what was missing.
+- Write ALL feedback in this language: {$language}.
+- Return one result per item, with the item's exact id.
+PROMPT;
+
+        $payload = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => json_encode(['items' => $items], JSON_UNESCAPED_UNICODE)],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'grading',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'grades' => [
+                                'type' => 'array',
+                                'items' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'id' => ['type' => 'integer'],
+                                        'score' => ['type' => 'number'],
+                                        'feedback' => ['type' => 'string'],
+                                    ],
+                                    'required' => ['id', 'score', 'feedback'],
+                                    'additionalProperties' => false,
+                                ],
+                            ],
+                        ],
+                        'required' => ['grades'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            'max_tokens' => min(16000, 500 + count($items) * 300),
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])
+                ->connectTimeout(15)
+                ->timeout((int) config('services.openrouter.timeout', 240))
+                ->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            throw new RuntimeException('The AI grading service took too long to respond.');
+        }
+
+        if ($response->failed()) {
+            $message = $response->json('error.message') ?? $response->body();
+            throw new RuntimeException('OpenRouter request failed: '.$message);
+        }
+
+        $content = $response->json('choices.0.message.content');
+
+        if (! is_string($content) || $content === '') {
+            throw new RuntimeException('OpenRouter returned an empty response.');
+        }
+
+        $parsed = $this->decodeJson($content);
+        $rows = $parsed['grades'] ?? null;
+
+        if (! is_array($rows)) {
+            throw new RuntimeException('The AI did not return grades.');
+        }
+
+        // Clamp to each item's max points and keep only known ids.
+        $maxByid = collect($items)->keyBy('id')->map(fn ($i) => (float) $i['points']);
+        $grades = [];
+        $feedback = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if (! $maxByid->has($id)) {
+                continue;
+            }
+            $grades[$id] = round(min(max((float) ($row['score'] ?? 0), 0.0), $maxByid[$id]), 2);
+            $feedback[$id] = mb_substr(trim((string) ($row['feedback'] ?? '')), 0, 1000);
+        }
+
+        if ($grades === []) {
+            throw new RuntimeException('The AI did not grade any answers.');
+        }
+
+        return [
+            'model' => $response->json('model') ?? $model,
+            'grades' => $grades,
+            'feedback' => $feedback,
+        ];
+    }
+
+    /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
@@ -185,6 +436,18 @@ class OpenRouterService
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
+
+        return array_merge($content, $this->documentParts($documents));
+    }
+
+    /**
+     * Turn documents into message content parts (shared by exams + materials).
+     * Throws when material was attached but NONE of it could be included —
+     * failing loudly beats letting the model invent an unrelated topic.
+     */
+    private function documentParts(Collection $documents): array
+    {
+        $parts = [];
         $attached = 0; // how many documents actually contributed content
 
         foreach ($documents as $document) {
@@ -192,7 +455,7 @@ class OpenRouterService
             // read those formats), while images and PDFs are sent as binaries.
             if ($document->isTextResource()) {
                 $label = $document->title ?: $document->original_name;
-                $content[] = [
+                $parts[] = [
                     'type' => 'text',
                     'text' => "Material from \"{$label}\":\n".$document->extracted_text,
                 ];
@@ -212,10 +475,10 @@ class OpenRouterService
             $dataUrl = 'data:'.$mime.';base64,'.$base64;
 
             if ($document->isImage()) {
-                $content[] = ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]];
+                $parts[] = ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]];
                 $attached++;
             } elseif ($document->isPdf()) {
-                $content[] = [
+                $parts[] = [
                     'type' => 'file',
                     'file' => ['filename' => $document->original_name, 'file_data' => $dataUrl],
                 ];
@@ -223,8 +486,6 @@ class OpenRouterService
             }
         }
 
-        // The teacher attached material but we couldn't include ANY of it — fail
-        // loudly instead of letting the model invent an unrelated topic.
         if ($documents->isNotEmpty() && $attached === 0) {
             throw new RuntimeException(
                 "We couldn't read any of your uploaded material — the file may not have been saved or its "
@@ -232,7 +493,7 @@ class OpenRouterService
             );
         }
 
-        return $content;
+        return $parts;
     }
 
     private function responseFormat(): array

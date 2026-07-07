@@ -2,7 +2,12 @@
 
 namespace Database\Seeders;
 
+use App\Models\Classroom;
 use App\Models\Lesson;
+use App\Models\Material;
+use App\Models\Organization;
+use App\Models\QuestionSet;
+use App\Models\Quiz;
 use App\Models\RosterStudent;
 use App\Models\TeacherProfile;
 use App\Models\User;
@@ -13,13 +18,14 @@ use Illuminate\Support\Carbon;
 /**
  * Demo accounts for the login page "Try a demo" buttons.
  *
- * Idempotent — safe to run repeatedly in production:
+ * Idempotent – safe to run repeatedly in production:
  *     php artisan db:seed --class=DemoSeeder --force
  *
  * Credentials are public by design (the buttons log straight in):
  *     demo.admin@portfelim.app   / demopass123   (is_admin + teacher tools)
  *     demo.teacher@portfelim.app / demopass123   (teacher, published profile, credits)
  *     demo.student@portfelim.app / demopass123   (student, linked to the demo teacher)
+ *     demo.qurum@portfelim.app   / demopass123   (staff – owns the demo qurum)
  */
 class DemoSeeder extends Seeder
 {
@@ -46,6 +52,32 @@ class DemoSeeder extends Seeder
             'role' => User::ROLE_STUDENT,
         ]);
 
+        $staff = $this->upsertUser('demo.qurum@portfelim.app', [
+            'name' => 'Demo Director',
+            'role' => User::ROLE_STAFF,
+            'organization' => 'Demo Liseyi',
+        ]);
+
+        // The demo qurum: owned by the staff account, demo teacher is a member.
+        $org = Organization::updateOrCreate(
+            ['owner_id' => $staff->id],
+            [
+                'name' => 'Demo Liseyi',
+                'slug' => Organization::where('owner_id', $staff->id)->value('slug')
+                    ?? Organization::generateSlug('Demo Liseyi'),
+                'invite_code' => Organization::where('owner_id', $staff->id)->value('invite_code')
+                    ?? Organization::generateInviteCode(),
+                'about' => 'Demo qurum – Portfelim-in qurum panelini araşdırmaq üçün.',
+                'location' => 'Bakı, Azərbaycan',
+                'plan' => Organization::PLAN_TRIAL,
+                'plan_until' => now()->addDays(30),
+            ],
+        );
+        $org->members()->syncWithoutDetaching([
+            $staff->id => ['org_role' => Organization::ROLE_ADMIN],
+            $teacher->id => ['org_role' => Organization::ROLE_TEACHER],
+        ]);
+
         // Published profile so the demo teacher shows up in the public directory.
         $existingSlug = TeacherProfile::where('user_id', $teacher->id)->value('slug');
         TeacherProfile::updateOrCreate(
@@ -53,7 +85,7 @@ class DemoSeeder extends Seeder
             [
                 'slug' => $existingSlug ?? TeacherProfile::generateSlug($teacher),
                 'headline' => 'Mathematics & Physics teacher',
-                'bio' => 'Demo teacher account for exploring Portfelim — exams, resources, the calendar and the public profile. Look around freely.',
+                'bio' => 'Demo teacher account for exploring Portfelim – exams, resources, the calendar and the public profile. Look around freely.',
                 'subjects' => ['Mathematics', 'Physics'],
                 'location' => 'Baku, Azerbaijan',
                 'is_public' => true,
@@ -66,6 +98,72 @@ class DemoSeeder extends Seeder
             ['name' => $student->name],
         );
         RosterLinker::linkRosterEntry($roster);
+
+        // A demo class containing the demo student.
+        $classroom = Classroom::updateOrCreate(
+            ['user_id' => $teacher->id, 'name' => '9A'],
+            [
+                'subject' => 'Riyaziyyat',
+                'join_code' => Classroom::where('user_id', $teacher->id)->where('name', '9A')->value('join_code')
+                    ?? Classroom::generateJoinCode(),
+            ],
+        );
+        $classroom->students()->syncWithoutDetaching([$roster->id]);
+
+        // A completed homework set shared to the demo class (no password),
+        // so the demo student sees an assignment and can take it online.
+        $hwSet = QuestionSet::firstOrCreate(
+            ['user_id' => $teacher->id, 'title' => 'Kəsrlər – ev tapşırığı'],
+            [
+                'group_id' => (string) \Illuminate\Support\Str::uuid(),
+                'variant_number' => 1,
+                'purpose' => QuestionSet::PURPOSE_HOMEWORK,
+                'language' => 'Azerbaijani',
+                'num_mcq' => 1,
+                'num_open' => 1,
+                'status' => QuestionSet::STATUS_COMPLETED,
+                'credits_spent' => 0,
+            ],
+        );
+        if ($hwSet->questions()->count() === 0) {
+            $hwSet->questions()->create([
+                'type' => 'mcq', 'position' => 1,
+                'prompt' => '1/2 + 1/4 neçə edir?',
+                'options' => ['1/6', '3/4', '2/6', '1/8'],
+                'answer' => '3/4', 'points' => 1,
+                'explanation' => 'Ortaq məxrəc 4-dür: 2/4 + 1/4 = 3/4.',
+            ]);
+            $hwSet->questions()->create([
+                'type' => 'open', 'position' => 2,
+                'prompt' => 'Kəsrləri toplayarkən ortaq məxrəcin nə üçün lazım olduğunu izah edin.',
+                'options' => [], 'answer' => 'Kəsrləri toplamaq üçün hissələr eyni ölçüdə olmalıdır – ortaq məxrəc bunu təmin edir.',
+                'points' => 2,
+            ]);
+        }
+        Quiz::firstOrCreate(
+            ['user_id' => $teacher->id, 'group_id' => $hwSet->group_id, 'classroom_id' => $classroom->id],
+            [
+                'title' => $hwSet->title,
+                'kind' => Quiz::KIND_HOMEWORK,
+                'code' => strtoupper(\Illuminate\Support\Str::random(6)),
+                'is_open' => true,
+                'password_required' => false,
+                'show_results' => true,
+            ],
+        );
+
+        // A completed material shared to the demo qurum library AND the demo class.
+        $material = Material::firstOrCreate(
+            ['user_id' => $teacher->id, 'title' => 'Kəsrlər – dərs planı'],
+            [
+                'kind' => 'lesson_plan',
+                'language' => 'Azerbaijani',
+                'status' => Material::STATUS_COMPLETED,
+                'organization_id' => $org->id,
+                'content' => "## Məqsədlər\n\n- Kəsr anlayışını başa düşmək\n- Ortaq məxrəclə toplama\n\n## Gedişat\n\n1. **Isınma (5 dəq):** gündəlik həyatda kəsrlər\n2. **İzah (15 dəq):** ortaq məxrəc nümunələri\n3. **Məşq (15 dəq):** iş vərəqi üzərində cütlərlə iş\n4. **Yekun (5 dəq):** qısa sorğu\n\n## Ev tapşırığı\n\nKəsrlərin toplanmasına aid 5 misal.",
+            ],
+        );
+        $material->classrooms()->syncWithoutDetaching([$classroom->id]);
 
         // A weekly lesson so the teacher calendar and student dashboard show
         // something. Anchored to this week (Tue 15:00), repeating with no end.

@@ -11,19 +11,43 @@ use Illuminate\Support\Carbon;
 
 class QuizController extends Controller
 {
-    /** Share an exam group as a student quiz (returns its code). Idempotent per group. */
+    /**
+     * Share an exam group as an assignment — to a CLASS (members only, no
+     * password by default) or as a public LINK (password by default).
+     * Idempotent per (group, audience): one share per class + one link share.
+     */
     public function share(Request $request, string $group): JsonResponse
     {
         $data = $request->validate([
+            'classroom_id' => ['nullable', 'integer'],
             'expires_in_minutes' => ['nullable', 'integer', 'min:1', 'max:'.(60 * 24 * 60)], // ≤ 60 days
             'expires_at' => ['nullable', 'date'], // exact date/time picked by the teacher
+            'opens_at' => ['nullable', 'date'],
+            'password_required' => ['nullable', 'boolean'],
+            'show_results' => ['nullable', 'boolean'],
+            'ai_grading' => ['nullable', 'boolean'],
         ]);
 
         $set = $request->user()->questionSets()->where('group_id', $group)->firstOrFail();
 
+        $classroom = ! empty($data['classroom_id'])
+            ? $request->user()->classrooms()->findOrFail($data['classroom_id'])
+            : null;
+
         $quiz = Quiz::firstOrCreate(
-            ['user_id' => $request->user()->id, 'group_id' => $group],
-            ['title' => $set->title, 'code' => $this->uniqueCode(), 'is_open' => true],
+            [
+                'user_id' => $request->user()->id,
+                'group_id' => $group,
+                'classroom_id' => $classroom?->id,
+            ],
+            [
+                'title' => $set->title,
+                'kind' => $set->purpose ?? Quiz::KIND_EXAM,
+                'code' => $this->uniqueCode(),
+                'is_open' => true,
+                // Class members are already known — no password unless asked.
+                'password_required' => $classroom === null,
+            ],
         );
 
         // The share dialog sends either an exact datetime or a duration (null = never).
@@ -31,9 +55,21 @@ class QuizController extends Controller
             ? Carbon::parse($data['expires_at'])
             : (! empty($data['expires_in_minutes']) ? now()->addMinutes((int) $data['expires_in_minutes']) : null);
 
-        $quiz->update(['expires_at' => $expiresAt]);
+        $quiz->update([
+            'expires_at' => $expiresAt,
+            'opens_at' => ! empty($data['opens_at']) ? Carbon::parse($data['opens_at']) : null,
+            ...(array_key_exists('password_required', $data) && $data['password_required'] !== null
+                ? ['password_required' => (bool) $data['password_required']]
+                : []),
+            ...(array_key_exists('show_results', $data) && $data['show_results'] !== null
+                ? ['show_results' => (bool) $data['show_results']]
+                : []),
+            ...(array_key_exists('ai_grading', $data) && $data['ai_grading'] !== null
+                ? ['ai_grading' => (bool) $data['ai_grading']]
+                : []),
+        ]);
 
-        return response()->json($quiz);
+        return response()->json($quiz->load('classroom:id,name'));
     }
 
     /** Full per-question breakdown of one submission (teacher-only; includes answers). */
@@ -43,11 +79,15 @@ class QuizController extends Controller
         $submission = $quiz->submissions()->with('questionSet.questions')->findOrFail($submissionId);
         $answers = $submission->answers ?? [];
         $grades = $submission->grades ?? [];
+        $aiGrades = $submission->ai_grades ?? [];
+        $aiFeedback = $submission->ai_feedback ?? [];
+        $effective = $submission->effectiveGrades();
 
-        $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $grades) {
+        $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $grades, $aiGrades, $aiFeedback, $effective) {
             $options = $q->options ?? [];
             $correctIndex = array_search($q->answer, $options, true);
             $studentVal = $answers[$q->id] ?? null;
+            $isOpen = $q->type === 'open';
 
             return [
                 'id' => $q->id,
@@ -59,9 +99,13 @@ class QuizController extends Controller
                 'correct_answer' => $q->answer,
                 'explanation' => $q->explanation,
                 'student_index' => $q->type === 'mcq' && $studentVal !== null ? (int) $studentVal : null,
-                'student_text' => $q->type === 'open' && is_string($studentVal) ? $studentVal : null,
+                'student_text' => $isOpen && is_string($studentVal) ? $studentVal : null,
                 'is_correct' => $q->type === 'mcq' ? ($studentVal !== null && (int) $studentVal === $correctIndex) : null,
-                'awarded' => $q->type === 'open' && array_key_exists($q->id, $grades) ? (int) $grades[$q->id] : null,
+                // Teacher's own grade (manual), the AI's suggestion, and what counts.
+                'awarded' => $isOpen && array_key_exists($q->id, $grades) ? (float) $grades[$q->id] : null,
+                'ai_score' => $isOpen && array_key_exists($q->id, $aiGrades) ? (float) $aiGrades[$q->id] : null,
+                'ai_feedback' => $isOpen ? ($aiFeedback[$q->id] ?? null) : null,
+                'effective' => $isOpen && array_key_exists($q->id, $effective) ? $effective[$q->id] : null,
             ];
         })->values();
 
@@ -71,15 +115,23 @@ class QuizController extends Controller
             'score' => $submission->score,
             'max_score' => $submission->max_score,
             'submitted_at' => $submission->submitted_at,
+            'ai_grade_status' => $submission->ai_grade_status,
             'questions' => $questions,
         ] + $this->totals($submission));
     }
 
     public function index(Request $request): JsonResponse
     {
-        return response()->json(
-            $request->user()->quizzes()->withCount('submissions')->latest()->get(),
-        );
+        $query = $request->user()->quizzes()
+            ->with('classroom:id,name')
+            ->withCount('submissions')
+            ->latest();
+
+        if ($kind = $request->query('kind')) {
+            $query->where('kind', $kind);
+        }
+
+        return response()->json($query->get());
     }
 
     public function results(Request $request, int $id): JsonResponse
@@ -98,6 +150,20 @@ class QuizController extends Controller
         });
 
         return response()->json($quiz);
+    }
+
+    /** Re-queue AI grading after a failure (no charge was made). */
+    public function retryAiGrading(Request $request, int $quizId, int $submissionId): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($quizId);
+        $submission = $quiz->submissions()->findOrFail($submissionId);
+
+        abort_unless($submission->ai_grade_status === QuizSubmission::AI_FAILED, 422, 'Nothing to retry.');
+
+        $submission->update(['ai_grade_status' => QuizSubmission::AI_QUEUED]);
+        \App\Jobs\GradeOpenAnswersJob::dispatch($submission->id);
+
+        return response()->json(['ai_grade_status' => QuizSubmission::AI_QUEUED]);
     }
 
     /** Save the teacher's manual grades for the open questions of one submission. */
@@ -129,30 +195,23 @@ class QuizController extends Controller
     /** Combined score = MCQ auto + teacher-awarded open points, and the full max. */
     private function totals(QuizSubmission $sub): array
     {
-        $grades = $sub->grades ?? [];
-        $open = $sub->questionSet->questions->where('type', 'open');
-
-        $openMax = 0;
-        $openAwarded = 0.0;
-        foreach ($open as $q) {
-            $openMax += $q->points;
-            $openAwarded += (float) ($grades[$q->id] ?? 0);
-        }
-
-        return [
-            'total' => round($sub->score + $openAwarded, 2),
-            'total_max' => $sub->max_score + $openMax,
-            'fully_graded' => $sub->isFullyGraded(),
-        ];
+        return $sub->totals();
     }
 
     public function update(Request $request, int $id): JsonResponse
     {
         $quiz = $request->user()->quizzes()->findOrFail($id);
-        $data = $request->validate(['is_open' => ['required', 'boolean']]);
+        $data = $request->validate([
+            'is_open' => ['sometimes', 'boolean'],
+            'opens_at' => ['sometimes', 'nullable', 'date'],
+            'expires_at' => ['sometimes', 'nullable', 'date'],
+            'password_required' => ['sometimes', 'boolean'],
+            'show_results' => ['sometimes', 'boolean'],
+            'ai_grading' => ['sometimes', 'boolean'],
+        ]);
         $quiz->update($data);
 
-        return response()->json($quiz);
+        return response()->json($quiz->load('classroom:id,name'));
     }
 
     public function destroy(Request $request, int $id): JsonResponse

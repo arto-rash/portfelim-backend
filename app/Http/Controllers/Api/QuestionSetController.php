@@ -18,12 +18,15 @@ class QuestionSetController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $sets = $request->user()->questionSets()
+        $query = $request->user()->questionSets()
             ->withCount('questions')
-            ->latest()
-            ->get();
+            ->latest();
 
-        return response()->json($sets);
+        if ($purpose = $request->query('purpose')) {
+            $query->where('purpose', $purpose);
+        }
+
+        return response()->json($query->get());
     }
 
     public function show(Request $request, int $id): JsonResponse
@@ -42,6 +45,7 @@ class QuestionSetController extends Controller
 
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'purpose' => ['nullable', 'in:exam,homework'],
             'language' => ['required', 'string', 'max:100'],
             'num_mcq' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
             'num_open' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
@@ -82,16 +86,20 @@ class QuestionSetController extends Controller
             ], 402);
         }
 
-        // Existing library resources the teacher picked (their own or admin-global).
+        // Existing library resources the teacher picked (their own, admin-global,
+        // or shared to one of their qurums).
         $existing = collect();
         if (! empty($data['document_ids'])) {
+            $orgIds = $user->activeOrganizations()->pluck('organizations.id');
             $existing = Document::query()
-                ->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('is_global', true))
+                ->where(fn ($q) => $q->where('user_id', $user->id)
+                    ->orWhere('is_global', true)
+                    ->orWhereIn('organization_id', $orgIds))
                 ->whereIn('id', $data['document_ids'])
                 ->get();
         }
 
-        // New uploads — persisted and added to the teacher's library (extract text for docx/pptx).
+        // New uploads – persisted and added to the teacher's library (extract text for docx/pptx).
         $newDocs = collect();
         foreach ($request->file('files', []) as $file) {
             $path = $file->store('documents/'.$user->id, 'local');
@@ -118,7 +126,7 @@ class QuestionSetController extends Controller
         $variants = [];
 
         // Create each variant up front in "processing" status with credits reserved,
-        // then generate it in the background — the slow model call must not block the
+        // then generate it in the background – the slow model call must not block the
         // request. The dashboard shows progress and the job marks each completed/failed.
         for ($v = 1; $v <= $numVariants; $v++) {
             if ($user->credits < $cost) {
@@ -128,6 +136,7 @@ class QuestionSetController extends Controller
             $set = DB::transaction(function () use ($user, $data, $documentIds, $cost, $groupId, $v) {
                 $set = $user->questionSets()->create([
                     'title' => $data['title'],
+                    'purpose' => $data['purpose'] ?? QuestionSet::PURPOSE_EXAM,
                     'language' => $data['language'], // requested (may be "auto"); the job resolves it
                     'instructions' => $data['instructions'] ?? null,
                     'group_id' => $groupId,
@@ -139,7 +148,7 @@ class QuestionSetController extends Controller
                 ]);
 
                 $set->documents()->attach($documentIds);
-                $user->spendCredits($cost, 'Generating "'.$data['title'].'" — variant '.$v);
+                $user->spendCredits($cost, 'Generating "'.$data['title'].'" – variant '.$v);
 
                 return $set;
             });

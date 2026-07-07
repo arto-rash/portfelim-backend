@@ -44,10 +44,10 @@ class UserFactory extends Factory
         ]);
     }
 
-    public function hirer(): static
+    public function staff(): static
     {
         return $this->state(fn (array $attributes) => [
-            'role' => User::ROLE_HIRER,
+            'role' => User::ROLE_STAFF,
             'organization' => fake()->company(),
         ]);
     }

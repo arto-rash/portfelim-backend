@@ -7,13 +7,25 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['user_id', 'group_id', 'title', 'code', 'is_open', 'expires_at'])]
+#[Fillable([
+    'user_id', 'group_id', 'classroom_id', 'kind', 'title', 'code',
+    'password_required', 'is_open', 'opens_at', 'expires_at', 'show_results',
+    'ai_grading',
+])]
 class Quiz extends Model
 {
+    public const KIND_EXAM = 'exam';
+
+    public const KIND_HOMEWORK = 'homework';
+
     protected function casts(): array
     {
         return [
             'is_open' => 'boolean',
+            'password_required' => 'boolean',
+            'show_results' => 'boolean',
+            'ai_grading' => 'boolean',
+            'opens_at' => 'datetime',
             'expires_at' => 'datetime',
         ];
     }
@@ -23,15 +35,32 @@ class Quiz extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
-    /** Open to students = explicitly open AND not past its expiry. */
+    /** Scheduled start not reached yet. */
+    public function isNotYetOpen(): bool
+    {
+        return $this->opens_at !== null && $this->opens_at->isFuture();
+    }
+
+    /** Open to students = explicitly open, past any scheduled start, not expired. */
     public function isLive(): bool
     {
-        return $this->is_open && ! $this->isExpired();
+        return $this->is_open && ! $this->isNotYetOpen() && ! $this->isExpired();
+    }
+
+    /** Shared to a class (members only) rather than a public link. */
+    public function isClassShare(): bool
+    {
+        return $this->classroom_id !== null;
     }
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function classroom(): BelongsTo
+    {
+        return $this->belongsTo(Classroom::class);
     }
 
     public function submissions(): HasMany

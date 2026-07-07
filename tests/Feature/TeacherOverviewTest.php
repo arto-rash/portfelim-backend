@@ -40,9 +40,9 @@ class TeacherOverviewTest extends TestCase
             'credits_spent' => 2,
         ]);
 
-        // One application to a hirer's job.
-        $hirer = User::factory()->hirer()->create();
-        $post = $hirer->jobPosts()->create(['title' => 'Math teacher', 'description' => 'desc']);
+        // One application to a qurum job.
+        $staff = User::factory()->staff()->create();
+        $post = $staff->jobPosts()->create(['title' => 'Math teacher', 'description' => 'desc']);
         $post->applications()->create(['user_id' => $teacher->id]);
 
         $response = $this->actingAs($teacher, 'sanctum')
@@ -81,7 +81,7 @@ class TeacherOverviewTest extends TestCase
 
     public function test_overview_is_teacher_only(): void
     {
-        $this->actingAs(User::factory()->hirer()->create(), 'sanctum')
+        $this->actingAs(User::factory()->staff()->create(), 'sanctum')
             ->getJson('/api/teacher/overview')
             ->assertForbidden();
 

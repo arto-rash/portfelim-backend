@@ -23,9 +23,9 @@ class RoleGateTest extends TestCase
             ->assertOk();
     }
 
-    public function test_hirer_and_student_are_blocked_from_teacher_endpoints(): void
+    public function test_staff_and_student_are_blocked_from_teacher_endpoints(): void
     {
-        foreach ([User::factory()->hirer(), User::factory()->student()] as $factory) {
+        foreach ([User::factory()->staff(), User::factory()->student()] as $factory) {
             $user = $factory->create();
 
             $this->actingAs($user, 'sanctum')
@@ -44,7 +44,7 @@ class RoleGateTest extends TestCase
 
     public function test_role_agnostic_endpoints_work_for_all_roles(): void
     {
-        foreach ([User::factory(), User::factory()->hirer(), User::factory()->student()] as $factory) {
+        foreach ([User::factory(), User::factory()->staff(), User::factory()->student()] as $factory) {
             $user = $factory->create();
 
             $this->actingAs($user, 'sanctum')

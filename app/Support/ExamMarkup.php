@@ -100,6 +100,39 @@ class ExamMarkup
             : self::toHtml($content);
     }
 
+    /**
+     * Markdown (AI materials) -> HTML. Math in $...$ is protected from the
+     * markdown parser (underscores would become emphasis), then rendered as
+     * embedded images ($mathAsImages, for PDF/DOCX) or KaTeX-ready spans
+     * (for the web app).
+     */
+    public static function markdownToHtml(string $markdown, bool $mathAsImages = false): string
+    {
+        $markdown = self::normalizeMarkup(self::stripCodeFences($markdown));
+
+        $math = [];
+        $markdown = preg_replace_callback('/\$([^$\n]+)\$/', function (array $m) use (&$math): string {
+            $token = '%%MATH'.count($math).'%%';
+            $math[$token] = $m[1];
+
+            return $token;
+        }, $markdown) ?? $markdown;
+
+        $html = (string) \Illuminate\Support\Str::markdown($markdown, [
+            'html_input' => 'strip', // AI output only — raw HTML never passes through
+            'allow_unsafe_links' => false,
+        ]);
+
+        foreach ($math as $token => $latex) {
+            $replacement = $mathAsImages
+                ? self::mathImg($latex)
+                : '<span class="math-tex" data-latex="'.e($latex).'">'.e($latex).'</span>';
+            $html = str_replace($token, $replacement, $html);
+        }
+
+        return $html;
+    }
+
     private static function looksLikeHtml(string $content): bool
     {
         return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p)\b/i', $content);
