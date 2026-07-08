@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -14,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'school', 'role', 'organization', 'password', 'credits', 'is_admin'])]
+#[Fillable(['name', 'email', 'school', 'role', 'organization', 'password', 'credits', 'is_admin', 'referral_code', 'referred_by'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -28,6 +29,11 @@ class User extends Authenticatable
     public const ROLE_STUDENT = 'student';
 
     public const ROLES = [self::ROLE_TEACHER, self::ROLE_STAFF, self::ROLE_STUDENT];
+
+    /** Referral programme: credits granted per invitee, up to a fixed number of invites. */
+    public const REFERRAL_MAX_INVITES = 3;
+
+    public const REFERRAL_CREDITS = 10;
 
     /**
      * Mirror the DB column default so unsaved/unrefreshed models report a role.
@@ -154,6 +160,33 @@ class User extends Authenticatable
         $this->setAttribute('org_memberships', $memberships);
 
         return $this;
+    }
+
+    /** Users this user has referred (who signed up with their code). */
+    public function referrals(): HasMany
+    {
+        return $this->hasMany(User::class, 'referred_by');
+    }
+
+    /** The user who referred this user, if any. */
+    public function referrer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'referred_by');
+    }
+
+    /** Return this user's share code, generating a unique one on first use. */
+    public function ensureReferralCode(): string
+    {
+        if (! $this->referral_code) {
+            do {
+                $code = strtoupper(\Illuminate\Support\Str::random(8));
+            } while (self::where('referral_code', $code)->exists());
+
+            $this->referral_code = $code;
+            $this->save();
+        }
+
+        return $this->referral_code;
     }
 
     /**

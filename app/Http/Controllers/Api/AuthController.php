@@ -23,6 +23,7 @@ class AuthController extends Controller
             'school' => ['nullable', 'string', 'max:255'],
             'organization' => ['nullable', 'string', 'max:255', 'required_if:role,staff'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'ref' => ['nullable', 'string', 'max:12'],
         ]);
 
         $user = DB::transaction(function () use ($data) {
@@ -61,6 +62,21 @@ class AuthController extends Controller
         $bonus = (int) config('credits.signup_bonus', 0);
         if ($bonus > 0 && $user->isTeacher()) {
             $user->grantCredits($bonus, 'Signup bonus');
+        }
+
+        // Referral: credit the referrer (up to their invite cap) when someone
+        // signs up with their code. Set the link first, then award for the
+        // first REFERRAL_MAX_INVITES joins only.
+        if (! empty($data['ref'])) {
+            $referrer = User::where('referral_code', $data['ref'])->first();
+            if ($referrer && $referrer->id !== $user->id) {
+                $user->referred_by = $referrer->id;
+                $user->save();
+
+                if ($referrer->referrals()->count() <= User::REFERRAL_MAX_INVITES) {
+                    $referrer->grantCredits(User::REFERRAL_CREDITS, 'Referral: '.$user->name.' joined');
+                }
+            }
         }
 
         // A new student may already be on a teacher's roster by email.

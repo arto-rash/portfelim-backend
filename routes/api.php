@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClassInviteController;
 use App\Http\Controllers\Api\ClassroomController;
 use App\Http\Controllers\Api\CreditController;
+use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\DocxController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\JobApplicationController;
@@ -85,6 +86,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/credits', [CreditController::class, 'index']);
         Route::get('/credits/packs', [CreditController::class, 'packs']);
         Route::post('/credits/purchase', [CreditController::class, 'purchase']);
+
+        Route::get('/referrals', [ReferralController::class, 'show']);
 
         Route::get('/resources', [ResourceController::class, 'index']);
         Route::post('/resources', [ResourceController::class, 'store']);
