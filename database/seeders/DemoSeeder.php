@@ -23,9 +23,10 @@ use Illuminate\Support\Carbon;
  *
  * Credentials are public by design (the buttons log straight in):
  *     demo.admin@portfelim.app   / demopass123   (is_admin + teacher tools)
- *     demo.teacher@portfelim.app / demopass123   (teacher, published profile, credits)
+ *     demo.teacher@portfelim.app / demopass123   (teacher, published profile, credits; member of BOTH qurums)
  *     demo.student@portfelim.app / demopass123   (student, linked to the demo teacher)
- *     demo.qurum@portfelim.app   / demopass123   (staff – owns the demo qurum)
+ *     demo.qurum@portfelim.app   / demopass123   (staff – owns the first demo qurum)
+ *     demo.qurum2@portfelim.app  / demopass123   (staff – owns the second demo qurum)
  */
 class DemoSeeder extends Seeder
 {
@@ -58,24 +59,44 @@ class DemoSeeder extends Seeder
             'organization' => 'Demo Liseyi',
         ]);
 
-        // The demo qurum: owned by the staff account, demo teacher is a member.
-        $org = Organization::updateOrCreate(
-            ['owner_id' => $staff->id],
-            [
-                'name' => 'Demo Liseyi',
-                'slug' => Organization::where('owner_id', $staff->id)->value('slug')
-                    ?? Organization::generateSlug('Demo Liseyi'),
-                'invite_code' => Organization::where('owner_id', $staff->id)->value('invite_code')
-                    ?? Organization::generateInviteCode(),
-                'about' => 'Demo qurum – Portfelim-in qurum panelini araşdırmaq üçün.',
-                'location' => 'Bakı, Azərbaycan',
-                'plan' => Organization::PLAN_TRIAL,
-                'plan_until' => now()->addDays(30),
-            ],
-        );
+        // A second staff account owning a second qurum. Teachers can belong to
+        // more than one qurum, so the demo teacher joins both — this is what
+        // makes the org switcher and the whole multi-qurum flow visible.
+        $staff2 = $this->upsertUser('demo.qurum2@portfelim.app', [
+            'name' => 'Demo Director 2',
+            'role' => User::ROLE_STAFF,
+            'organization' => 'Demo Gimnaziyası',
+        ]);
+
+        // Qurum #1: trial plan, Baku.
+        $org = $this->upsertOrg($staff, [
+            'name' => 'Demo Liseyi',
+            'about' => 'Demo qurum – Portfelim-in qurum panelini araşdırmaq üçün.',
+            'location' => 'Bakı, Azərbaycan',
+            'plan' => Organization::PLAN_TRIAL,
+            'plan_until' => now()->addDays(30),
+        ]);
+
+        // Qurum #2: active plan, Ganja — visibly different (name, plan badge,
+        // library) when the teacher switches to it.
+        $org2 = $this->upsertOrg($staff2, [
+            'name' => 'Demo Gimnaziyası',
+            'about' => 'İkinci demo qurum – bir müəllimin bir neçə quruma üzv ola biləcəyini göstərir.',
+            'location' => 'Gəncə, Azərbaycan',
+            'plan' => Organization::PLAN_ACTIVE,
+            'plan_until' => now()->addYear(),
+        ]);
+
+        // The demo teacher is an ACTIVE member of BOTH qurums; each staff owner
+        // is the admin of their own. Status is set explicitly so a re-seed heals
+        // any earlier 'pending' row into a working demo.
         $org->members()->syncWithoutDetaching([
-            $staff->id => ['org_role' => Organization::ROLE_ADMIN],
-            $teacher->id => ['org_role' => Organization::ROLE_TEACHER],
+            $staff->id => ['org_role' => Organization::ROLE_ADMIN, 'status' => Organization::MEMBER_ACTIVE],
+            $teacher->id => ['org_role' => Organization::ROLE_TEACHER, 'status' => Organization::MEMBER_ACTIVE],
+        ]);
+        $org2->members()->syncWithoutDetaching([
+            $staff2->id => ['org_role' => Organization::ROLE_ADMIN, 'status' => Organization::MEMBER_ACTIVE],
+            $teacher->id => ['org_role' => Organization::ROLE_TEACHER, 'status' => Organization::MEMBER_ACTIVE],
         ]);
 
         // Published profile so the demo teacher shows up in the public directory.
@@ -165,6 +186,19 @@ class DemoSeeder extends Seeder
         );
         $material->classrooms()->syncWithoutDetaching([$classroom->id]);
 
+        // A material in the SECOND qurum's library, so switching to it shows
+        // real content instead of an empty shelf.
+        Material::firstOrCreate(
+            ['user_id' => $teacher->id, 'title' => 'Həndəsə – giriş dərsi'],
+            [
+                'kind' => 'lesson_plan',
+                'language' => 'Azerbaijani',
+                'status' => Material::STATUS_COMPLETED,
+                'organization_id' => $org2->id,
+                'content' => "## Məqsəd\n\n- Əsas həndəsi fiqurlarla tanışlıq\n\n## Gedişat\n\n1. Nöqtə, xətt, bucaq\n2. Üçbucaq və dördbucaqlılar\n3. Qısa məşq (10 dəq)",
+            ],
+        );
+
         // A weekly lesson so the teacher calendar and student dashboard show
         // something. Anchored to this week (Tue 15:00), repeating with no end.
         $start = Carbon::now()->startOfWeek()->addDay()->setTime(15, 0);
@@ -192,6 +226,25 @@ class DemoSeeder extends Seeder
                 'email_verified_at' => now(),
                 'password' => self::PASSWORD,
             ]),
+        );
+    }
+
+    /**
+     * Create or update the demo qurum owned by $owner, keyed on owner_id (one
+     * qurum per demo owner). An existing slug / invite code is preserved so
+     * shared links stay valid across re-seeds. $attributes must include 'name'
+     * and must NOT include slug or invite_code.
+     */
+    private function upsertOrg(User $owner, array $attributes): Organization
+    {
+        return Organization::updateOrCreate(
+            ['owner_id' => $owner->id],
+            array_merge([
+                'slug' => Organization::where('owner_id', $owner->id)->value('slug')
+                    ?? Organization::generateSlug($attributes['name']),
+                'invite_code' => Organization::where('owner_id', $owner->id)->value('invite_code')
+                    ?? Organization::generateInviteCode(),
+            ], $attributes),
         );
     }
 }
