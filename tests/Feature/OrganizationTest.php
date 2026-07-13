@@ -11,6 +11,13 @@ class OrganizationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Orgs are dormant — re-enable staff registration for these tests.
+        config(['features.registration_roles' => ['teacher', 'staff', 'student']]);
+    }
+
     public function test_staff_registration_creates_org_with_owner_membership(): void
     {
         $response = $this->postJson('/api/register', [

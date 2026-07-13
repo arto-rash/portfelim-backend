@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -19,7 +20,9 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'role' => ['required', 'in:teacher,staff,student'],
+            // Which roles may self-register is config-driven: teacher-only
+            // during the AI-first relaunch (see config/features.php).
+            'role' => ['required', Rule::in(config('features.registration_roles', ['teacher']))],
             'school' => ['nullable', 'string', 'max:255'],
             'organization' => ['nullable', 'string', 'max:255', 'required_if:role,staff'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],

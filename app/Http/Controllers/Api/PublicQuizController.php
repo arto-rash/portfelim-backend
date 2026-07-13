@@ -38,6 +38,7 @@ class PublicQuizController extends Controller
             'opens_at' => $quiz->opens_at?->toIso8601String(),
             'not_yet_open' => $quiz->isNotYetOpen(),
             'expires_at' => $quiz->expires_at?->toIso8601String(),
+            'duration_minutes' => $quiz->duration_minutes,
             'password_required' => $quiz->password_required,
             'requires_login' => $quiz->isClassShare(),
             'show_results' => $quiz->show_results,
@@ -103,6 +104,7 @@ class PublicQuizController extends Controller
                         'token' => $existing->token,
                         'title' => $quiz->title,
                         'resumed' => true,
+                        'deadline_at' => $this->deadlineFor($quiz, $existing)?->toIso8601String(),
                         'questions' => $this->questionPayload($set),
                     ]);
                 }
@@ -131,6 +133,7 @@ class PublicQuizController extends Controller
         return response()->json([
             'token' => $submission->token,
             'title' => $quiz->title,
+            'deadline_at' => $this->deadlineFor($quiz, $submission)?->toIso8601String(),
             'questions' => $this->questionPayload($set),
         ]);
     }
@@ -148,6 +151,11 @@ class PublicQuizController extends Controller
             ->firstOrFail();
 
         abort_if($submission->submitted_at !== null, 409, trans('quiz.already_submitted'));
+
+        // Timed attempt: reject past the deadline, with a small grace window
+        // for network latency (the client auto-submits when the timer ends).
+        $deadline = $this->deadlineFor($quiz, $submission);
+        abort_if($deadline !== null && Carbon::now()->gt($deadline->copy()->addSeconds(30)), 403, trans('quiz.time_up'));
 
         $set = QuestionSet::with('questions')->findOrFail($submission->question_set_id);
         $answers = $data['answers'] ?? [];
@@ -190,6 +198,25 @@ class PublicQuizController extends Controller
         }
 
         return response()->json(['score' => $score, 'max_score' => $max]);
+    }
+
+    /**
+     * When the attempt must be handed in: started-at + duration, further
+     * clamped by the assignment's hard expiry. Null = untimed.
+     */
+    private function deadlineFor(Quiz $quiz, QuizSubmission $submission): ?Carbon
+    {
+        $byDuration = $quiz->duration_minutes !== null
+            ? $submission->created_at->copy()->addMinutes($quiz->duration_minutes)
+            : null;
+
+        if ($byDuration === null) {
+            return $quiz->expires_at;
+        }
+
+        return $quiz->expires_at !== null && $quiz->expires_at->lt($byDuration)
+            ? $quiz->expires_at
+            : $byDuration;
     }
 
     /** The student payload never includes answers/explanations. */

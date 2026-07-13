@@ -10,6 +10,13 @@ class StudentLinkTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Student accounts are dormant — re-enable their registration here.
+        config(['features.registration_roles' => ['teacher', 'staff', 'student']]);
+    }
+
     public function test_roster_entry_links_to_existing_student_account(): void
     {
         $teacher = User::factory()->create();

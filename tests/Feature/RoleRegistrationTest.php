@@ -10,6 +10,14 @@ class RoleRegistrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // These tests cover the dormant staff/student flows — re-enable all
+        // roles for them (production config is teacher-only).
+        config(['features.registration_roles' => ['teacher', 'staff', 'student']]);
+    }
+
     private function payload(array $overrides = []): array
     {
         return array_merge([

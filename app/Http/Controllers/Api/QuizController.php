@@ -23,6 +23,7 @@ class QuizController extends Controller
             'expires_in_minutes' => ['nullable', 'integer', 'min:1', 'max:'.(60 * 24 * 60)], // ≤ 60 days
             'expires_at' => ['nullable', 'date'], // exact date/time picked by the teacher
             'opens_at' => ['nullable', 'date'],
+            'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:600'], // ≤ 10 hours
             'password_required' => ['nullable', 'boolean'],
             'show_results' => ['nullable', 'boolean'],
             'ai_grading' => ['nullable', 'boolean'],
@@ -58,6 +59,7 @@ class QuizController extends Controller
         $quiz->update([
             'expires_at' => $expiresAt,
             'opens_at' => ! empty($data['opens_at']) ? Carbon::parse($data['opens_at']) : null,
+            'duration_minutes' => $data['duration_minutes'] ?? null,
             ...(array_key_exists('password_required', $data) && $data['password_required'] !== null
                 ? ['password_required' => (bool) $data['password_required']]
                 : []),
@@ -205,6 +207,7 @@ class QuizController extends Controller
             'is_open' => ['sometimes', 'boolean'],
             'opens_at' => ['sometimes', 'nullable', 'date'],
             'expires_at' => ['sometimes', 'nullable', 'date'],
+            'duration_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:600'],
             'password_required' => ['sometimes', 'boolean'],
             'show_results' => ['sometimes', 'boolean'],
             'ai_grading' => ['sometimes', 'boolean'],

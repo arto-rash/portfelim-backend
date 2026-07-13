@@ -9,8 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'user_id', 'group_id', 'classroom_id', 'kind', 'title', 'code',
-    'password_required', 'is_open', 'opens_at', 'expires_at', 'show_results',
-    'ai_grading',
+    'password_required', 'is_open', 'opens_at', 'expires_at', 'duration_minutes',
+    'show_results', 'ai_grading',
 ])]
 class Quiz extends Model
 {
@@ -27,6 +27,7 @@ class Quiz extends Model
             'ai_grading' => 'boolean',
             'opens_at' => 'datetime',
             'expires_at' => 'datetime',
+            'duration_minutes' => 'integer',
         ];
     }
 
