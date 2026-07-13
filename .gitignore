@@ -3,6 +3,7 @@
 .env
 .env.backup
 .env.production
+.env.server
 /database/*.sqlite
 /database/*.sqlite-journal
 /storage/app/private/documents
