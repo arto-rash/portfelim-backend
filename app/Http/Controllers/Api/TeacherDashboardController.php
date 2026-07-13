@@ -24,28 +24,39 @@ class TeacherDashboardController extends Controller
         $todayLessons = Lesson::occurrencesBetween($user, now()->startOfDay(), now()->endOfDay());
         $weekCount = count(Lesson::occurrencesBetween($user, now()->startOfDay(), now()->addDays(7)));
 
-        // Exams: newest 3 groups with aggregate status.
-        $recentSets = $user->questionSets()
-            ->latest()
-            ->limit(24)
-            ->get(['id', 'group_id', 'variant_number', 'title', 'language', 'status', 'created_at'])
-            ->groupBy(fn (QuestionSet $set) => $set->group_id ?? "single-{$set->id}")
-            ->take(3)
-            ->map(function ($variants) {
-                $first = $variants->first();
+        // Recent work, split by purpose — homework must never show up under
+        // "recent exams" (and vice versa). Newest groups with aggregate status.
+        $recentByPurpose = function (string $purpose, int $take) use ($user) {
+            return $user->questionSets()
+                ->where('purpose', $purpose)
+                ->latest()
+                ->limit(24)
+                ->get(['id', 'group_id', 'variant_number', 'title', 'language', 'status', 'created_at'])
+                ->groupBy(fn (QuestionSet $set) => $set->group_id ?? "single-{$set->id}")
+                ->take($take)
+                ->map(function ($variants) {
+                    $first = $variants->first();
 
-                return [
-                    'id' => $first->id,
-                    'group_id' => $first->group_id,
-                    'title' => $first->title,
-                    'language' => $first->language,
-                    'variant_count' => $variants->count(),
-                    'processing' => $variants->contains(fn ($s) => $s->status === 'processing'),
-                    'failed' => $variants->every(fn ($s) => $s->status === 'failed'),
-                    'created_at' => $first->created_at->toIso8601String(),
-                ];
-            })
-            ->values();
+                    return [
+                        'id' => $first->id,
+                        'group_id' => $first->group_id,
+                        'title' => $first->title,
+                        'language' => $first->language,
+                        'variant_count' => $variants->count(),
+                        'processing' => $variants->contains(fn ($s) => $s->status === 'processing'),
+                        'failed' => $variants->every(fn ($s) => $s->status === 'failed'),
+                        'created_at' => $first->created_at->toIso8601String(),
+                    ];
+                })
+                ->values();
+        };
+        $recentExams = $recentByPurpose(QuestionSet::PURPOSE_EXAM, 4);
+        $recentHomework = $recentByPurpose(QuestionSet::PURPOSE_HOMEWORK, 4);
+
+        // Teachers think in exams, not variants: count groups (variant sets
+        // share a group_id; legacy single sets have none and count as one each).
+        $groupCount = fn (string $purpose): int => $user->questionSets()->where('purpose', $purpose)->distinct()->count('group_id')
+            + $user->questionSets()->where('purpose', $purpose)->whereNull('group_id')->count();
 
         // Ungraded: submitted submissions whose open questions lack grades.
         $ungraded = QuizSubmission::query()
@@ -71,9 +82,14 @@ class TeacherDashboardController extends Controller
             'today_lessons' => $todayLessons,
             'week_lessons_count' => $weekCount,
             'exams' => [
-                'total' => $user->questionSets()->count(),
-                'processing' => $user->questionSets()->where('status', 'processing')->count(),
-                'recent' => $recentSets,
+                'total' => $groupCount(QuestionSet::PURPOSE_EXAM),
+                'processing' => $user->questionSets()->where('purpose', QuestionSet::PURPOSE_EXAM)->where('status', 'processing')->count(),
+                'recent' => $recentExams,
+            ],
+            'homework' => [
+                'total' => $groupCount(QuestionSet::PURPOSE_HOMEWORK),
+                'processing' => $user->questionSets()->where('purpose', QuestionSet::PURPOSE_HOMEWORK)->where('status', 'processing')->count(),
+                'recent' => $recentHomework,
             ],
             'quizzes' => [
                 'total' => $user->quizzes()->count(),

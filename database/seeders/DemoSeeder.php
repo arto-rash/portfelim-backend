@@ -173,6 +173,91 @@ class DemoSeeder extends Seeder
             ],
         );
 
+        // A completed EXAM (2 variants) so the exams library, share dialog and
+        // dashboard have real content to show.
+        $exam1 = QuestionSet::firstOrCreate(
+            ['user_id' => $teacher->id, 'title' => 'Tənliklər – yoxlama işi', 'variant_number' => 1],
+            [
+                'group_id' => (string) \Illuminate\Support\Str::uuid(),
+                'purpose' => QuestionSet::PURPOSE_EXAM,
+                'language' => 'Azerbaijani',
+                'num_mcq' => 2,
+                'num_open' => 1,
+                'status' => QuestionSet::STATUS_COMPLETED,
+                'credits_spent' => 0,
+            ],
+        );
+        $exam2 = QuestionSet::firstOrCreate(
+            ['user_id' => $teacher->id, 'title' => 'Tənliklər – yoxlama işi', 'variant_number' => 2],
+            [
+                'group_id' => $exam1->group_id,
+                'purpose' => QuestionSet::PURPOSE_EXAM,
+                'language' => 'Azerbaijani',
+                'num_mcq' => 2,
+                'num_open' => 1,
+                'status' => QuestionSet::STATUS_COMPLETED,
+                'credits_spent' => 0,
+            ],
+        );
+        foreach ([[$exam1, '5x = 20 tənliyində x neçədir?', ['2', '4', '5', '10'], '4'],
+            [$exam2, '3x = 18 tənliyində x neçədir?', ['3', '6', '9', '12'], '6']] as [$set, $prompt, $options, $answer]) {
+            if ($set->questions()->count() === 0) {
+                $set->questions()->create([
+                    'type' => 'mcq', 'position' => 1,
+                    'prompt' => $prompt, 'options' => $options,
+                    'answer' => $answer, 'points' => 1,
+                    'explanation' => 'Hər iki tərəfi əmsala bölürük.',
+                ]);
+                $set->questions()->create([
+                    'type' => 'mcq', 'position' => 2,
+                    'prompt' => 'x + 7 = 12 olarsa, x-i tapın.',
+                    'options' => ['3', '4', '5', '7'],
+                    'answer' => '5', 'points' => 1,
+                    'explanation' => '12 − 7 = 5.',
+                ]);
+                $set->questions()->create([
+                    'type' => 'open', 'position' => 3,
+                    'prompt' => 'Tənliyi həll edin və addımları izah edin: 2x + 4 = 10',
+                    'options' => [], 'answer' => '2x = 6, x = 3.',
+                    'points' => 2,
+                ]);
+            }
+        }
+
+        // The exam shared as a link, with one graded and one ungraded
+        // submission — populates the results screen and the "to grade" count.
+        $examQuiz = Quiz::firstOrCreate(
+            ['user_id' => $teacher->id, 'group_id' => $exam1->group_id, 'classroom_id' => null],
+            [
+                'title' => $exam1->title,
+                'kind' => Quiz::KIND_EXAM,
+                'code' => strtoupper(\Illuminate\Support\Str::random(6)),
+                'is_open' => true,
+                'password_required' => false,
+                'show_results' => true,
+            ],
+        );
+        if ($examQuiz->submissions()->count() === 0) {
+            $q = $exam1->questions()->orderBy('position')->get();
+            $examQuiz->submissions()->create([
+                'question_set_id' => $exam1->id,
+                'token' => (string) \Illuminate\Support\Str::uuid(),
+                'student_name' => 'Aysel Məmmədova',
+                'answers' => [$q[0]->id => 1, $q[1]->id => 2, $q[2]->id => '2x = 10 - 4 = 6, x = 3'],
+                'grades' => [$q[2]->id => 2],
+                'score' => 2, 'max_score' => 2,
+                'submitted_at' => now()->subDay(),
+            ]);
+            $examQuiz->submissions()->create([
+                'question_set_id' => $exam1->id,
+                'token' => (string) \Illuminate\Support\Str::uuid(),
+                'student_name' => 'Tural Əliyev',
+                'answers' => [$q[0]->id => 0, $q[1]->id => 2, $q[2]->id => 'x = 3 alınır'],
+                'score' => 1, 'max_score' => 2,
+                'submitted_at' => now()->subHours(3),
+            ]);
+        }
+
         // A completed material shared to the demo qurum library AND the demo class.
         $material = Material::firstOrCreate(
             ['user_id' => $teacher->id, 'title' => 'Kəsrlər – dərs planı'],
