@@ -170,6 +170,57 @@ class QuestionSetController extends Controller
     }
 
     /**
+     * Re-run a failed generation: re-reserve the same credits (they were refunded
+     * on failure) and dispatch the job again. Only a failed set can be retried.
+     */
+    public function retry(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $set = $user->questionSets()->findOrFail($id);
+
+        if ($set->status !== QuestionSet::STATUS_FAILED) {
+            return response()->json(['message' => 'Only a failed generation can be retried.'], 422);
+        }
+
+        $cost = (int) $set->credits_spent;
+
+        if ($cost > 0 && $user->credits < $cost) {
+            return response()->json([
+                'message' => "Not enough credits. Retrying needs {$cost} credit(s) but you have {$user->credits}.",
+                'needed' => $cost,
+                'available' => $user->credits,
+            ], 402);
+        }
+
+        // Flip failed -> processing atomically so a double-click can't charge twice
+        // or dispatch two jobs; only the request that wins the conditional update proceeds.
+        $started = DB::transaction(function () use ($set, $user, $cost) {
+            $claimed = QuestionSet::whereKey($set->id)
+                ->where('status', QuestionSet::STATUS_FAILED)
+                ->update(['status' => QuestionSet::STATUS_PROCESSING, 'error_message' => null]);
+
+            if (! $claimed) {
+                return false;
+            }
+
+            if ($cost > 0) {
+                $user->spendCredits($cost, 'Retrying "'.$set->title.'"');
+            }
+
+            return true;
+        });
+
+        if (! $started) {
+            return response()->json(['message' => 'This generation is already being retried.'], 409);
+        }
+
+        // $set->language holds the originally requested value (the job resolves "auto").
+        GenerateExamJob::dispatch($set->id, $set->language);
+
+        return response()->json($set->fresh());
+    }
+
+    /**
      * Save teacher edits: set metadata + a full replacement of the questions.
      */
     public function update(Request $request, int $id): JsonResponse

@@ -108,6 +108,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
         Route::get('/question-sets/{id}', [QuestionSetController::class, 'show']);
         Route::put('/question-sets/{id}', [QuestionSetController::class, 'update']);
+        Route::post('/question-sets/{id}/retry', [QuestionSetController::class, 'retry']);
         Route::delete('/question-sets/{id}', [QuestionSetController::class, 'destroy']);
 
         Route::get('/question-sets/{id}/pdf/test', [PdfController::class, 'test']);
