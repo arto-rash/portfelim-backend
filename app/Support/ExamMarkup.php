@@ -72,11 +72,35 @@ class ExamMarkup
     }
 
     /**
+     * Repair LaTeX commands corrupted into control characters. When a model
+     * under-escapes its JSON ("\frac" not "\\frac"), json_decode reads the lone
+     * backslash as an escape: \f -> form feed, \b -> backspace, \t -> tab,
+     * \n -> newline, \r -> carriage return — so "\frac" becomes form-feed+"rac"
+     * and KaTeX/CodeCogs render it red/raw. Form feed and backspace never occur
+     * in real text, so restore them anywhere; tab/newline/CR are legitimate
+     * whitespace, so restore them only inside a $...$ span. Idempotent — safe to
+     * call on already-clean content (this also runs at render time as a net).
+     */
+    public static function fixMathControlChars(string $s): string
+    {
+        $s = strtr($s, ["\x0C" => '\\f', "\x08" => '\\b']);
+
+        if (! str_contains($s, '$')) {
+            return $s;
+        }
+
+        return preg_replace_callback('/\$[^$]*\$/', function (array $m): string {
+            return strtr($m[0], ["\x09" => '\\t', "\x0A" => '\\n', "\x0D" => '\\r']);
+        }, $s) ?? $s;
+    }
+
+    /**
      * Normalize the many ways the model writes math into our canonical $...$ form:
      * strips code fences + stray backticks and rewrites \[ \], \( \) and $$ $$ to $ $.
      */
     public static function normalizeMarkup(string $source): string
     {
+        $source = self::fixMathControlChars($source);
         $source = self::stripCodeFences($source);
         $source = str_replace('`', '', $source);
 

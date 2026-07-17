@@ -643,13 +643,53 @@ PROMPT;
         $clean = preg_replace('/```$/', '', (string) $clean);
         $clean = trim((string) $clean);
 
+        $clean = $this->repairLatexEscapes($clean);
+
         $data = json_decode($clean, true);
 
         if (! is_array($data)) {
             throw new RuntimeException('Could not parse the AI response as JSON.');
         }
 
+        // Undo control characters json_decode produced from a model's
+        // under-escaped LaTeX (\frac -> form feed, \times -> tab, …).
+        array_walk_recursive($data, function (&$value) {
+            if (is_string($value)) {
+                $value = ExamMarkup::fixMathControlChars($value);
+            }
+        });
+
         return $data;
+    }
+
+    /**
+     * Models routinely under-escape LaTeX backslash-commands in their JSON —
+     * "\frac" instead of "\\frac". Depending on the next letter this either
+     * aborts json_decode (\sqrt, \alpha are INVALID JSON escapes) or silently
+     * corrupts the command (\frac -> "\f"+rac = form-feed, \times -> "\t"+imes
+     * = tab). Double a LONE (odd-run) backslash before a command letter so it
+     * survives as a literal backslash. The valid single-char escape letters
+     * (b f n r t) and \uXXXX unicode are left for json_decode, then repaired
+     * from control characters afterwards (restoreMathControlChars). Backslashes
+     * that are already correctly escaped (even-length runs) and non-letter
+     * escapes (\" \\ \/) are left untouched.
+     */
+    private function repairLatexEscapes(string $json): string
+    {
+        return preg_replace_callback('/(\\\\+)(u[0-9a-fA-F]{4}|[a-zA-Z])/', function ($m) {
+            if (strlen($m[1]) % 2 === 0) {
+                return $m[0]; // even run -> already correctly escaped
+            }
+            $token = $m[2];
+            if (strlen($token) === 1 && in_array($token, ['b', 'f', 'n', 'r', 't'], true)) {
+                return $m[0]; // valid JSON control escape — fixed after decode
+            }
+            if (strlen($token) === 5) {
+                return $m[0]; // \uXXXX unicode escape
+            }
+
+            return $m[1].'\\'.$token; // add one backslash: odd -> even
+        }, $json) ?? $json;
     }
 
     /**

@@ -8,7 +8,9 @@ use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
+use App\Services\OpenRouterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -308,6 +310,54 @@ class AssessmentEngineTest extends TestCase
                 'type' => 'drag_drop', 'prompt' => 'Nope', 'options' => [], 'answer' => '',
             ]],
         ])->assertUnprocessable();
+    }
+
+    // ---- LaTeX escape repair (the "red raw LaTeX" bug) ----
+
+    public function test_generation_repairs_under_escaped_latex(): void
+    {
+        config([
+            'services.openrouter.key' => 'test-key',
+            'services.openrouter.model' => 'test-model',
+            'services.openrouter.base_url' => 'https://openrouter.example/api',
+        ]);
+
+        // Inner structured-output JSON exactly as an under-escaping model emits
+        // it: single-backslash LaTeX. PHP single quotes keep \f \t etc. literal,
+        // so this string reaches decodeJson byte-for-byte like the real wire.
+        $inner = '{"language":"English","questions":[{"type":"mcq",'
+            .'"prompt":"$KE = \frac{mv^2}{2}$?",'
+            .'"passage":"",'
+            .'"options":["$\sqrt{4}=2$","$5 \times 3$","$\alpha$","$\beta$"],'
+            .'"pairs":[],'
+            .'"answer":"$\sqrt{4}=2$",'
+            .'"accept":[],'
+            .'"explanation":"$\neq$ and $\rho$",'
+            .'"bloom":"understand","difficulty":"medium","standard":"6.1.2.",'
+            .'"skill":"algebra","minutes":2,"points":1}]}';
+
+        Http::fake([
+            '*' => Http::response([
+                'model' => 'test-model',
+                'choices' => [['message' => ['content' => $inner]]],
+            ], 200),
+        ]);
+
+        $result = app(OpenRouterService::class)->generateQuestions(collect(), [
+            'language' => 'English',
+            'counts' => ['mcq' => 1],
+        ]);
+
+        $q = $result['questions'][0];
+        $this->assertSame('$KE = \frac{mv^2}{2}$?', $q['prompt']);
+        $this->assertSame('$\sqrt{4}=2$', $q['answer']);
+        $this->assertContains('$5 \times 3$', $q['options']);
+        $this->assertContains('$\alpha$', $q['options']);
+        $this->assertStringContainsString('\neq', $q['explanation']);
+        $this->assertStringContainsString('\rho', $q['explanation']);
+
+        // No control character survives anywhere in the normalized question.
+        $this->assertDoesNotMatchRegularExpression('/[\x08\x09\x0A\x0C\x0D]/', json_encode($q));
     }
 
     // ---- exports smoke ----
