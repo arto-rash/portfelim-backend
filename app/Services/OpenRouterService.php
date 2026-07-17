@@ -395,7 +395,7 @@ PROMPT;
             'mcq' => 'multiple-choice ("mcq": exactly 4 plausible options, one correct)',
             'true_false' => 'true/false ("true_false": exactly 2 options — the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
-            'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; leave "options" empty and "answer" empty)',
+            'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
             'ordering' => 'ordering ("ordering": 3-6 steps/events in "options" in the CORRECT order; leave "answer" empty)',
             'open' => 'open-ended ("open": empty options; "answer" is a concise model answer / marking guidance)',
         ];
