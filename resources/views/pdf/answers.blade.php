@@ -31,45 +31,108 @@
 </head>
 <body>
     @php
-        $mcq = $set->questions->where('type', 'mcq')->values();
-        $open = $set->questions->where('type', 'open')->values();
         $letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
         $t = \App\Support\ExamLabels::for($set);
+        $questions = $set->questions->values();
+        $legacy = $questions->every(fn ($q) => in_array($q->type, ['mcq', 'open'], true) && empty($q->passage));
+        $mcq = $questions->where('type', 'mcq')->values();
+        $open = $questions->where('type', 'open')->values();
     @endphp
 
     <div class="header">
         <div class="title">{{ $set->title }} <span class="badge">{{ $t['answer_key'] }}</span></div>
     </div>
 
-    @if ($mcq->isNotEmpty())
-        <div class="section-title">{{ $t['part_mcq'] }}</div>
-        @foreach ($mcq as $i => $q)
-            @php
-                $options = $q->options ?? [];
-                $correctIndex = array_search($q->answer, $options, true);
-                $letter = $correctIndex !== false ? ($letters[$correctIndex] ?? ($correctIndex + 1)) : null;
-            @endphp
+    @if ($legacy)
+        @if ($mcq->isNotEmpty())
+            <div class="section-title">{{ $t['part_mcq'] }}</div>
+            @foreach ($mcq as $i => $q)
+                @php
+                    $options = $q->options ?? [];
+                    $correctIndex = array_search($q->answer, $options, true);
+                    $letter = $correctIndex !== false ? ($letters[$correctIndex] ?? ($correctIndex + 1)) : null;
+                @endphp
+                <div class="q">
+                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span>
+                        @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer) !!}
+                    </div>
+                    @if ($q->explanation)
+                        <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
+                    @endif
+                </div>
+            @endforeach
+        @endif
+
+        @if ($open->isNotEmpty())
+            <div class="section-title">{{ $t['part_open'] }}</div>
+            @foreach ($open as $i => $q)
+                <div class="q">
+                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
+                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
+                    @if ($q->explanation)
+                        <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
+                    @endif
+                </div>
+            @endforeach
+        @endif
+    @else
+        @foreach ($questions as $i => $q)
             <div class="q">
                 <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
-                <div class="answer">
-                    <span class="label">{{ $t['answer'] }}:</span>
-                    @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer) !!}
-                </div>
+
+                @if ($q->type === 'mcq' || $q->type === 'true_false')
+                    @php
+                        $options = $q->options ?? [];
+                        $correctIndex = array_search($q->answer, $options, true);
+                        $letter = $correctIndex !== false ? ($letters[$correctIndex] ?? ($correctIndex + 1)) : null;
+                    @endphp
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span>
+                        @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer) !!}
+                    </div>
+                @elseif ($q->type === 'fill_blank')
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}
+                        @if (!empty($q->meta['accept']))
+                            <span class="explanation">({{ $t['accepted'] }}: {{ implode(', ', $q->meta['accept']) }})</span>
+                        @endif
+                    </div>
+                @elseif ($q->type === 'matching')
+                    @php
+                        $pairs = $q->options ?? [];
+                        $shuffle = $q->shuffledIndexes(count($pairs));
+                        // Correct letter for left row i = display position of right item i.
+                        $displayOf = array_flip($shuffle);
+                    @endphp
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span>
+                        @foreach ($pairs as $pi => $pair)
+                            {{ $pi + 1 }}–{{ $letters[$displayOf[$pi] ?? $pi] ?? '?' }}@if (! $loop->last), @endif
+                        @endforeach
+                        <div class="explanation">
+                            @foreach ($pairs as $pair){!! \App\Support\ExamMarkup::render($pair['l'] ?? '') !!} → {!! \App\Support\ExamMarkup::render($pair['r'] ?? '') !!}@if (! $loop->last); @endif
+                            @endforeach
+                        </div>
+                    </div>
+                @elseif ($q->type === 'ordering')
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span>
+                        @foreach (($q->options ?? []) as $oi => $item)
+                            {{ $oi + 1 }}. {!! \App\Support\ExamMarkup::render($item) !!}@if (! $loop->last) → @endif
+                        @endforeach
+                    </div>
+                @else
+                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
+                @endif
+
                 @if ($q->explanation)
                     <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
                 @endif
-            </div>
-        @endforeach
-    @endif
-
-    @if ($open->isNotEmpty())
-        <div class="section-title">{{ $t['part_open'] }}</div>
-        @foreach ($open as $i => $q)
-            <div class="q">
-                <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
-                <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
-                @if ($q->explanation)
-                    <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
+                @php $metaLine = \App\Support\ExamLabels::metaLine($q->meta, $t); @endphp
+                @if ($metaLine !== '')
+                    <div class="explanation">{{ $metaLine }}</div>
                 @endif
             </div>
         @endforeach

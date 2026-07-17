@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\GenerateExamJob;
 use App\Models\Document;
+use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
@@ -47,8 +48,20 @@ class QuestionSetController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'purpose' => ['nullable', 'in:exam,homework'],
             'language' => ['required', 'string', 'max:100'],
-            'num_mcq' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
-            'num_open' => ['required', 'integer', 'min:0', 'max:'.$maxQuestions],
+            // Legacy pair (old clients) — the counts map below wins when present.
+            'num_mcq' => ['nullable', 'integer', 'min:0', 'max:'.$maxQuestions],
+            'num_open' => ['nullable', 'integer', 'min:0', 'max:'.$maxQuestions],
+            // Assessment spec (new flow) — all optional, smart-defaulted client-side.
+            'subject' => ['nullable', 'string', 'max:100'],
+            'grade' => ['nullable', 'string', 'max:50'],
+            'curriculum' => ['nullable', 'string', 'max:100'],
+            'assessment_type' => ['nullable', 'in:'.implode(',', QuestionSet::ASSESSMENT_TYPES)],
+            'difficulty' => ['nullable', 'in:'.implode(',', QuestionSet::DIFFICULTIES)],
+            'counts' => ['nullable', 'array'],
+            'counts.*' => ['integer', 'min:0', 'max:'.$maxQuestions],
+            'bloom' => ['nullable', 'array'],
+            'bloom.*' => ['integer', 'min:0', 'max:100'],
+            'use_passage' => ['nullable', 'boolean'],
             'instructions' => ['nullable', 'string', 'max:5000'],
             'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
             'document_ids' => ['nullable', 'array', 'max:20'],
@@ -57,19 +70,45 @@ class QuestionSetController extends Controller
             'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,docx,pptx', 'max:20480'],
         ]);
 
-        $total = $data['num_mcq'] + $data['num_open'];
+        // Effective per-type counts: the new counts map, else the legacy pair.
+        $counts = collect($data['counts'] ?? [])
+            ->only(Question::TYPES)
+            ->map(fn ($n) => (int) $n)
+            ->filter(fn ($n) => $n > 0)
+            ->all();
+
+        if ($counts === []) {
+            $counts = array_filter([
+                'mcq' => (int) ($data['num_mcq'] ?? 0),
+                'open' => (int) ($data['num_open'] ?? 0),
+            ]);
+        }
+
+        $total = array_sum($counts);
 
         if ($total < 1) {
             throw ValidationException::withMessages([
-                'num_mcq' => ['Request at least one question in total.'],
+                'counts' => ['Request at least one question in total.'],
             ]);
         }
 
         if ($total > $maxQuestions) {
             throw ValidationException::withMessages([
-                'num_mcq' => ["You can request at most {$maxQuestions} questions in total."],
+                'counts' => ["You can request at most {$maxQuestions} questions in total."],
             ]);
         }
+
+        $bloom = collect($data['bloom'] ?? [])
+            ->only(['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'])
+            ->map(fn ($n) => (int) $n)
+            ->filter(fn ($n) => $n > 0)
+            ->all();
+
+        $blueprint = array_filter([
+            'counts' => $counts,
+            'bloom' => $bloom ?: null,
+            'use_passage' => (bool) ($data['use_passage'] ?? false),
+        ]);
 
         $cost = max(
             (int) config('credits.min_cost', 1),
@@ -133,16 +172,22 @@ class QuestionSetController extends Controller
                 break;
             }
 
-            $set = DB::transaction(function () use ($user, $data, $documentIds, $cost, $groupId, $v) {
+            $set = DB::transaction(function () use ($user, $data, $documentIds, $cost, $groupId, $v, $counts, $blueprint) {
                 $set = $user->questionSets()->create([
                     'title' => $data['title'],
                     'purpose' => $data['purpose'] ?? QuestionSet::PURPOSE_EXAM,
+                    'subject' => $data['subject'] ?? null,
+                    'grade' => $data['grade'] ?? null,
+                    'curriculum' => $data['curriculum'] ?? null,
+                    'assessment_type' => $data['assessment_type'] ?? null,
+                    'difficulty' => $data['difficulty'] ?? null,
+                    'blueprint' => $blueprint,
                     'language' => $data['language'], // requested (may be "auto"); the job resolves it
                     'instructions' => $data['instructions'] ?? null,
                     'group_id' => $groupId,
                     'variant_number' => $v,
-                    'num_mcq' => $data['num_mcq'],
-                    'num_open' => $data['num_open'],
+                    'num_mcq' => $counts['mcq'] ?? 0,
+                    'num_open' => $counts['open'] ?? 0,
                     'status' => QuestionSet::STATUS_PROCESSING,
                     'credits_spent' => $cost,
                 ]);
@@ -231,12 +276,21 @@ class QuestionSetController extends Controller
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'language' => ['sometimes', 'required', 'string', 'max:100'],
             'questions' => ['required', 'array', 'min:1'],
-            'questions.*.type' => ['required', 'in:mcq,open'],
+            'questions.*.type' => ['required', 'in:'.implode(',', Question::TYPES)],
             'questions.*.prompt' => ['required', 'string'],
+            'questions.*.passage' => ['nullable', 'string', 'max:10000'],
+            // Strings for mcq/true_false/ordering; {l, r} objects for matching.
             'questions.*.options' => ['nullable', 'array'],
-            'questions.*.options.*' => ['string'],
             'questions.*.answer' => ['nullable', 'string'],
             'questions.*.explanation' => ['nullable', 'string'],
+            'questions.*.meta' => ['nullable', 'array'],
+            'questions.*.meta.bloom' => ['nullable', 'in:remember,understand,apply,analyze,evaluate,create'],
+            'questions.*.meta.difficulty' => ['nullable', 'in:easy,medium,hard,olympiad'],
+            'questions.*.meta.standard' => ['nullable', 'string', 'max:200'],
+            'questions.*.meta.skill' => ['nullable', 'string', 'max:100'],
+            'questions.*.meta.minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
+            'questions.*.meta.accept' => ['nullable', 'array'],
+            'questions.*.meta.accept.*' => ['string', 'max:500'],
             'questions.*.points' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -253,15 +307,38 @@ class QuestionSetController extends Controller
 
             foreach ($data['questions'] as $i => $q) {
                 $type = $q['type'];
-                $type === 'mcq' ? $mcq++ : $open++;
+                $type === 'mcq' && $mcq++;
+                $type === 'open' && $open++;
+
+                $options = array_values($q['options'] ?? []);
+                if ($type === 'matching') {
+                    // Keep only well-formed pairs.
+                    $options = array_values(array_filter(array_map(
+                        fn ($p) => is_array($p) && trim((string) ($p['l'] ?? '')) !== '' && trim((string) ($p['r'] ?? '')) !== ''
+                            ? ['l' => (string) $p['l'], 'r' => (string) $p['r']]
+                            : null,
+                        $options,
+                    )));
+                } elseif (in_array($type, ['open', 'fill_blank'], true)) {
+                    $options = [];
+                } else {
+                    $options = array_values(array_filter(array_map(
+                        fn ($o) => is_string($o) ? $o : null,
+                        $options,
+                    ), fn ($o) => $o !== null && $o !== ''));
+                }
+
+                $meta = array_filter($q['meta'] ?? [], fn ($v) => $v !== null && $v !== '' && $v !== []);
 
                 $set->questions()->create([
                     'type' => $type,
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
-                    'options' => $type === 'mcq' ? array_values($q['options'] ?? []) : [],
+                    'passage' => isset($q['passage']) && trim((string) $q['passage']) !== '' ? $q['passage'] : null,
+                    'options' => $options,
                     'answer' => $q['answer'] ?? '',
                     'explanation' => $q['explanation'] ?? null,
+                    'meta' => $meta !== [] ? $meta : null,
                     'points' => $q['points'] ?? 1,
                 ]);
             }

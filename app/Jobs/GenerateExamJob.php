@@ -46,14 +46,28 @@ class GenerateExamJob implements ShouldQueue
             return;
         }
 
+        // Blueprint sets (new flow) carry exact per-type counts; legacy sets
+        // fall back to their num_mcq/num_open pair.
+        $blueprint = $set->blueprint ?? [];
+        $counts = array_filter(array_map('intval', $blueprint['counts'] ?? []), fn ($n) => $n > 0);
+        if ($counts === []) {
+            $counts = array_filter(['mcq' => $set->num_mcq, 'open' => $set->num_open]);
+        }
+
         try {
-            $result = $ai->generateQuestions(
-                $set->documents,
-                $this->requestedLanguage,
-                $set->num_mcq,
-                $set->num_open,
-                $set->instructions,
-            );
+            $result = $ai->generateQuestions($set->documents, [
+                'language' => $this->requestedLanguage,
+                'counts' => $counts,
+                'bloom' => $blueprint['bloom'] ?? null,
+                'use_passage' => (bool) ($blueprint['use_passage'] ?? false),
+                'subject' => $set->subject,
+                'grade' => $set->grade,
+                'curriculum' => $set->curriculum,
+                'assessment_type' => $set->assessment_type,
+                'difficulty' => $set->difficulty,
+                'topic' => $set->title,
+                'instructions' => $set->instructions,
+            ]);
         } catch (Throwable $e) {
             $this->failSet($set, $e->getMessage());
 
@@ -70,9 +84,11 @@ class GenerateExamJob implements ShouldQueue
                     'type' => $q['type'],
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
+                    'passage' => $q['passage'] ?? null,
                     'options' => $q['options'],
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],
+                    'meta' => $q['meta'] ?? null,
                     'points' => $q['points'],
                 ]);
             }

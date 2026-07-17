@@ -13,18 +13,21 @@ use RuntimeException;
 class OpenRouterService
 {
     /**
-     * Generate exam questions from uploaded documents + instructions.
+     * Generate exam questions from uploaded documents + an assessment spec.
+     *
+     * Spec keys (all optional except language + counts):
+     *   language: string ("auto" allowed)
+     *   counts: array<type, int> — EXACT number per question type
+     *   bloom: array<level, int> — target % distribution (soft guidance)
+     *   subject, grade, curriculum, assessment_type, difficulty, topic: string
+     *   use_passage: bool — attach a shared reading passage to some questions
+     *   instructions: string — teacher's free-text extras
      *
      * @param  Collection<int, Document>  $documents
-     * @return array{model: string, questions: array<int, array<string, mixed>>}
+     * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
      */
-    public function generateQuestions(
-        Collection $documents,
-        string $language,
-        int $numMcq,
-        int $numOpen,
-        ?string $instructions = null,
-    ): array {
+    public function generateQuestions(Collection $documents, array $spec): array
+    {
         $apiKey = config('services.openrouter.key');
 
         if (empty($apiKey)) {
@@ -32,17 +35,18 @@ class OpenRouterService
         }
 
         $model = config('services.openrouter.model');
+        $total = array_sum($spec['counts'] ?? []);
 
         $payload = [
             'model' => $model,
             'messages' => [
-                ['role' => 'system', 'content' => $this->systemPrompt($language, $numMcq, $numOpen)],
-                ['role' => 'user', 'content' => $this->buildUserContent($documents, $language, $numMcq, $numOpen, $instructions)],
+                ['role' => 'system', 'content' => $this->systemPrompt($spec)],
+                ['role' => 'user', 'content' => $this->buildUserContent($documents, $spec)],
             ],
             'response_format' => $this->responseFormat(),
             // Cap output size: an exam never needs the model's 64k default, and an
             // uncapped request makes OpenRouter reserve credit for the full max.
-            'max_tokens' => $this->maxTokens($numMcq + $numOpen),
+            'max_tokens' => $this->maxTokens($total),
         ];
 
         // Only attach the PDF parser plugin if a PDF was uploaded.
@@ -365,8 +369,10 @@ PROMPT;
         return strtolower(trim($language)) === 'auto';
     }
 
-    private function systemPrompt(string $language, int $numMcq, int $numOpen): string
+    private function systemPrompt(array $spec): string
     {
+        $language = (string) ($spec['language'] ?? 'auto');
+
         $langRule = $this->isAuto($language)
             ? '- Detect the primary language of the teaching materials and write EVERYTHING (questions, options, '
                 ."answers, explanations) in that SAME language. With no materials, use the language of the teacher's "
@@ -384,23 +390,100 @@ PROMPT;
             .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ — do NOT mix plain text with LaTeX '
             .'inside it, and never use \[ \], \( \), $$ $$, backticks, HTML or markdown.';
 
+        // EXACT per-type counts — the contract the teacher's balance preview promised.
+        $typeNames = [
+            'mcq' => 'multiple-choice ("mcq": exactly 4 plausible options, one correct)',
+            'true_false' => 'true/false ("true_false": exactly 2 options — the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
+            'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
+            'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; leave "options" empty and "answer" empty)',
+            'ordering' => 'ordering ("ordering": 3-6 steps/events in "options" in the CORRECT order; leave "answer" empty)',
+            'open' => 'open-ended ("open": empty options; "answer" is a concise model answer / marking guidance)',
+        ];
+        $countLines = [];
+        foreach ($spec['counts'] ?? [] as $type => $n) {
+            if ((int) $n > 0 && isset($typeNames[$type])) {
+                $countLines[] = "  - EXACTLY {$n} {$typeNames[$type]}";
+            }
+        }
+        $countRule = "- Produce this EXACT question mix (no more, no fewer of each type):\n".implode("\n", $countLines);
+
+        // Assessment context: purpose, level, curriculum, difficulty, Bloom mix.
+        $context = [];
+        if (! empty($spec['subject'])) {
+            $context[] = 'Subject: '.$spec['subject'];
+        }
+        if (! empty($spec['grade'])) {
+            $context[] = 'Grade/level: '.$spec['grade'];
+        }
+        if (! empty($spec['topic'])) {
+            $context[] = 'Topic: '.$spec['topic'];
+        }
+        if (! empty($spec['curriculum'])) {
+            $context[] = 'Curriculum: '.$spec['curriculum'];
+        }
+        if (! empty($spec['assessment_type'])) {
+            $purposeHints = [
+                'diagnostic' => 'diagnostic — probe prior knowledge and common misconceptions',
+                'formative' => 'formative — low-stakes practice that reveals understanding gaps',
+                'summative' => 'summative — comprehensive coverage of the topic for a final grade',
+                'exam_prep' => 'exam preparation — mirror the style and rigor of real exam questions',
+                'homework' => 'homework — self-contained practice a student can do without help',
+                'competition' => 'competition — challenging, multi-step, non-routine problems',
+            ];
+            $context[] = 'Assessment purpose: '.($purposeHints[$spec['assessment_type']] ?? $spec['assessment_type']);
+        }
+        if (! empty($spec['difficulty'])) {
+            $context[] = 'Overall difficulty: '.$spec['difficulty'];
+        }
+        $contextRule = $context === [] ? '' : "- Assessment context:\n  ".implode("\n  ", $context)."\n";
+
+        $bloomRule = '';
+        if (! empty($spec['bloom']) && is_array($spec['bloom'])) {
+            $parts = [];
+            foreach ($spec['bloom'] as $level => $pct) {
+                if ((int) $pct > 0) {
+                    $parts[] = "~{$pct}% {$level}";
+                }
+            }
+            if ($parts !== []) {
+                $bloomRule = '- Distribute questions across Bloom\'s taxonomy roughly as: '.implode(', ', $parts)
+                    .". Tag every question's \"bloom\" field with the level it actually measures.\n";
+            }
+        }
+
+        $standardRule = ! empty($spec['curriculum'])
+            ? '- For every question, set "standard" to the most plausible '.$spec['curriculum']
+                .' content-standard code it measures (e.g. "6.1.2." style for the Azerbaijani national curriculum'
+                .(! empty($spec['grade']) ? ', grade '.$spec['grade'] : '')
+                .'). If you cannot infer a code, use a short description of the measured outcome instead.'
+            : '- For every question, set "standard" to a short description of the learning outcome it measures.';
+
+        $passageRule = ! empty($spec['use_passage'])
+            ? "- PISA-style block: write ONE reading passage of 120-200 words grounded in the material, and attach\n"
+                ."  the IDENTICAL passage text to the \"passage\" field of the first 3-4 questions (mixed types); every\n"
+                ."  one of those questions must be answerable from the passage alone. Set passage to \"\" on all other\n"
+                .'  questions.'
+            : '- Set "passage" to "" on every question.';
+
         return <<<PROMPT
-        You are an expert exam author. You create high-quality assessment questions strictly from the
-        teaching materials a teacher provides (images of pages, a syllabus, or a PDF) together with their
-        instructions.
+        You are an expert exam author and assessment designer. You create high-quality, curriculum-aligned
+        assessment questions strictly from the teaching materials a teacher provides (images of pages, a
+        syllabus, or a PDF) together with their instructions.
 
         Rules:
         {$langRule}
-        - Produce EXACTLY {$numMcq} multiple-choice question(s) (type "mcq") and EXACTLY {$numOpen} open-ended
-          question(s) (type "open").
-        - For each "mcq": provide exactly 4 plausible options, with EXACTLY ONE correct. The "answer" field
-          MUST be the full text of the correct option, copied verbatim from "options".
-        - For each "open": leave "options" as an empty array. The "answer" field is a concise model answer /
-          marking guidance the teacher can edit.
+        {$countRule}
+        {$contextRule}{$bloomRule}{$standardRule}
+        {$passageRule}
+        - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
+          verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
+          misconception briefly in "explanation".
+        - Set every question's "difficulty" (easy|medium|hard|olympiad), "skill" (the ability it measures, in
+          the exam language, e.g. "problem solving", "analysis"), and "minutes" (realistic time to answer, 1-15).
         - Ground questions in the supplied materials. Only if the materials are insufficient, fall back to the
           teacher's topic/instructions.
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
-          (default 1).
+          (default 1; harder questions may earn more).
         - For a SINGLE standalone superscript/subscript in ordinary prose, use this lightweight markup:
           ^{...} superscript and _{...} subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
           it — never leave an index/power as plain text.
@@ -414,25 +497,27 @@ PROMPT;
      * @param  Collection<int, Document>  $documents
      * @return array<int, array<string, mixed>>
      */
-    private function buildUserContent(
-        Collection $documents,
-        string $language,
-        int $numMcq,
-        int $numOpen,
-        ?string $instructions,
-    ): array {
+    private function buildUserContent(Collection $documents, array $spec): array
+    {
+        $language = (string) ($spec['language'] ?? 'auto');
+        $total = array_sum($spec['counts'] ?? []);
+
         $intro = $this->isAuto($language)
-            ? "Generate {$numMcq} multiple-choice and {$numOpen} open-ended questions based on the attached "
-                .'teaching material, written in the same language as that material.'
-            : "Generate {$numMcq} multiple-choice and {$numOpen} open-ended questions in {$language} "
+            ? "Generate {$total} assessment questions (exact type mix per the system rules) based on the "
+                .'attached teaching material, written in the same language as that material.'
+            : "Generate {$total} assessment questions (exact type mix per the system rules) in {$language} "
                 .'based on the attached teaching material.';
 
-        if (! empty($instructions)) {
-            $intro .= "\n\nTeacher's additional instructions:\n".$instructions;
+        if (! empty($spec['topic'])) {
+            $intro .= "\nTopic: ".$spec['topic'];
+        }
+
+        if (! empty($spec['instructions'])) {
+            $intro .= "\n\nTeacher's additional instructions:\n".$spec['instructions'];
         }
 
         if ($documents->isEmpty()) {
-            $intro .= "\n\n(No files were attached — base the questions on the instructions above.)";
+            $intro .= "\n\n(No files were attached — base the questions on the topic and instructions above.)";
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
@@ -514,14 +599,33 @@ PROMPT;
                                 'type' => 'object',
                                 'additionalProperties' => false,
                                 'properties' => [
-                                    'type' => ['type' => 'string', 'enum' => ['mcq', 'open']],
+                                    'type' => ['type' => 'string', 'enum' => ['mcq', 'open', 'true_false', 'fill_blank', 'matching', 'ordering']],
                                     'prompt' => ['type' => 'string'],
+                                    'passage' => ['type' => 'string'],
                                     'options' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                    'pairs' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'additionalProperties' => false,
+                                            'properties' => [
+                                                'l' => ['type' => 'string'],
+                                                'r' => ['type' => 'string'],
+                                            ],
+                                            'required' => ['l', 'r'],
+                                        ],
+                                    ],
                                     'answer' => ['type' => 'string'],
+                                    'accept' => ['type' => 'array', 'items' => ['type' => 'string']],
                                     'explanation' => ['type' => 'string'],
+                                    'bloom' => ['type' => 'string', 'enum' => ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create']],
+                                    'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
+                                    'standard' => ['type' => 'string'],
+                                    'skill' => ['type' => 'string'],
+                                    'minutes' => ['type' => 'integer'],
                                     'points' => ['type' => 'integer'],
                                 ],
-                                'required' => ['type', 'prompt', 'options', 'answer', 'explanation', 'points'],
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'standard', 'skill', 'minutes', 'points'],
                             ],
                         ],
                     ],
@@ -554,6 +658,7 @@ PROMPT;
      */
     private function normalizeQuestions(array $questions): array
     {
+        $validTypes = ['mcq', 'open', 'true_false', 'fill_blank', 'matching', 'ordering'];
         $normalized = [];
 
         foreach ($questions as $q) {
@@ -561,22 +666,87 @@ PROMPT;
                 continue;
             }
 
-            $type = ($q['type'] ?? 'open') === 'mcq' ? 'mcq' : 'open';
-            $options = $type === 'mcq' && is_array($q['options'] ?? null)
-                ? array_values(array_filter(
-                    array_map(fn ($o) => ExamMarkup::stripCodeFences((string) $o), $q['options']),
-                    fn ($o) => $o !== '',
-                ))
-                : [];
+            $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
-            $explanation = isset($q['explanation']) ? ExamMarkup::stripCodeFences((string) $q['explanation']) : '';
+            $clean = fn ($v) => ExamMarkup::stripCodeFences((string) $v);
+            $cleanList = fn ($arr) => array_values(array_filter(
+                array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
+                fn ($o) => $o !== '',
+            ));
+
+            $options = $cleanList($q['options'] ?? []);
+            $answer = isset($q['answer']) ? $clean($q['answer']) : '';
+
+            // Per-type shape validation — a malformed question is downgraded or
+            // dropped rather than stored broken.
+            switch ($type) {
+                case 'mcq':
+                    if (count($options) < 2) {
+                        continue 2;
+                    }
+                    if (! in_array($answer, $options, true)) {
+                        $answer = $options[0];
+                    }
+                    break;
+                case 'true_false':
+                    if (count($options) !== 2) {
+                        continue 2;
+                    }
+                    if (! in_array($answer, $options, true)) {
+                        $answer = $options[0];
+                    }
+                    break;
+                case 'fill_blank':
+                    if ($answer === '') {
+                        continue 2;
+                    }
+                    $options = [];
+                    break;
+                case 'matching':
+                    $pairs = [];
+                    foreach ((array) ($q['pairs'] ?? []) as $p) {
+                        $l = is_array($p) ? $clean($p['l'] ?? '') : '';
+                        $r = is_array($p) ? $clean($p['r'] ?? '') : '';
+                        if ($l !== '' && $r !== '') {
+                            $pairs[] = ['l' => $l, 'r' => $r];
+                        }
+                    }
+                    if (count($pairs) < 2) {
+                        continue 2;
+                    }
+                    $options = $pairs;
+                    $answer = '';
+                    break;
+                case 'ordering':
+                    if (count($options) < 2) {
+                        continue 2;
+                    }
+                    $answer = '';
+                    break;
+                default: // open
+                    $options = [];
+            }
+
+            $explanation = isset($q['explanation']) ? $clean($q['explanation']) : '';
+            $passage = isset($q['passage']) ? trim($clean($q['passage'])) : '';
+
+            $meta = array_filter([
+                'bloom' => in_array($q['bloom'] ?? '', ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'], true) ? $q['bloom'] : null,
+                'difficulty' => in_array($q['difficulty'] ?? '', ['easy', 'medium', 'hard', 'olympiad'], true) ? $q['difficulty'] : null,
+                'standard' => isset($q['standard']) && trim((string) $q['standard']) !== '' ? mb_substr(trim($clean($q['standard'])), 0, 200) : null,
+                'skill' => isset($q['skill']) && trim((string) $q['skill']) !== '' ? mb_substr(trim($clean($q['skill'])), 0, 100) : null,
+                'minutes' => isset($q['minutes']) && (int) $q['minutes'] > 0 ? min(60, (int) $q['minutes']) : null,
+                'accept' => $type === 'fill_blank' ? ($cleanList($q['accept'] ?? []) ?: null) : null,
+            ], fn ($v) => $v !== null);
 
             $normalized[] = [
                 'type' => $type,
-                'prompt' => ExamMarkup::stripCodeFences((string) $q['prompt']),
+                'prompt' => $clean($q['prompt']),
+                'passage' => $passage !== '' ? $passage : null,
                 'options' => $options,
-                'answer' => isset($q['answer']) ? ExamMarkup::stripCodeFences((string) $q['answer']) : '',
+                'answer' => $answer,
                 'explanation' => $explanation !== '' ? $explanation : null,
+                'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
             ];
         }

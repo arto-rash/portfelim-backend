@@ -36,7 +36,7 @@ class QuizSubmission extends Model
             'grades' => 'array',
             'ai_grades' => 'array',
             'ai_feedback' => 'array',
-            'score' => 'integer',
+            'score' => 'float',
             'max_score' => 'integer',
             'submitted_at' => 'datetime',
         ];

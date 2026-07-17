@@ -1,0 +1,332 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\GenerateExamJob;
+use App\Models\Question;
+use App\Models\QuestionSet;
+use App\Models\Quiz;
+use App\Models\QuizSubmission;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class AssessmentEngineTest extends TestCase
+{
+    use RefreshDatabase;
+
+    // ---- store(): blueprint flow ----
+
+    public function test_store_accepts_counts_map_and_persists_blueprint(): void
+    {
+        Queue::fake();
+        $teacher = User::factory()->create(['credits' => 50]);
+
+        $this->actingAs($teacher, 'sanctum')->postJson('/api/question-sets', [
+            'title' => 'Tənliklər',
+            'language' => 'Azerbaijani',
+            'subject' => 'Riyaziyyat',
+            'grade' => '6',
+            'curriculum' => 'Azerbaijani national curriculum',
+            'assessment_type' => 'formative',
+            'difficulty' => 'medium',
+            'counts' => ['mcq' => 3, 'true_false' => 2, 'fill_blank' => 1, 'matching' => 1, 'ordering' => 1, 'open' => 2],
+            'bloom' => ['remember' => 20, 'understand' => 30, 'apply' => 30, 'analyze' => 20],
+            'use_passage' => true,
+        ])->assertCreated();
+
+        Queue::assertPushed(GenerateExamJob::class, 1);
+
+        $set = QuestionSet::firstOrFail();
+        $this->assertSame('formative', $set->assessment_type);
+        $this->assertSame('medium', $set->difficulty);
+        $this->assertSame(['mcq' => 3, 'true_false' => 2, 'fill_blank' => 1, 'matching' => 1, 'ordering' => 1, 'open' => 2], $set->blueprint['counts']);
+        $this->assertTrue($set->blueprint['use_passage']);
+        $this->assertSame(3, $set->num_mcq);
+        $this->assertSame(2, $set->num_open);
+        // 10 questions × 1 credit reserved.
+        $this->assertSame(40, $teacher->fresh()->credits);
+    }
+
+    public function test_store_legacy_num_pair_still_works(): void
+    {
+        Queue::fake();
+        $teacher = User::factory()->create(['credits' => 50]);
+
+        $this->actingAs($teacher, 'sanctum')->postJson('/api/question-sets', [
+            'title' => 'Legacy',
+            'language' => 'English',
+            'num_mcq' => 4,
+            'num_open' => 2,
+        ])->assertCreated();
+
+        $set = QuestionSet::firstOrFail();
+        $this->assertSame(['mcq' => 4, 'open' => 2], $set->blueprint['counts']);
+        $this->assertSame(44, $teacher->fresh()->credits);
+    }
+
+    public function test_store_rejects_zero_and_oversized_totals(): void
+    {
+        Queue::fake();
+        $teacher = User::factory()->create(['credits' => 500]);
+
+        $this->actingAs($teacher, 'sanctum')->postJson('/api/question-sets', [
+            'title' => 'Empty', 'language' => 'English', 'counts' => ['mcq' => 0],
+        ])->assertUnprocessable();
+
+        $this->actingAs($teacher, 'sanctum')->postJson('/api/question-sets', [
+            'title' => 'Huge', 'language' => 'English', 'counts' => ['mcq' => 30, 'open' => 30],
+        ])->assertUnprocessable();
+
+        Queue::assertNothingPushed();
+    }
+
+    // ---- quiz flow with the new types ----
+
+    /** @return array{quiz: Quiz, set: QuestionSet, q: array<string, Question>} */
+    private function makeMixedQuiz(): array
+    {
+        $teacher = User::factory()->create(['credits' => 10]);
+        $groupId = (string) Str::uuid();
+
+        $set = QuestionSet::create([
+            'user_id' => $teacher->id,
+            'group_id' => $groupId,
+            'variant_number' => 1,
+            'title' => 'Mixed exam',
+            'language' => 'English',
+            'num_mcq' => 1,
+            'num_open' => 0,
+            'status' => 'completed',
+            'credits_spent' => 0,
+        ]);
+
+        $q = [];
+        $q['tf'] = $set->questions()->create([
+            'type' => 'true_false', 'position' => 1, 'prompt' => 'The sky is blue.',
+            'options' => ['True', 'False'], 'answer' => 'True', 'points' => 2,
+        ]);
+        $q['fill'] = $set->questions()->create([
+            'type' => 'fill_blank', 'position' => 2, 'prompt' => 'Water boils at ____ °C.',
+            'options' => [], 'answer' => '100', 'points' => 2,
+            'meta' => ['accept' => ['one hundred']],
+        ]);
+        $q['match'] = $set->questions()->create([
+            'type' => 'matching', 'position' => 3, 'prompt' => 'Match the capitals.',
+            'options' => [
+                ['l' => 'Azerbaijan', 'r' => 'Baku'],
+                ['l' => 'France', 'r' => 'Paris'],
+                ['l' => 'Japan', 'r' => 'Tokyo'],
+                ['l' => 'Egypt', 'r' => 'Cairo'],
+            ],
+            'answer' => '', 'points' => 4,
+        ]);
+        $q['order'] = $set->questions()->create([
+            'type' => 'ordering', 'position' => 4, 'prompt' => 'Order the numbers ascending.',
+            'options' => ['one', 'two', 'three'], 'answer' => '', 'points' => 3,
+        ]);
+
+        $quiz = Quiz::create([
+            'user_id' => $teacher->id,
+            'group_id' => $groupId,
+            'title' => 'Mixed quiz',
+            'code' => 'MIX123',
+            'is_open' => true,
+            'password_required' => false,
+            'show_results' => true,
+        ]);
+
+        return ['quiz' => $quiz, 'set' => $set, 'q' => $q];
+    }
+
+    public function test_start_payload_shuffles_and_never_leaks_answers(): void
+    {
+        ['quiz' => $quiz, 'q' => $q] = $this->makeMixedQuiz();
+
+        $payload = $this->postJson("/api/public/quiz/{$quiz->id}/start", ['name' => 'Kid'])
+            ->assertOk()
+            ->json();
+
+        $byId = collect($payload['questions'])->keyBy('id');
+
+        // Matching: left column canonical, right column shuffled r-texts.
+        $match = $byId[$q['match']->id];
+        $this->assertSame(['Azerbaijan', 'France', 'Japan', 'Egypt'], $match['left']);
+        $this->assertEqualsCanonicalizing(['Baku', 'Paris', 'Tokyo', 'Cairo'], $match['options']);
+        $shuffle = $q['match']->shuffledIndexes(4);
+        $expected = array_map(fn ($i) => ['Baku', 'Paris', 'Tokyo', 'Cairo'][$i], $shuffle);
+        $this->assertSame($expected, $match['options']);
+
+        // Ordering: shuffled items, never the canonical order key.
+        $order = $byId[$q['order']->id];
+        $this->assertEqualsCanonicalizing(['one', 'two', 'three'], $order['options']);
+
+        // No correct answers anywhere in the payload.
+        foreach ($payload['questions'] as $question) {
+            $this->assertArrayNotHasKey('answer', $question);
+            $this->assertArrayNotHasKey('meta', $question);
+        }
+    }
+
+    public function test_submit_grades_every_auto_type_with_partial_credit(): void
+    {
+        ['quiz' => $quiz, 'q' => $q] = $this->makeMixedQuiz();
+
+        $start = $this->postJson("/api/public/quiz/{$quiz->id}/start", ['name' => 'Kid'])->json();
+
+        $matchShuffle = $q['match']->shuffledIndexes(4);
+        $displayOf = array_flip($matchShuffle); // canonical -> display position
+        $orderShuffle = $q['order']->shuffledIndexes(3);
+        $orderDisplayOf = array_flip($orderShuffle);
+
+        // tf correct (index of 'True'), fill correct via accept-list + casing,
+        // matching 3 of 4 correct (swap the last two), ordering fully correct.
+        $matchAnswer = [$displayOf[0], $displayOf[1], $displayOf[3], $displayOf[2]];
+        $orderAnswer = [$orderDisplayOf[0], $orderDisplayOf[1], $orderDisplayOf[2]];
+
+        $result = $this->postJson("/api/public/quiz/{$quiz->id}/submit", [
+            'token' => $start['token'],
+            'answers' => [
+                $q['tf']->id => 0,
+                $q['fill']->id => '  One   Hundred ',
+                $q['match']->id => $matchAnswer,
+                $q['order']->id => $orderAnswer,
+            ],
+        ])->assertOk()->json();
+
+        // 2 (tf) + 2 (fill) + 2 of 4 (matching: 2 pairs right after the swap) + 3 (ordering)
+        $this->assertSame(9.0, (float) $result['score']);
+        $this->assertSame(11, $result['max_score']);
+    }
+
+    public function test_fill_blank_rejects_wrong_text(): void
+    {
+        ['quiz' => $quiz, 'q' => $q] = $this->makeMixedQuiz();
+        $start = $this->postJson("/api/public/quiz/{$quiz->id}/start", ['name' => 'Kid'])->json();
+
+        $result = $this->postJson("/api/public/quiz/{$quiz->id}/submit", [
+            'token' => $start['token'],
+            'answers' => [$q['fill']->id => 'ninety'],
+        ])->assertOk()->json();
+
+        $this->assertSame(0.0, (float) $result['score']);
+    }
+
+    public function test_teacher_submission_detail_reports_new_types(): void
+    {
+        ['quiz' => $quiz, 'q' => $q] = $this->makeMixedQuiz();
+        $start = $this->postJson("/api/public/quiz/{$quiz->id}/start", ['name' => 'Kid'])->json();
+
+        $displayOf = array_flip($q['match']->shuffledIndexes(4));
+        $this->postJson("/api/public/quiz/{$quiz->id}/submit", [
+            'token' => $start['token'],
+            'answers' => [
+                $q['tf']->id => 0,
+                $q['match']->id => [$displayOf[0], $displayOf[1], $displayOf[2], $displayOf[3]],
+            ],
+        ])->assertOk();
+
+        $submission = QuizSubmission::firstOrFail();
+        $detail = $this->actingAs($quiz->user, 'sanctum')
+            ->getJson("/api/quizzes/{$quiz->id}/submissions/{$submission->id}")
+            ->assertOk()
+            ->json();
+
+        $byId = collect($detail['questions'])->keyBy('id');
+
+        $this->assertTrue($byId[$q['tf']->id]['is_correct']);
+        $this->assertSame(2.0, (float) $byId[$q['tf']->id]['earned']);
+
+        $match = $byId[$q['match']->id];
+        $this->assertSame(['Baku', 'Paris', 'Tokyo', 'Cairo'], $match['correct_list']);
+        $this->assertSame(['Baku', 'Paris', 'Tokyo', 'Cairo'], $match['student_list']);
+        $this->assertTrue($match['is_correct']);
+
+        // Unanswered questions report null correctness, zero earned.
+        $this->assertNull($byId[$q['fill']->id]['is_correct']);
+        $this->assertSame(0.0, (float) $byId[$q['fill']->id]['earned']);
+    }
+
+    // ---- editor round-trip ----
+
+    public function test_update_round_trips_new_types_meta_and_passage(): void
+    {
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create([
+            'user_id' => $teacher->id,
+            'title' => 'Editable',
+            'language' => 'English',
+            'num_mcq' => 0,
+            'num_open' => 0,
+            'status' => 'completed',
+            'credits_spent' => 0,
+        ]);
+
+        $this->actingAs($teacher, 'sanctum')->putJson("/api/question-sets/{$set->id}", [
+            'questions' => [
+                [
+                    'type' => 'matching',
+                    'prompt' => 'Match!',
+                    'options' => [['l' => 'A', 'r' => '1'], ['l' => 'B', 'r' => '2']],
+                    'answer' => '',
+                    'meta' => ['bloom' => 'understand', 'difficulty' => 'easy', 'standard' => '6.1.2.', 'minutes' => 3],
+                    'points' => 2,
+                ],
+                [
+                    'type' => 'fill_blank',
+                    'prompt' => 'H2O is ____.',
+                    'passage' => 'A short science passage.',
+                    'options' => [],
+                    'answer' => 'water',
+                    'meta' => ['accept' => ['H2O']],
+                    'points' => 1,
+                ],
+            ],
+        ])->assertOk();
+
+        $questions = $set->fresh()->questions;
+        $this->assertSame('matching', $questions[0]->type);
+        $this->assertSame([['l' => 'A', 'r' => '1'], ['l' => 'B', 'r' => '2']], $questions[0]->options);
+        $this->assertSame('6.1.2.', $questions[0]->meta['standard']);
+        $this->assertSame('fill_blank', $questions[1]->type);
+        $this->assertSame('A short science passage.', $questions[1]->passage);
+        $this->assertSame(['H2O'], $questions[1]->meta['accept']);
+    }
+
+    public function test_update_rejects_unknown_type(): void
+    {
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create([
+            'user_id' => $teacher->id, 'title' => 'X', 'language' => 'English',
+            'num_mcq' => 0, 'num_open' => 0, 'status' => 'completed', 'credits_spent' => 0,
+        ]);
+
+        $this->actingAs($teacher, 'sanctum')->putJson("/api/question-sets/{$set->id}", [
+            'questions' => [[
+                'type' => 'drag_drop', 'prompt' => 'Nope', 'options' => [], 'answer' => '',
+            ]],
+        ])->assertUnprocessable();
+    }
+
+    // ---- exports smoke ----
+
+    public function test_pdf_and_docx_export_render_mixed_sets(): void
+    {
+        ['set' => $set, 'quiz' => $quiz] = $this->makeMixedQuiz();
+
+        $this->actingAs($quiz->user, 'sanctum')
+            ->get("/api/question-sets/{$set->id}/pdf/test")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $this->actingAs($quiz->user, 'sanctum')
+            ->get("/api/question-sets/{$set->id}/pdf/answers")
+            ->assertOk();
+
+        $this->actingAs($quiz->user, 'sanctum')
+            ->get("/api/question-sets/{$set->id}/docx/test")
+            ->assertOk();
+    }
+}

@@ -59,10 +59,14 @@ class ExamExport
 
         $section = $phpWord->addSection();
 
-        $mcq = $set->questions->where('type', 'mcq')->values();
-        $open = $set->questions->where('type', 'open')->values();
-        $totalPoints = $set->questions->sum('points');
+        $questions = $set->questions->values();
+        $mcq = $questions->where('type', 'mcq')->values();
+        $open = $questions->where('type', 'open')->values();
+        $totalPoints = $questions->sum('points');
         $t = ExamLabels::for($set);
+        // Classic mcq/open sets keep the Part A / Part B layout; richer sets
+        // render every question in position order with a type-specific body.
+        $legacy = $questions->every(fn ($q) => in_array($q->type, ['mcq', 'open'], true) && empty($q->passage));
 
         $section->addText($set->title, ['size' => 18, 'bold' => true]);
         $section->addText(
@@ -77,6 +81,12 @@ class ExamExport
                     .$t['score'].': ______ / '.$totalPoints,
                 ['size' => 10],
             );
+        }
+
+        if (! $legacy) {
+            $this->addMixedQuestions($section, $questions, $withAnswers, $t);
+
+            return $phpWord;
         }
 
         if ($mcq->isNotEmpty()) {
@@ -129,6 +139,117 @@ class ExamExport
         }
 
         return $phpWord;
+    }
+
+    /**
+     * Position-order rendering for sets with the newer question types
+     * (true/false, fill-in, matching, ordering, passages).
+     *
+     * @param  array<string, string>  $t
+     */
+    private function addMixedQuestions(Section $section, $questions, bool $withAnswers, array $t): void
+    {
+        $prevPassage = null;
+
+        foreach ($questions as $i => $q) {
+            if (! $withAnswers && $q->passage && $q->passage !== $prevPassage) {
+                $section->addTextBreak();
+                $this->addHtml($section, '<p><strong>'.$t['passage_title'].'</strong></p><p>'.ExamMarkup::render($q->passage).'</p>');
+            }
+            $prevPassage = $q->passage;
+
+            $html = $this->promptHtml($i, $q, $withAnswers, $t);
+            $pad = '<p>&nbsp;&nbsp;&nbsp;';
+
+            switch ($q->type) {
+                case 'mcq':
+                case 'true_false':
+                    $options = $q->options ?? [];
+                    $correctIndex = array_search($q->answer, $options, true);
+                    foreach ($options as $oi => $opt) {
+                        $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt);
+                        if ($withAnswers && $oi === $correctIndex) {
+                            $line = '<strong>'.$line.'</strong>';
+                        }
+                        $html .= $pad.$line.'</p>';
+                    }
+                    break;
+
+                case 'fill_blank':
+                    if ($withAnswers) {
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.ExamMarkup::render($q->answer).'</p>';
+                        if (! empty($q->meta['accept'])) {
+                            $html .= '<p><em>'.$t['accepted'].': '.e(implode(', ', $q->meta['accept'])).'</em></p>';
+                        }
+                    } elseif (! str_contains($q->prompt, '____')) {
+                        $html .= '<p>'.str_repeat('_', 40).'</p>';
+                    }
+                    break;
+
+                case 'matching':
+                    $pairs = $q->options ?? [];
+                    $shuffle = $q->shuffledIndexes(count($pairs));
+                    if ($withAnswers) {
+                        $displayOf = array_flip($shuffle);
+                        $key = [];
+                        foreach ($pairs as $pi => $pair) {
+                            $key[] = ($pi + 1).'–'.($this->letters[$displayOf[$pi] ?? $pi] ?? '?');
+                        }
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.implode(', ', $key).'</p>';
+                        foreach ($pairs as $pair) {
+                            $html .= $pad.ExamMarkup::render($pair['l'] ?? '').' → '.ExamMarkup::render($pair['r'] ?? '').'</p>';
+                        }
+                    } else {
+                        $html .= '<p><em>'.$t['match_hint'].'</em></p>';
+                        foreach ($pairs as $pi => $pair) {
+                            $left = ($pi + 1).'. '.ExamMarkup::render($pair['l'] ?? '').' [&nbsp;&nbsp;&nbsp;]';
+                            $right = ($this->letters[$pi] ?? ($pi + 1)).'. '.ExamMarkup::render($pairs[$shuffle[$pi]]['r'] ?? '');
+                            $html .= $pad.$left.'&nbsp;&nbsp;&nbsp;&nbsp;'.$right.'</p>';
+                        }
+                    }
+                    break;
+
+                case 'ordering':
+                    $items = $q->options ?? [];
+                    if ($withAnswers) {
+                        $ordered = [];
+                        foreach ($items as $oi => $item) {
+                            $ordered[] = ($oi + 1).'. '.ExamMarkup::render($item);
+                        }
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.implode(' → ', $ordered).'</p>';
+                    } else {
+                        $shuffle = $q->shuffledIndexes(count($items));
+                        $html .= '<p><em>'.$t['order_hint'].'</em></p>';
+                        foreach ($shuffle as $ci) {
+                            $html .= $pad.'[&nbsp;&nbsp;&nbsp;] '.ExamMarkup::render($items[$ci] ?? '').'</p>';
+                        }
+                    }
+                    break;
+
+                default: // open
+                    if ($withAnswers) {
+                        $html .= '<p><strong>'.$t['model_answer'].':</strong> '.ExamMarkup::render($q->answer).'</p>';
+                    }
+            }
+
+            if ($withAnswers && $q->explanation) {
+                $html .= '<p><em>'.ExamMarkup::render($q->explanation).'</em></p>';
+            }
+            if ($withAnswers) {
+                $metaLine = ExamLabels::metaLine($q->meta, $t);
+                if ($metaLine !== '') {
+                    $html .= '<p><em>'.e($metaLine).'</em></p>';
+                }
+            }
+
+            $this->addHtml($section, $html);
+
+            if (! $withAnswers && $q->type === 'open') {
+                for ($l = 0; $l < 3; $l++) {
+                    $section->addText(str_repeat('_', 70), ['color' => '999999']);
+                }
+            }
+        }
     }
 
     /** @param  array<string, string>  $t */

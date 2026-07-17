@@ -150,8 +150,6 @@ class StudentController extends Controller
         $aiFeedback = $submission->ai_feedback ?? [];
 
         $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $effective, $aiFeedback) {
-            $options = $q->options ?? [];
-            $correctIndex = array_search($q->answer, $options, true);
             $studentVal = $answers[$q->id] ?? null;
             $isOpen = $q->type === 'open';
 
@@ -159,14 +157,12 @@ class StudentController extends Controller
                 'id' => $q->id,
                 'type' => $q->type,
                 'prompt' => $q->prompt,
-                'options' => $options,
+                'options' => $q->options ?? [],
                 'points' => $q->points,
-                'correct_index' => $correctIndex === false ? null : $correctIndex,
                 'correct_answer' => $q->answer,
                 'explanation' => $q->explanation,
-                'student_index' => $q->type === 'mcq' && $studentVal !== null ? (int) $studentVal : null,
-                'student_text' => $isOpen && is_string($studentVal) ? $studentVal : null,
-                'is_correct' => $q->type === 'mcq' ? ($studentVal !== null && (int) $studentVal === $correctIndex) : null,
+                // Per-type view fields (indexes, texts, lists, earned, correctness).
+                ...\App\Support\QuestionGrading::detailFields($q, $studentVal),
                 // The grade that counts (teacher override or AI suggestion).
                 'awarded' => $isOpen && array_key_exists($q->id, $effective) ? $effective[$q->id] : null,
                 'feedback' => $isOpen ? ($aiFeedback[$q->id] ?? null) : null,

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
+use App\Support\QuestionGrading;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -86,8 +87,6 @@ class QuizController extends Controller
         $effective = $submission->effectiveGrades();
 
         $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $grades, $aiGrades, $aiFeedback, $effective) {
-            $options = $q->options ?? [];
-            $correctIndex = array_search($q->answer, $options, true);
             $studentVal = $answers[$q->id] ?? null;
             $isOpen = $q->type === 'open';
 
@@ -95,14 +94,13 @@ class QuizController extends Controller
                 'id' => $q->id,
                 'type' => $q->type,
                 'prompt' => $q->prompt,
-                'options' => $options,
+                'options' => $q->options ?? [],
                 'points' => $q->points,
-                'correct_index' => $correctIndex === false ? null : $correctIndex,
                 'correct_answer' => $q->answer,
                 'explanation' => $q->explanation,
-                'student_index' => $q->type === 'mcq' && $studentVal !== null ? (int) $studentVal : null,
-                'student_text' => $isOpen && is_string($studentVal) ? $studentVal : null,
-                'is_correct' => $q->type === 'mcq' ? ($studentVal !== null && (int) $studentVal === $correctIndex) : null,
+                // Per-type view fields: correct/student indexes, texts, lists,
+                // earned points and correctness for every auto-graded type.
+                ...QuestionGrading::detailFields($q, $studentVal),
                 // Teacher's own grade (manual), the AI's suggestion, and what counts.
                 'awarded' => $isOpen && array_key_exists($q->id, $grades) ? (float) $grades[$q->id] : null,
                 'ai_score' => $isOpen && array_key_exists($q->id, $aiGrades) ? (float) $aiGrades[$q->id] : null,

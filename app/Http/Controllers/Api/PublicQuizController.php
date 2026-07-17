@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\GradeOpenAnswersJob;
+use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
+use App\Support\QuestionGrading;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -127,7 +129,7 @@ class PublicQuizController extends Controller
             'question_set_id' => $set->id,
             'token' => (string) Str::uuid(),
             'student_name' => trim((string) ($data['name'] ?? '')) ?: $viewer?->name ?? 'Student',
-            'max_score' => $set->questions->where('type', 'mcq')->sum('points'),
+            'max_score' => QuestionGrading::autoMax($set->questions),
         ]);
 
         return response()->json([
@@ -160,20 +162,18 @@ class PublicQuizController extends Controller
         $set = QuestionSet::with('questions')->findOrFail($submission->question_set_id);
         $answers = $data['answers'] ?? [];
 
-        $score = 0;
+        // Deterministic auto-grading for every objective type; open questions
+        // stay with the teacher / AI grader.
+        $score = 0.0;
         $max = 0;
         foreach ($set->questions as $q) {
-            if ($q->type !== 'mcq') {
+            if (! QuestionGrading::isAutoGraded($q)) {
                 continue;
             }
-            $options = $q->options ?? [];
-            $correctIndex = array_search($q->answer, $options, true);
             $max += $q->points;
-            $chosen = $answers[$q->id] ?? null;
-            if ($chosen !== null && (int) $chosen === $correctIndex) {
-                $score += $q->points;
-            }
+            $score += QuestionGrading::score($q, $answers[$q->id] ?? null);
         }
+        $score = round($score, 2);
 
         $submission->update([
             'answers' => $answers,
@@ -219,15 +219,37 @@ class PublicQuizController extends Controller
             : $byDuration;
     }
 
-    /** The student payload never includes answers/explanations. */
+    /**
+     * The student payload never includes answers/explanations. Matching right
+     * columns and ordering items are sent in the question's deterministic
+     * shuffled order — the grader recomputes the same shuffle, so display
+     * positions in the student's answers translate back to canonical indexes.
+     */
     private function questionPayload(QuestionSet $set)
     {
-        return $set->questions->map(fn ($q) => [
-            'id' => $q->id,
-            'type' => $q->type,
-            'prompt' => $q->prompt,
-            'options' => $q->options ?? [],
-            'points' => $q->points,
-        ])->values();
+        return $set->questions->map(function ($q) {
+            $base = [
+                'id' => $q->id,
+                'type' => $q->type,
+                'prompt' => $q->prompt,
+                'passage' => $q->passage,
+                'options' => $q->options ?? [],
+                'left' => [],
+                'points' => $q->points,
+            ];
+
+            if ($q->type === Question::TYPE_MATCHING) {
+                $pairs = $q->options ?? [];
+                $shuffle = $q->shuffledIndexes(count($pairs));
+                $base['left'] = array_map(fn ($p) => $p['l'] ?? '', $pairs);
+                $base['options'] = array_map(fn ($i) => $pairs[$i]['r'] ?? '', $shuffle);
+            } elseif ($q->type === Question::TYPE_ORDERING) {
+                $items = $q->options ?? [];
+                $shuffle = $q->shuffledIndexes(count($items));
+                $base['options'] = array_map(fn ($i) => $items[$i] ?? '', $shuffle);
+            }
+
+            return $base;
+        })->values();
     }
 }

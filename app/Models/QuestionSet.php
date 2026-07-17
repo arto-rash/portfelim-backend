@@ -14,6 +14,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'variant_number',
     'purpose',
     'title',
+    'subject',
+    'grade',
+    'curriculum',
+    'assessment_type',
+    'difficulty',
+    'blueprint',
     'language',
     'instructions',
     'num_mcq',
@@ -35,6 +41,10 @@ class QuestionSet extends Model
 
     public const PURPOSE_HOMEWORK = 'homework';
 
+    public const ASSESSMENT_TYPES = ['diagnostic', 'formative', 'summative', 'exam_prep', 'homework', 'competition'];
+
+    public const DIFFICULTIES = ['easy', 'medium', 'hard', 'olympiad'];
+
     protected function casts(): array
     {
         return [
@@ -42,6 +52,7 @@ class QuestionSet extends Model
             'num_open' => 'integer',
             'variant_number' => 'integer',
             'credits_spent' => 'integer',
+            'blueprint' => 'array',
         ];
     }
 
