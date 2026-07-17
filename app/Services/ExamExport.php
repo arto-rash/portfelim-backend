@@ -60,13 +60,8 @@ class ExamExport
         $section = $phpWord->addSection();
 
         $questions = $set->questions->values();
-        $mcq = $questions->where('type', 'mcq')->values();
-        $open = $questions->where('type', 'open')->values();
         $totalPoints = $questions->sum('points');
         $t = ExamLabels::for($set);
-        // Classic mcq/open sets keep the Part A / Part B layout; richer sets
-        // render every question in position order with a type-specific body.
-        $legacy = $questions->every(fn ($q) => in_array($q->type, ['mcq', 'open'], true) && empty($q->passage));
 
         $section->addText($set->title, ['size' => 18, 'bold' => true]);
         $section->addText(
@@ -83,60 +78,8 @@ class ExamExport
             );
         }
 
-        if (! $legacy) {
-            $this->addMixedQuestions($section, $questions, $withAnswers, $t);
-
-            return $phpWord;
-        }
-
-        if ($mcq->isNotEmpty()) {
-            $section->addTextBreak();
-            $section->addText($t['part_mcq'], ['size' => 13, 'bold' => true]);
-
-            foreach ($mcq as $i => $q) {
-                $html = $this->promptHtml($i, $q, $withAnswers, $t);
-                $options = $q->options ?? [];
-                $correctIndex = array_search($q->answer, $options, true);
-
-                foreach ($options as $oi => $opt) {
-                    $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt);
-                    if ($withAnswers && $oi === $correctIndex) {
-                        $line = '<strong>'.$line.'</strong>';
-                    }
-                    $html .= '<p>&nbsp;&nbsp;&nbsp;'.$line.'</p>';
-                }
-
-                if ($withAnswers && $q->explanation) {
-                    $html .= '<p><em>'.ExamMarkup::render($q->explanation).'</em></p>';
-                }
-
-                $this->addHtml($section, $html);
-            }
-        }
-
-        if ($open->isNotEmpty()) {
-            $section->addTextBreak();
-            $section->addText($t['part_open'], ['size' => 13, 'bold' => true]);
-
-            foreach ($open as $i => $q) {
-                $html = $this->promptHtml($i, $q, $withAnswers, $t);
-
-                if ($withAnswers) {
-                    $html .= '<p><strong>'.$t['model_answer'].':</strong> '.ExamMarkup::render($q->answer).'</p>';
-                    if ($q->explanation) {
-                        $html .= '<p><em>'.ExamMarkup::render($q->explanation).'</em></p>';
-                    }
-                }
-
-                $this->addHtml($section, $html);
-
-                if (! $withAnswers) {
-                    for ($l = 0; $l < 3; $l++) {
-                        $section->addText(str_repeat('_', 70), ['color' => '999999']);
-                    }
-                }
-            }
-        }
+        // Always render in the teacher's chosen order with continuous numbering.
+        $this->addMixedQuestions($section, $questions, $withAnswers, $t);
 
         return $phpWord;
     }

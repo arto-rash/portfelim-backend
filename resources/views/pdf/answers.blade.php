@@ -33,52 +33,15 @@
     @php
         $letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
         $t = \App\Support\ExamLabels::for($set);
+        // Continuous numbering in the teacher's chosen order (see test.blade).
         $questions = $set->questions->values();
-        $legacy = $questions->every(fn ($q) => in_array($q->type, ['mcq', 'open'], true) && empty($q->passage));
-        $mcq = $questions->where('type', 'mcq')->values();
-        $open = $questions->where('type', 'open')->values();
     @endphp
 
     <div class="header">
         <div class="title">{{ $set->title }} <span class="badge">{{ $t['answer_key'] }}</span></div>
     </div>
 
-    @if ($legacy)
-        @if ($mcq->isNotEmpty())
-            <div class="section-title">{{ $t['part_mcq'] }}</div>
-            @foreach ($mcq as $i => $q)
-                @php
-                    $options = $q->options ?? [];
-                    $correctIndex = array_search($q->answer, $options, true);
-                    $letter = $correctIndex !== false ? ($letters[$correctIndex] ?? ($correctIndex + 1)) : null;
-                @endphp
-                <div class="q">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
-                    <div class="answer">
-                        <span class="label">{{ $t['answer'] }}:</span>
-                        @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer) !!}
-                    </div>
-                    @if ($q->explanation)
-                        <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
-                    @endif
-                </div>
-            @endforeach
-        @endif
-
-        @if ($open->isNotEmpty())
-            <div class="section-title">{{ $t['part_open'] }}</div>
-            @foreach ($open as $i => $q)
-                <div class="q">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
-                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
-                    @if ($q->explanation)
-                        <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
-                    @endif
-                </div>
-            @endforeach
-        @endif
-    @else
-        @foreach ($questions as $i => $q)
+    @foreach ($questions as $i => $q)
             <div class="q">
                 <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
 
@@ -136,6 +99,5 @@
                 @endif
             </div>
         @endforeach
-    @endif
 </body>
 </html>

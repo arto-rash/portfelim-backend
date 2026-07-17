@@ -43,12 +43,9 @@
         $letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
         $totalPoints = $set->questions->sum('points');
         $t = \App\Support\ExamLabels::for($set);
+        // Always render in the teacher's chosen order with continuous numbering,
+        // so questions number 1..N regardless of type and reordering is honored.
         $questions = $set->questions->values();
-        // Sets from the classic generator (mcq/open only, no passages) keep the
-        // familiar Part A / Part B layout; anything richer renders in order.
-        $legacy = $questions->every(fn ($q) => in_array($q->type, ['mcq', 'open'], true) && empty($q->passage));
-        $mcq = $questions->where('type', 'mcq')->values();
-        $open = $questions->where('type', 'open')->values();
     @endphp
 
     <div class="header">
@@ -61,41 +58,8 @@
         </div>
     </div>
 
-    @if ($legacy)
-        @if ($mcq->isNotEmpty())
-            <div class="section-title">{{ $t['part_mcq'] }}</div>
-            @foreach ($mcq as $i => $q)
-                <div class="q">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}
-                        <span class="q-points">({{ $q->points }} {{ $t['points_short'] }})</span>
-                    </div>
-                    <div class="options">
-                        @foreach (($q->options ?? []) as $oi => $opt)
-                            <div class="option">{{ $letters[$oi] ?? ($oi + 1) }}. {!! \App\Support\ExamMarkup::render($opt) !!}</div>
-                        @endforeach
-                    </div>
-                </div>
-            @endforeach
-        @endif
-
-        @if ($open->isNotEmpty())
-            <div class="section-title">{{ $t['part_open'] }}</div>
-            @foreach ($open as $i => $q)
-                <div class="q">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}
-                        <span class="q-points">({{ $q->points }} {{ $t['points_short'] }})</span>
-                    </div>
-                    <div class="answer-lines">
-                        <div class="line"></div>
-                        <div class="line"></div>
-                        <div class="line"></div>
-                    </div>
-                </div>
-            @endforeach
-        @endif
-    @else
-        @php $prevPassage = null; @endphp
-        @foreach ($questions as $i => $q)
+    @php $prevPassage = null; @endphp
+    @foreach ($questions as $i => $q)
             @if ($q->passage && $q->passage !== $prevPassage)
                 <div class="passage">
                     <div class="passage-title">{{ $t['passage_title'] }}</div>
@@ -153,6 +117,5 @@
                 @endif
             </div>
         @endforeach
-    @endif
 </body>
 </html>

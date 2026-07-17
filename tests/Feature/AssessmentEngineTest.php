@@ -312,6 +312,30 @@ class AssessmentEngineTest extends TestCase
         ])->assertUnprocessable();
     }
 
+    // ---- share settings: ai_grading must survive a re-share on modal open ----
+
+    public function test_reshare_preserves_ai_grading_unless_explicitly_changed(): void
+    {
+        $teacher = User::factory()->create();
+        $groupId = (string) Str::uuid();
+        QuestionSet::create([
+            'user_id' => $teacher->id, 'group_id' => $groupId, 'variant_number' => 1,
+            'title' => 'X', 'language' => 'English', 'num_mcq' => 0, 'num_open' => 1,
+            'status' => 'completed', 'credits_spent' => 0,
+        ]);
+
+        $share = fn (array $body) => $this->actingAs($teacher, 'sanctum')
+            ->postJson("/api/groups/{$groupId}/share", $body);
+
+        $share(['ai_grading' => true])->assertOk()->assertJsonPath('ai_grading', true);
+        // Re-opening the share dialog re-shares WITHOUT ai_grading (the frontend
+        // now sends null) — the saved value must be preserved, not reset.
+        $share(['show_results' => true])->assertOk()->assertJsonPath('ai_grading', true);
+        $share(['ai_grading' => null])->assertOk()->assertJsonPath('ai_grading', true);
+        // Only an explicit false turns it off.
+        $share(['ai_grading' => false])->assertOk()->assertJsonPath('ai_grading', false);
+    }
+
     // ---- LaTeX escape repair (the "red raw LaTeX" bug) ----
 
     public function test_generation_repairs_under_escaped_latex(): void
