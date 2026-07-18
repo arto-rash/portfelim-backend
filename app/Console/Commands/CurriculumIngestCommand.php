@@ -35,6 +35,10 @@ class CurriculumIngestCommand extends Command
 
     public function handle(EpubExtractor $extractor, OpenRouterService $ai): int
     {
+        // OCR base64-encodes page scans — give this one-time CLI job real headroom
+        // (the box has GBs free; the default 512M limit OOMs on graphics-heavy books).
+        @ini_set('memory_limit', '1536M');
+
         $this->base = rtrim((string) config('curriculum.base_url'), '/');
         $subjects = $this->option('subjects')
             ? array_filter(array_map('trim', explode(',', (string) $this->option('subjects'))))
@@ -194,13 +198,15 @@ class CurriculumIngestCommand extends Command
     private function ocrPages(string $epubPath, array $pages, array $scanned, EpubExtractor $extractor, OpenRouterService $ai): array
     {
         $batch = max(1, (int) $this->option('ocr-batch'));
-        $entries = array_map(fn ($i) => $pages[$i]['image'], $scanned);
-        $bins = $extractor->entryBinaries($epubPath, $entries);
 
         $this->line('  OCR: '.count($scanned).' scanned page(s) in batches of '.$batch);
         $bar = $this->output->createProgressBar(count($scanned));
 
         foreach (array_chunk($scanned, $batch) as $chunk) {
+            // Read only this batch's page scans — holding every page's binary at once
+            // OOMs on graphics-heavy (e.g. informatics) books with hundreds of images.
+            $bins = $extractor->entryBinaries($epubPath, array_map(fn ($i) => $pages[$i]['image'], $chunk));
+
             $images = [];
             $map = [];
             foreach ($chunk as $idx) {
@@ -220,6 +226,8 @@ class CurriculumIngestCommand extends Command
                     $this->warn('  ! OCR batch failed: '.$e->getMessage());
                 }
             }
+            unset($bins, $images);
+            gc_collect_cycles();
             $bar->advance(count($chunk));
             usleep(300_000);
         }
