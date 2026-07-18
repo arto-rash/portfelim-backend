@@ -351,6 +351,95 @@ PROMPT;
     }
 
     /**
+     * OCR a batch of scanned textbook page images (Gemini reads images natively).
+     * Returns the transcribed text per page, aligned to the input order — math is
+     * transcribed as LaTeX $...$. Used one-time during curriculum ingestion for
+     * image-based (scanned) textbooks.
+     *
+     * @param  array<int, string>  $images  raw JPEG/PNG binaries, in reading order
+     * @return array<int, string>  transcribed text per page (same order)
+     */
+    public function ocrPages(array $images, string $language = 'Azerbaijani'): array
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set.');
+        }
+        if ($images === []) {
+            return [];
+        }
+
+        $model = config('services.openrouter.model');
+        $count = count($images);
+
+        $content = [[
+            'type' => 'text',
+            'text' => "Transcribe the text from these {$count} scanned textbook page(s), written in {$language}, in "
+                .'reading order. Return exactly one entry per page in the SAME order. Copy the body text verbatim; '
+                .'write EVERY mathematical formula as LaTeX inside single dollar signs $...$ (e.g. $x^2 = 49$, '
+                .'$\frac{a}{b}$). Skip page numbers, running headers/footers and figure captions. If a page has no '
+                .'readable text, return an empty string for it. Output ONLY the JSON described by the schema.',
+        ]];
+        foreach ($images as $bin) {
+            $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,'.base64_encode($bin)]];
+        }
+
+        $payload = [
+            'model' => $model,
+            'messages' => [['role' => 'user', 'content' => $content]],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'ocr',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => [
+                            'pages' => [
+                                'type' => 'array',
+                                'items' => [
+                                    'type' => 'object',
+                                    'additionalProperties' => false,
+                                    'properties' => ['text' => ['type' => 'string']],
+                                    'required' => ['text'],
+                                ],
+                            ],
+                        ],
+                        'required' => ['pages'],
+                    ],
+                ],
+            ],
+            'max_tokens' => min(48000, 1000 + $count * 1200),
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(15)->timeout(240)->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            throw new RuntimeException('The OCR service timed out.');
+        }
+
+        if ($response->failed()) {
+            throw new RuntimeException('OCR request failed: '.($response->json('error.message') ?? $response->body()));
+        }
+
+        $parsed = $this->decodeJson((string) $response->json('choices.0.message.content'));
+        $rows = is_array($parsed['pages'] ?? null) ? $parsed['pages'] : [];
+
+        $out = [];
+        foreach (array_keys($images) as $i) {
+            $out[$i] = isset($rows[$i]['text']) ? trim((string) $rows[$i]['text']) : '';
+        }
+
+        return $out;
+    }
+
+    /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
@@ -465,6 +554,14 @@ PROMPT;
                 .'  questions.'
             : '- Set "passage" to "" on every question.';
 
+        $curriculumRule = ! empty($spec['curriculum_context']['toc'])
+            ? '- OFFICIAL CURRICULUM: the official '.$spec['curriculum'].' topic list'
+                .(! empty($spec['grade']) ? ' for grade '.$spec['grade'].(! empty($spec['subject']) ? ' '.$spec['subject'] : '') : '')
+                ." is attached below, along with lesson excerpts for the most relevant topics. Stay STRICTLY within\n"
+                ."  this curriculum and grade level — use its terminology, notation and depth, and only assess topics\n"
+                .'  that appear in that list. Treat the attached lesson excerpts as the authoritative source.'."\n"
+            : '';
+
         return <<<PROMPT
         You are an expert exam author and assessment designer. You create high-quality, curriculum-aligned
         assessment questions strictly from the teaching materials a teacher provides (images of pages, a
@@ -473,7 +570,7 @@ PROMPT;
         Rules:
         {$langRule}
         {$countRule}
-        {$contextRule}{$bloomRule}{$standardRule}
+        {$contextRule}{$bloomRule}{$curriculumRule}{$standardRule}
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
@@ -516,13 +613,45 @@ PROMPT;
             $intro .= "\n\nTeacher's additional instructions:\n".$spec['instructions'];
         }
 
-        if ($documents->isEmpty()) {
+        if ($documents->isEmpty() && empty($spec['curriculum_context'])) {
             $intro .= "\n\n(No files were attached — base the questions on the topic and instructions above.)";
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
 
-        return array_merge($content, $this->documentParts($documents));
+        return array_merge($content, $this->curriculumParts($spec), $this->documentParts($documents));
+    }
+
+    /**
+     * Official-curriculum grounding as text parts: the full topic list (so the
+     * model knows the exact scope + level) plus the lesson excerpts that best
+     * match the teacher's topic.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function curriculumParts(array $spec): array
+    {
+        $cc = $spec['curriculum_context'] ?? null;
+        if (empty($cc['toc'])) {
+            return [];
+        }
+
+        $label = trim(($spec['grade'] ?? '').' '.($spec['subject'] ?? ''));
+        $parts = [[
+            'type' => 'text',
+            'text' => "OFFICIAL CURRICULUM TOPIC LIST".($label !== '' ? " (grade {$label})" : '').":\n- "
+                .implode("\n- ", array_slice($cc['toc'], 0, 250)),
+        ]];
+
+        foreach ($cc['chapters'] ?? [] as $ch) {
+            $heading = trim(($ch['section'] ?? '').' '.($ch['title'] ?? ''));
+            $parts[] = [
+                'type' => 'text',
+                'text' => "CURRICULUM LESSON — {$heading}:\n".$ch['text'],
+            ];
+        }
+
+        return $parts;
     }
 
     /**

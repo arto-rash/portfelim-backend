@@ -104,6 +104,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/materials/{id}/pdf', [MaterialController::class, 'pdf']);
         Route::get('/materials/{id}/docx', [MaterialController::class, 'docx']);
 
+        Route::get('/curriculum/lookup', [\App\Http\Controllers\Api\CurriculumController::class, 'lookup']);
+
         Route::get('/question-sets', [QuestionSetController::class, 'index']);
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
         Route::get('/question-sets/{id}', [QuestionSetController::class, 'show']);

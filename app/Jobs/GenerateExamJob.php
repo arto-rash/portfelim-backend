@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\QuestionSet;
+use App\Services\CurriculumGrounding;
 use App\Services\OpenRouterService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -54,6 +55,18 @@ class GenerateExamJob implements ShouldQueue
             $counts = array_filter(['mcq' => $set->num_mcq, 'open' => $set->num_open]);
         }
 
+        // Official-curriculum grounding: attach the grade+subject topic list and
+        // matching lesson excerpts when a textbook exists and the teacher kept it on.
+        $curriculumContext = null;
+        if (($blueprint['use_curriculum'] ?? true) && $set->subject && $set->grade && $set->curriculum) {
+            $grounding = app(CurriculumGrounding::class);
+            $subjectKey = $grounding->subjectKeyFor($set->subject);
+            $book = $subjectKey ? $grounding->bookFor($set->curriculum, $subjectKey, (int) $set->grade) : null;
+            if ($book) {
+                $curriculumContext = $grounding->contextFor($book, $set->title, $set->instructions);
+            }
+        }
+
         try {
             $result = $ai->generateQuestions($set->documents, [
                 'language' => $this->requestedLanguage,
@@ -67,6 +80,7 @@ class GenerateExamJob implements ShouldQueue
                 'difficulty' => $set->difficulty,
                 'topic' => $set->title,
                 'instructions' => $set->instructions,
+                'curriculum_context' => $curriculumContext,
             ]);
         } catch (Throwable $e) {
             $this->failSet($set, $e->getMessage());

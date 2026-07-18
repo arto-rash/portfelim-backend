@@ -62,6 +62,7 @@ class QuestionSetController extends Controller
             'bloom' => ['nullable', 'array'],
             'bloom.*' => ['integer', 'min:0', 'max:100'],
             'use_passage' => ['nullable', 'boolean'],
+            'use_curriculum' => ['nullable', 'boolean'],
             'instructions' => ['nullable', 'string', 'max:5000'],
             'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
             'document_ids' => ['nullable', 'array', 'max:20'],
@@ -108,7 +109,9 @@ class QuestionSetController extends Controller
             'counts' => $counts,
             'bloom' => $bloom ?: null,
             'use_passage' => (bool) ($data['use_passage'] ?? false),
-        ]);
+            // Default ON; only stored as false when the teacher turned it off.
+            'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
+        ], fn ($v) => $v !== null && $v !== []);
 
         $cost = max(
             (int) config('credits.min_cost', 1),
