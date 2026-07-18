@@ -75,9 +75,11 @@ class CurriculumIngestCommand extends Command
 
             try {
                 $n = $this->ingestBook($id, $subjectKey, $extractor, $ai);
-                $stored++;
-                $chapters += $n;
-                $done++;
+                if ($n !== null) {
+                    $stored++;
+                    $chapters += $n;
+                    $done++;
+                }
             } catch (Throwable $e) {
                 $this->warn("  ! failed book {$id}: ".$e->getMessage());
             }
@@ -114,7 +116,7 @@ class CurriculumIngestCommand extends Command
         return [$this->subjectKey($subject), $grade];
     }
 
-    private function ingestBook(string $id, string $subjectKey, EpubExtractor $extractor, OpenRouterService $ai): int
+    private function ingestBook(string $id, string $subjectKey, EpubExtractor $extractor, OpenRouterService $ai): ?int
     {
         $tmp = tempnam(sys_get_temp_dir(), 'edu').'.epub';
         try {
@@ -137,6 +139,16 @@ class CurriculumIngestCommand extends Command
             }
 
             $chapters = $extractor->assembleChapters($pages, $r['sections']);
+
+            // Nothing usable — don't store an "available but empty" book (would show
+            // "0 mövzu" on the chip and inject a blank topic list). Scanned-only books
+            // reach here under --no-ocr; re-run with OCR to backfill.
+            if (($r['topics'] ?? []) === [] && $chapters === []) {
+                $this->warn("  ! skipped book {$id}: no topics or lesson text extracted"
+                    .($this->option('no-ocr') ? ' (--no-ocr; scanned book needs OCR)' : ''));
+
+                return null;
+            }
 
             return DB::transaction(function () use ($id, $subjectKey, $r, $chapters) {
                 $book = CurriculumBook::updateOrCreate(
