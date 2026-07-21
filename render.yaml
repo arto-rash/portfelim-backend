@@ -4,7 +4,7 @@
 # Secrets (sync: false) are NOT stored here — Render will prompt you for them.
 services:
   - type: web
-    name: farida-ai-backend
+    name: portfelim-backend
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
@@ -20,7 +20,7 @@ services:
       - key: APP_KEY
         sync: false           # paste output of: php artisan key:generate --show
       - key: APP_URL
-        sync: false           # e.g. https://farida-ai-backend.onrender.com
+        sync: false           # e.g. https://portfelim-backend.onrender.com
       - key: FRONTEND_URL
         sync: false           # your Vercel URL, e.g. https://farida-ai-frontend.vercel.app
       - key: LOG_CHANNEL

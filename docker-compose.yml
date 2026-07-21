@@ -4,16 +4,16 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: faridaai-postgres
+    container_name: portfelim-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: faridaai
-      POSTGRES_PASSWORD: faridaai
-      POSTGRES_DB: faridaai
+      POSTGRES_USER: portfelim
+      POSTGRES_PASSWORD: portfelim
+      POSTGRES_DB: portfelim
     ports:
       - "5433:5432" # 5432 is used by another project; the app connects on 5433
     volumes:
-      - faridaai-pgdata:/var/lib/postgresql/data
+      - portfelim-pgdata:/var/lib/postgresql/data
 
 volumes:
-  faridaai-pgdata:
+  portfelim-pgdata:
