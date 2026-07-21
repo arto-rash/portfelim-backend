@@ -22,7 +22,7 @@ services:
       - key: APP_URL
         sync: false           # e.g. https://portfelim-backend.onrender.com
       - key: FRONTEND_URL
-        sync: false           # your Vercel URL, e.g. https://farida-ai-frontend.vercel.app
+        sync: false           # your Vercel URL, e.g. https://portfelim-frontend.vercel.app
       - key: LOG_CHANNEL
         value: stderr
       - key: LOG_LEVEL
