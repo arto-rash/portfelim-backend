@@ -4,7 +4,9 @@ namespace App\Jobs;
 
 use App\Models\QuestionSet;
 use App\Services\CurriculumGrounding;
+use App\Services\ExemplarBank;
 use App\Services\OpenRouterService;
+use App\Services\SpellCorrector;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -55,6 +57,10 @@ class GenerateExamJob implements ShouldQueue
             $counts = array_filter(['mcq' => $set->num_mcq, 'open' => $set->num_open]);
         }
 
+        // Clean the teacher's topic (typos/missing diacritics) for retrieval only —
+        // the original title is still what the AI is told to write about.
+        $topic = app(SpellCorrector::class)->correct((string) ($set->title ?? ''));
+
         // Official-curriculum grounding: attach the grade+subject topic list and
         // matching lesson excerpts when a textbook exists and the teacher kept it on.
         $curriculumContext = null;
@@ -63,8 +69,22 @@ class GenerateExamJob implements ShouldQueue
             $subjectKey = $grounding->subjectKeyFor($set->subject);
             $book = $subjectKey ? $grounding->bookFor($set->curriculum, $subjectKey, (int) $set->grade) : null;
             if ($book) {
-                $curriculumContext = $grounding->contextFor($book, $set->title, $set->instructions);
+                $curriculumContext = $grounding->contextFor($book, $topic, $set->instructions);
             }
+        }
+
+        // Style exemplars: attach a few real Azerbaijani exam questions in this
+        // subject so the model mirrors authentic phrasing/difficulty (not copied).
+        $exemplars = [];
+        if (config('exemplars.enabled', true) && $set->subject) {
+            $bank = app(ExemplarBank::class);
+            $exemplars = $bank->examplesFor(
+                $bank->subjectKeyFor($set->subject),
+                $set->grade ? (int) $set->grade : null,
+                trim($topic.' '.($set->instructions ?? '')),
+                array_keys($counts),
+                (int) config('exemplars.max', 3),
+            );
         }
 
         try {
@@ -81,6 +101,7 @@ class GenerateExamJob implements ShouldQueue
                 'topic' => $set->title,
                 'instructions' => $set->instructions,
                 'curriculum_context' => $curriculumContext,
+                'exemplars' => $exemplars,
             ]);
         } catch (Throwable $e) {
             $this->failSet($set, $e->getMessage());

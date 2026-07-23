@@ -77,4 +77,14 @@ return [
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 240),
     ],
 
+    // LocRet-small embedding sidecar (deploy/embed) for semantic curriculum
+    // retrieval. Leave the URL empty to keep the lexical (trigram) matcher.
+    'embed' => [
+        'url' => env('EMBED_URL'),
+        'timeout' => (int) env('EMBED_TIMEOUT', 30),
+        'dim' => (int) env('EMBED_DIM', 384),
+        // Azerbaijani spell correction (SymSpell) is served by the same sidecar.
+        'spell' => env('EMBED_SPELL', true),
+    ],
+
 ];

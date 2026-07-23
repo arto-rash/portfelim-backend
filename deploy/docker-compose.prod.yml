@@ -6,7 +6,10 @@ name: portfelim
 
 services:
   db:
-    image: postgres:16-alpine
+    # pgvector image (same PG16 on-disk format as postgres:16-alpine, so the
+    # existing pgdata volume mounts unchanged) — adds the `vector` extension for
+    # semantic curriculum retrieval.
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_DATABASE}
@@ -20,6 +23,27 @@ services:
       timeout: 5s
       retries: 10
 
+  # LocRet-small embedding sidecar for semantic curriculum retrieval. Optional:
+  # if it's down or omitted, the backend falls back to trigram matching. Capped
+  # at 1.5G so it can't starve the small VM; model weights are baked in.
+  embed:
+    build:
+      context: ./embed
+    image: portfelim-embed:latest
+    restart: unless-stopped
+    environment:
+      EMBED_MODEL: LocalDoc/LocRet-small
+      OMP_NUM_THREADS: "2"
+    expose:
+      - "8000"
+    mem_limit: 1500m
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
   app:
     build:
       context: ..
@@ -30,6 +54,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      embed:
+        condition: service_started
     volumes:
       - storage:/var/www/html/storage/app
     expose:

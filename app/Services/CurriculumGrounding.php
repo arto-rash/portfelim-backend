@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\CurriculumBook;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Finds the official textbook for a (curriculum, subject, grade) and returns
@@ -11,9 +12,14 @@ use Illuminate\Support\Facades\DB;
  * the lesson text of the chapters that best match the teacher's topic. The
  * topic list makes the AI curriculum-aware even for scanned books whose lesson
  * text couldn't be extracted; the chapter text adds depth when available.
+ *
+ * Chapter matching prefers semantic similarity (LocRet-small embeddings via
+ * pgvector) and falls back to trigram/LIKE when the embedder is unavailable.
  */
 class CurriculumGrounding
 {
+    public function __construct(private ?Embedder $embedder = null) {}
+
     public function bookFor(string $curriculum, string $subjectKey, int $grade): ?CurriculumBook
     {
         return CurriculumBook::query()
@@ -67,13 +73,55 @@ class CurriculumGrounding
     }
 
     /**
-     * Top chapters whose title/text match the query, capped to a bounded amount
-     * of text. Uses Postgres trigram similarity where available; falls back to
+     * Top chapters whose meaning/text match the query, capped to a bounded amount
+     * of text. Tries semantic (pgvector) first, then trigram (Postgres), then
      * LIKE term matching (SQLite in tests).
      *
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
     private function matchChapters(CurriculumBook $book, string $query): array
+    {
+        if (DB::connection()->getDriverName() === 'pgsql' && $this->embedder?->enabled()) {
+            try {
+                $semantic = $this->matchChaptersSemantic($book, $query);
+                if ($semantic !== []) {
+                    return $semantic;
+                }
+            } catch (Throwable) {
+                // Embedder down / chapters not yet embedded — fall back to lexical.
+            }
+        }
+
+        return $this->matchChaptersLexical($book, $query);
+    }
+
+    /**
+     * Rank chapters by cosine distance between their embedding and the query
+     * embedding (pgvector `<=>`). Returns [] when no chapter is embedded yet.
+     *
+     * @return array<int, array{section: ?string, title: string, text: string}>
+     */
+    private function matchChaptersSemantic(CurriculumBook $book, string $query): array
+    {
+        $vector = $this->embedder->embedOne($query, 'query');
+        if ($vector === []) {
+            return [];
+        }
+
+        $max = (int) config('curriculum.max_chapters', 3);
+        $chapters = $book->chapters()
+            ->whereNotNull('embedding')
+            ->orderByRaw('embedding <=> ?', [Embedder::toVectorLiteral($vector)])
+            ->limit($max)
+            ->get();
+
+        return $this->capChapters($chapters);
+    }
+
+    /**
+     * @return array<int, array{section: ?string, title: string, text: string}>
+     */
+    private function matchChaptersLexical(CurriculumBook $book, string $query): array
     {
         $max = (int) config('curriculum.max_chapters', 3);
         $terms = array_values(array_filter(
@@ -105,6 +153,19 @@ class CurriculumGrounding
 
         $chapters = $q->limit($max * 2)->get();
 
+        return $this->capChapters($chapters);
+    }
+
+    /**
+     * Assemble matched chapter rows into the bounded context payload — cap the
+     * count to max_chapters and total text to context_char_cap.
+     *
+     * @param  iterable<int, \App\Models\CurriculumChapter>  $chapters
+     * @return array<int, array{section: ?string, title: string, text: string}>
+     */
+    private function capChapters(iterable $chapters): array
+    {
+        $max = (int) config('curriculum.max_chapters', 3);
         $cap = (int) config('curriculum.context_char_cap', 12000);
         $out = [];
         $used = 0;

@@ -22,6 +22,8 @@ class OpenRouterService
      *   subject, grade, curriculum, assessment_type, difficulty, topic: string
      *   use_passage: bool — attach a shared reading passage to some questions
      *   instructions: string — teacher's free-text extras
+     *   curriculum_context: array{toc, chapters} — official-curriculum grounding
+     *   exemplars: array — real exam questions to imitate in style (never copy)
      *
      * @param  Collection<int, Document>  $documents
      * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
@@ -440,6 +442,74 @@ PROMPT;
     }
 
     /**
+     * Answer one multiple-choice question — used by the model-quality eval
+     * (eval:model) to score the backbone model against a gold benchmark. Returns
+     * the 0-based index of the chosen option, or null on failure/refusal.
+     *
+     * @param  array<int, string>  $choices
+     */
+    public function answerChoice(string $question, array $choices, string $language = 'Azerbaijani'): ?int
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey) || $choices === []) {
+            return null;
+        }
+
+        $letters = array_slice(['A', 'B', 'C', 'D', 'E', 'F'], 0, count($choices));
+        $lines = [];
+        foreach ($choices as $i => $c) {
+            $lines[] = ($letters[$i] ?? '?').') '.$c;
+        }
+
+        $system = "You are answering a {$language} multiple-choice exam question. Pick the single best option. "
+            .'Reply with ONLY its letter.';
+        $user = $question."\n\n".implode("\n", $lines);
+
+        $payload = [
+            'model' => config('services.openrouter.model'),
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $user],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'choice',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => ['answer' => ['type' => 'string', 'enum' => $letters]],
+                        'required' => ['answer'],
+                    ],
+                ],
+            ],
+            'max_tokens' => 2000,
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(15)->timeout((int) config('services.openrouter.timeout', 240))->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if ($response->failed()) {
+            return null;
+        }
+
+        $parsed = $this->decodeJson((string) $response->json('choices.0.message.content'));
+        $letter = strtoupper(trim((string) ($parsed['answer'] ?? '')));
+        $index = array_search($letter, $letters, true);
+
+        return $index === false ? null : (int) $index;
+    }
+
+    /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
@@ -562,6 +632,13 @@ PROMPT;
                 .'  that appear in that list. Treat the attached lesson excerpts as the authoritative source.'."\n"
             : '';
 
+        $exemplarRule = ! empty($spec['exemplars'])
+            ? '- STYLE EXEMPLARS: real Azerbaijani exam questions'
+                .(! empty($spec['subject']) ? ' in '.$spec['subject'] : '')
+                ." are attached below as style references. Match their wording conventions, notation, difficulty and\n"
+                .'  format, but DO NOT reproduce, translate or lightly reword any of them — every question must be original.'."\n"
+            : '';
+
         return <<<PROMPT
         You are an expert exam author and assessment designer. You create high-quality, curriculum-aligned
         assessment questions strictly from the teaching materials a teacher provides (images of pages, a
@@ -570,7 +647,7 @@ PROMPT;
         Rules:
         {$langRule}
         {$countRule}
-        {$contextRule}{$bloomRule}{$curriculumRule}{$standardRule}
+        {$contextRule}{$bloomRule}{$curriculumRule}{$exemplarRule}{$standardRule}
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
@@ -619,7 +696,43 @@ PROMPT;
 
         $content = [['type' => 'text', 'text' => $intro]];
 
-        return array_merge($content, $this->curriculumParts($spec), $this->documentParts($documents));
+        return array_merge($content, $this->curriculumParts($spec), $this->exemplarParts($spec), $this->documentParts($documents));
+    }
+
+    /**
+     * Style exemplars as one text part: a few authentic exam questions the model
+     * should imitate in tone/format but never copy. Empty when none were matched.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function exemplarParts(array $spec): array
+    {
+        $exemplars = $spec['exemplars'] ?? [];
+        if (empty($exemplars)) {
+            return [];
+        }
+
+        $lines = [];
+        foreach ($exemplars as $e) {
+            if (($e['type'] ?? '') === 'mcq') {
+                $opts = '';
+                foreach (array_values($e['options'] ?? []) as $i => $o) {
+                    $opts .= "\n  ".chr(65 + ($i % 26)).') '.$o;
+                }
+                $lines[] = '[MCQ] '.$e['prompt'].$opts
+                    .(($e['answer'] ?? '') !== '' ? "\n  Correct: ".$e['answer'] : '');
+            } else {
+                $lines[] = '[Open] '.$e['prompt']
+                    .(($e['answer'] ?? '') !== '' ? "\n  Answer: ".$e['answer'] : '');
+            }
+        }
+
+        $subject = trim((string) ($spec['subject'] ?? ''));
+        $header = 'STYLE EXEMPLARS — authentic'.($subject !== '' ? ' '.$subject : '')
+            .' questions from real Azerbaijani exams. Use them ONLY as a reference for language, phrasing, '
+            .'difficulty and format. Do NOT copy, translate or reword them; write brand-new questions.';
+
+        return [['type' => 'text', 'text' => $header."\n\n".implode("\n\n", $lines)]];
     }
 
     /**
