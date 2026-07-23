@@ -113,6 +113,28 @@ class CurriculumGroundingTest extends TestCase
             ->assertJsonPath('available', false);
     }
 
+    public function test_book_selection_matches_requested_language(): void
+    {
+        CurriculumBook::create([
+            'source_id' => '393', 'curriculum' => 'Azerbaijani national curriculum',
+            'subject_key' => 'math', 'grade' => 8, 'title' => 'Riyaziyyat - 8',
+            'topics' => ['1.1. Kvadrat kök'], 'ingested_at' => now()->subDay(),
+        ]);
+        CurriculumBook::create([
+            'source_id' => '394', 'curriculum' => 'Azerbaijani national curriculum',
+            'subject_key' => 'math', 'grade' => 8, 'title' => 'Математика - 8',
+            'topics' => ['1.1. Действительные числа'], 'ingested_at' => now(),
+        ]);
+        $g = app(CurriculumGrounding::class);
+        $c = 'Azerbaijani national curriculum';
+
+        $this->assertSame('Математика - 8', $g->bookFor($c, 'math', 8, 'Russian')->title);
+        $this->assertSame('Riyaziyyat - 8', $g->bookFor($c, 'math', 8, 'Azerbaijani')->title);
+        // auto / unknown → Azerbaijani edition, even though the Russian one was ingested later.
+        $this->assertSame('Riyaziyyat - 8', $g->bookFor($c, 'math', 8, 'auto')->title);
+        $this->assertSame('Riyaziyyat - 8', $g->bookFor($c, 'math', 8, null)->title);
+    }
+
     private function makeProcessingSet(array $blueprintExtra): QuestionSet
     {
         config(['services.openrouter.key' => 'test', 'services.openrouter.model' => 'test-model', 'services.openrouter.base_url' => 'https://or.example/api']);

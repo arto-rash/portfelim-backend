@@ -10,18 +10,19 @@ ENV HF_HOME=/app/.hf \
     PYTHONUNBUFFERED=1
 
 # CPU-only torch first (the heaviest dep) from PyTorch's CPU wheel index.
-RUN pip install --no-cache-dir torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py .
-COPY frequency_dictionary_az_80k.txt .
-
 # Pre-download the model into the image so startup is instant and offline-safe.
+# Kept above the app/dict COPYs so editing them doesn't re-trigger the download.
 ARG EMBED_MODEL=LocalDoc/LocRet-small
 ENV EMBED_MODEL=${EMBED_MODEL}
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBED_MODEL}', device='cpu')"
+
+COPY app.py .
+COPY frequency_dictionary_az_80k.txt .
 
 EXPOSE 8000
 

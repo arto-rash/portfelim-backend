@@ -20,14 +20,54 @@ class CurriculumGrounding
 {
     public function __construct(private ?Embedder $embedder = null) {}
 
-    public function bookFor(string $curriculum, string $subjectKey, int $grade): ?CurriculumBook
+    public function bookFor(string $curriculum, string $subjectKey, int $grade, ?string $language = null): ?CurriculumBook
     {
-        return CurriculumBook::query()
+        $books = CurriculumBook::query()
             ->where('curriculum', $curriculum)
             ->where('subject_key', $subjectKey)
             ->where('grade', $grade)
             ->latest('ingested_at')
-            ->first();
+            ->get();
+
+        if ($books->count() <= 1) {
+            return $books->first();
+        }
+
+        // Multiple editions (e.g. Azerbaijani + Russian) for the same grade: use
+        // the one whose language matches the requested test language. Falls back
+        // to the Azerbaijani edition, then to the most recently ingested.
+        $want = $this->normalizeLang($language);
+        if ($want !== null) {
+            $match = $books->first(fn ($b) => $this->bookLang($b) === $want);
+            if ($match !== null) {
+                return $match;
+            }
+        }
+
+        return $books->first(fn ($b) => $this->bookLang($b) === 'az') ?? $books->first();
+    }
+
+    /** A book's language, inferred from its title (Cyrillic → Russian, else Azerbaijani). */
+    private function bookLang(CurriculumBook $book): string
+    {
+        return preg_match('/\p{Cyrillic}/u', (string) $book->title) ? 'ru' : 'az';
+    }
+
+    /** Map a requested test language to an edition code ('az' | 'ru'), or null if it doesn't matter. */
+    private function normalizeLang(?string $language): ?string
+    {
+        $l = mb_strtolower(trim((string) $language));
+        if ($l === '' || $l === 'auto') {
+            return null;
+        }
+        if (str_contains($l, 'rus') || str_contains($l, 'рус')) {
+            return 'ru';
+        }
+        if (str_contains($l, 'azər') || str_contains($l, 'azer')) {
+            return 'az';
+        }
+
+        return null;
     }
 
     /** Map a form / textbook subject label to a canonical key (math, physics, …). */

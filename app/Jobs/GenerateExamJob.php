@@ -67,7 +67,8 @@ class GenerateExamJob implements ShouldQueue
         if (($blueprint['use_curriculum'] ?? true) && $set->subject && $set->grade && $set->curriculum) {
             $grounding = app(CurriculumGrounding::class);
             $subjectKey = $grounding->subjectKeyFor($set->subject);
-            $book = $subjectKey ? $grounding->bookFor($set->curriculum, $subjectKey, (int) $set->grade) : null;
+            // Prefer the textbook edition in the requested test language.
+            $book = $subjectKey ? $grounding->bookFor($set->curriculum, $subjectKey, (int) $set->grade, $this->requestedLanguage) : null;
             if ($book) {
                 $curriculumContext = $grounding->contextFor($book, $topic, $set->instructions);
             }
