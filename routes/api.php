@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\ResourceController;
 use App\Http\Controllers\Api\RosterController;
 use App\Http\Controllers\Api\StudentController;
+use App\Http\Controllers\Api\TaxonomyController;
 use App\Http\Controllers\Api\TeacherDashboardController;
 use App\Http\Controllers\Api\TeacherProfileController;
 use Illuminate\Support\Facades\Route;
@@ -39,13 +40,25 @@ Route::get('/public/quiz/{id}', [PublicQuizController::class, 'info']);
 Route::post('/public/quiz/{id}/start', [PublicQuizController::class, 'start']);
 Route::post('/public/quiz/{id}/submit', [PublicQuizController::class, 'submit']);
 
+// The directory's vocabulary (subjects/grades/cities/modes), already localised
+// via Accept-Language so neither frontend has to keep its own label copies.
+Route::get('/public/taxonomy', [TaxonomyController::class, 'index']);
+
 // Public teacher directory + profiles (owners can preview unpublished ones
 // via their bearer token — resolved inside the controller).
 Route::get('/public/teachers', [PublicTeacherController::class, 'index']);
+Route::get('/public/teachers/sitemap', [PublicTeacherController::class, 'sitemap']);
 Route::get('/public/teachers/{slug}', [PublicTeacherController::class, 'show']);
 Route::get('/public/teachers/{slug}/avatar', [PublicTeacherController::class, 'avatar']);
 Route::get('/public/teachers/{slug}/cv', [PublicTeacherController::class, 'cv']);
 Route::get('/public/teachers/{slug}/certificates/{certificate}', [PublicTeacherController::class, 'certificateFile']);
+
+// Contact reveal. Throttled because it is the one endpoint worth walking to
+// harvest every teacher's phone number, and nothing else in this API is rate
+// limited. 20/min per IP is generous for a human clicking "show number" and
+// hostile to a scraper enumerating the directory.
+Route::middleware('throttle:20,1')
+    ->get('/public/teachers/{slug}/contact', [PublicTeacherController::class, 'contact']);
 
 // Public job board (token optional — adds the viewer's application state).
 Route::get('/public/jobs', [PublicJobController::class, 'index']);

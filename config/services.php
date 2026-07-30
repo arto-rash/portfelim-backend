@@ -46,6 +46,16 @@ return [
         'price_azn' => env('PREMIUM_PRICE_AZN', 5),
     ],
 
+    // A teacher's directory listing. Priced at 0 at launch, which is what makes
+    // it genuinely free rather than "advertised then not charged" — the gate,
+    // the window and the revenue row all exist, so wiring a provider is a
+    // one-place change (see App\Services\ListingService). Set LISTING_PRICE_AZN
+    // only once a real charge happens, or the UI starts lying.
+    'listing' => [
+        'price_azn' => env('LISTING_PRICE_AZN', 0),
+        'months' => env('LISTING_MONTHS', 1),
+    ],
+
     // Qurum (organization) plan. New qurums start on a free trial; after that
     // the admin activates the plan manually (payment seam — no provider yet).
     'org_plan' => [

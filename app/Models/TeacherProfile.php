@@ -9,19 +9,35 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 #[Fillable([
-    'user_id', 'slug', 'headline', 'bio', 'subjects', 'location',
-    'avatar_path', 'cv_path', 'cv_original_name', 'is_public', 'premium_until',
+    'user_id', 'slug', 'headline', 'bio', 'city', 'district',
+    'avatar_path', 'cv_path', 'cv_original_name', 'is_public',
+    'premium_until', 'listing_until',
+    'phone', 'whatsapp', 'telegram', 'contact_email',
+    'instagram', 'facebook', 'linkedin',
 ])]
 class TeacherProfile extends Model
 {
+    /** Contact channels, in the order the profile shows them. */
+    public const CONTACT_FIELDS = [
+        'phone', 'whatsapp', 'telegram', 'contact_email',
+        'instagram', 'facebook', 'linkedin',
+    ];
+
     protected $appends = ['is_premium'];
+
+    /**
+     * Contact details are never serialised with the profile — they are served
+     * only by the throttled reveal endpoint, so a stray ->toJson() can't leak
+     * a phone number into crawled HTML.
+     */
+    protected $hidden = self::CONTACT_FIELDS;
 
     protected function casts(): array
     {
         return [
-            'subjects' => 'array',
             'is_public' => 'boolean',
             'premium_until' => 'datetime',
+            'listing_until' => 'datetime',
         ];
     }
 
@@ -33,6 +49,12 @@ class TeacherProfile extends Model
     public function getIsPremiumAttribute(): bool
     {
         return $this->isPremium();
+    }
+
+    /** Whether the paid listing window is open. Free at launch, so publishing grants it. */
+    public function isListed(): bool
+    {
+        return $this->listing_until?->isFuture() ?? false;
     }
 
     public function user(): BelongsTo
@@ -50,6 +72,52 @@ class TeacherProfile extends Model
         return $this->hasMany(WorkExperience::class)
             ->orderByDesc('is_current')
             ->orderByDesc('start_date');
+    }
+
+    public function rates(): HasMany
+    {
+        return $this->hasMany(TeacherRate::class)->orderBy('price_azn');
+    }
+
+    /** Subject slugs from config('teaching.subjects'). */
+    public function subjectSlugs(): array
+    {
+        return $this->subjectRows()->pluck('subject')->all();
+    }
+
+    /** Grade slugs from config('teaching.grades'). */
+    public function gradeSlugs(): array
+    {
+        return $this->gradeRows()->pluck('grade')->all();
+    }
+
+    public function subjectRows(): HasMany
+    {
+        return $this->hasMany(TeacherProfileSubject::class);
+    }
+
+    public function gradeRows(): HasMany
+    {
+        return $this->hasMany(TeacherProfileGrade::class);
+    }
+
+    /** Cheapest rate across the modes on offer, or null when none are set. */
+    public function minPrice(): ?string
+    {
+        $min = $this->rates->min('price_azn');
+
+        return $min === null ? null : (string) $min;
+    }
+
+    /** Which contact channels are filled in — booleans only, never the values. */
+    public function contactFlags(): array
+    {
+        $flags = [];
+        foreach (self::CONTACT_FIELDS as $field) {
+            $flags['has_'.$field] = filled($this->{$field});
+        }
+
+        return $flags;
     }
 
     /**

@@ -29,19 +29,69 @@ class TeacherProfileTest extends TestCase
         $this->assertSame(1, TeacherProfile::where('user_id', $a->id)->count());
     }
 
+    /** Everything a profile needs before it may go public. */
+    private function publishable(): array
+    {
+        return [
+            'headline' => 'Math teacher',
+            'phone' => '+994 50 111 22 33',
+            'subjects' => ['riyaziyyat'],
+            'grades' => ['9'],
+            'rates' => [['mode' => 'online', 'price_azn' => 20]],
+        ];
+    }
+
     public function test_cannot_publish_empty_profile(): void
     {
         $teacher = User::factory()->create();
 
+        // Bare publish attempt: every requirement reports at once, so the
+        // teacher isn't sent round the form one field at a time.
         $this->actingAs($teacher, 'sanctum')
             ->patchJson('/api/teacher-profile', ['is_public' => true])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('is_public');
+            ->assertJsonValidationErrors(['is_public', 'phone', 'subjects', 'grades', 'rates']);
 
         $this->actingAs($teacher, 'sanctum')
-            ->patchJson('/api/teacher-profile', ['headline' => 'Math teacher', 'is_public' => true])
+            ->patchJson('/api/teacher-profile', [...$this->publishable(), 'is_public' => true])
             ->assertOk()
             ->assertJsonPath('is_public', true);
+    }
+
+    public function test_publishing_in_person_teaching_requires_a_city(): void
+    {
+        $teacher = User::factory()->create();
+
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [
+                ...$this->publishable(),
+                'rates' => [['mode' => 'student_place', 'price_azn' => 30]],
+                'is_public' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('city');
+
+        // Online-only needs no city.
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [...$this->publishable(), 'is_public' => true])
+            ->assertOk();
+    }
+
+    public function test_publishing_opens_the_listing_window(): void
+    {
+        $teacher = User::factory()->create();
+
+        $response = $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [...$this->publishable(), 'is_public' => true])
+            ->assertOk();
+
+        // Free at launch, so publishing grants the window rather than gating on it.
+        $this->assertTrue($response->json('listing.is_free'));
+        $this->assertNotNull($response->json('listing.until'));
+        $this->assertTrue(TeacherProfile::where('user_id', $teacher->id)->first()->isListed());
+
+        // ...and a free listing writes no revenue row.
+        $this->assertDatabaseMissing('purchases', ['kind' => 'listing']);
     }
 
     public function test_profile_fields_update(): void
@@ -52,12 +102,65 @@ class TeacherProfileTest extends TestCase
             ->patchJson('/api/teacher-profile', [
                 'headline' => 'Physics teacher',
                 'bio' => '10 years of experience.',
-                'subjects' => ['Physics', 'Math'],
-                'location' => 'Baku',
+                'subjects' => ['fizika', 'riyaziyyat'],
+                'grades' => ['10', '11'],
+                'city' => 'baki',
+                'district' => 'nesimi',
+                'rates' => [
+                    ['mode' => 'online', 'price_azn' => 20],
+                    ['mode' => 'teacher_place', 'price_azn' => 35.5],
+                ],
+                'phone' => '+994 50 111 22 33',
             ])
             ->assertOk()
-            ->assertJsonPath('subjects', ['Physics', 'Math'])
-            ->assertJsonPath('location', 'Baku');
+            ->assertJsonPath('city', 'baki')
+            ->assertJsonPath('district', 'nesimi')
+            ->assertJsonPath('contacts.phone', '+994 50 111 22 33');
+
+        $profile = TeacherProfile::where('user_id', $teacher->id)->first();
+        $this->assertEqualsCanonicalizing(['fizika', 'riyaziyyat'], $profile->subjectSlugs());
+        $this->assertEqualsCanonicalizing(['10', '11'], $profile->gradeSlugs());
+        $this->assertSame('20.00', $profile->minPrice());
+    }
+
+    public function test_taxonomy_values_are_validated_and_sets_are_replaced(): void
+    {
+        $teacher = User::factory()->create();
+
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['subjects' => ['underwater-basket-weaving']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('subjects.0');
+
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['subjects' => ['riyaziyyat', 'fizika']])
+            ->assertOk();
+
+        // Sending the array again replaces the whole set rather than adding to it.
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['subjects' => ['kimya']])
+            ->assertOk();
+
+        $this->assertSame(
+            ['kimya'],
+            TeacherProfile::where('user_id', $teacher->id)->first()->subjectSlugs(),
+        );
+    }
+
+    public function test_district_is_cleared_when_it_does_not_belong_to_the_city(): void
+    {
+        $teacher = User::factory()->create();
+
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['city' => 'baki', 'district' => 'yasamal'])
+            ->assertOk()
+            ->assertJsonPath('district', 'yasamal');
+
+        // Ganja has no districts, so the stale Baku one must not survive.
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['city' => 'gence'])
+            ->assertOk()
+            ->assertJsonPath('district', null);
     }
 
     public function test_avatar_and_cv_upload_and_delete(): void

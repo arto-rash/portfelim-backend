@@ -2,4 +2,9 @@
 
 return [
     'publish_empty' => 'Profili dərc etməzdən əvvəl başlıq və ya haqqında bölməsini doldurun.',
+    'publish_needs_phone' => 'Şagirdlərin sizinlə əlaqə saxlaması üçün telefon nömrəsi əlavə edin.',
+    'publish_needs_subject' => 'Dərs dediyiniz ən azı bir fənn seçin.',
+    'publish_needs_grade' => 'Dərs dediyiniz ən azı bir sinif seçin.',
+    'publish_needs_rate' => 'Ən azı bir dərs formatı üçün saatlıq qiymət təyin edin.',
+    'publish_needs_city' => 'Əyani dərslər üçün şəhərinizi seçin.',
 ];

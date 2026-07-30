@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\TeacherProfile;
+use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -12,45 +14,35 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Public teacher directory + profile pages. No auth middleware — but a bearer
  * token, when present, lets an owner preview their unpublished profile.
+ *
+ * Contact details are deliberately absent from every payload here except
+ * `contact()`, which is rate limited. That split is the whole point: the
+ * numbers must not appear in server-rendered HTML that crawlers and scrapers
+ * read, so the page ships booleans and the visitor clicks to reveal.
  */
 class PublicTeacherController extends Controller
 {
+    private const PER_PAGE_DEFAULT = 12;
+
+    private const PER_PAGE_MAX = 48;
+
     public function index(Request $request): JsonResponse
     {
+        $filters = $this->validateFilters($request);
+
         $query = TeacherProfile::query()
             ->where('is_public', true)
             ->join('users', 'users.id', '=', 'teacher_profiles.user_id')
-            ->select('teacher_profiles.*', 'users.name');
+            ->select('teacher_profiles.*', 'users.name')
+            ->with(['rates', 'subjectRows', 'gradeRows']);
 
-        if ($q = trim((string) $request->query('q'))) {
-            $like = '%'.mb_strtolower($q).'%';
-            $query->where(function ($w) use ($like) {
-                $w->whereRaw('lower(users.name) like ?', [$like])
-                    ->orWhereRaw('lower(coalesce(teacher_profiles.headline, ?)) like ?', ['', $like])
-                    ->orWhereRaw('lower(coalesce(teacher_profiles.subjects, ?)) like ?', ['', $like])
-                    ->orWhereRaw('lower(coalesce(teacher_profiles.location, ?)) like ?', ['', $like]);
-            });
-        }
+        $this->applyFilters($query, $filters);
+        $this->applySort($query, $filters['sort'] ?? null);
 
-        if ($request->boolean('premium')) {
-            $query->where('teacher_profiles.premium_until', '>', now());
-        }
+        $page = $query->paginate($filters['per_page'] ?? self::PER_PAGE_DEFAULT)
+            ->appends($request->query());
 
-        // Premium profiles rank first; ties break by recency.
-        $page = $query
-            ->orderByRaw('CASE WHEN teacher_profiles.premium_until > ? THEN 0 ELSE 1 END', [now()])
-            ->latest('teacher_profiles.updated_at')
-            ->paginate(12);
-
-        $page->getCollection()->transform(fn (TeacherProfile $p) => [
-            'slug' => $p->slug,
-            'name' => $p->name,
-            'headline' => $p->headline,
-            'subjects' => $p->subjects ?? [],
-            'location' => $p->location,
-            'has_avatar' => (bool) $p->avatar_path,
-            'is_premium' => $p->isPremium(),
-        ]);
+        $page->getCollection()->transform(fn (TeacherProfile $p) => $this->card($p));
 
         return response()->json($page);
     }
@@ -58,7 +50,7 @@ class PublicTeacherController extends Controller
     public function show(Request $request, string $slug): JsonResponse
     {
         $profile = $this->visibleProfile($slug);
-        $profile->load(['user:id,name,school', 'certificates', 'experiences']);
+        $profile->load(['user:id,name,school', 'certificates', 'experiences', 'rates', 'subjectRows', 'gradeRows']);
 
         return response()->json([
             'slug' => $profile->slug,
@@ -66,13 +58,26 @@ class PublicTeacherController extends Controller
             'school' => $profile->user->school,
             'headline' => $profile->headline,
             'bio' => $profile->bio,
-            'subjects' => $profile->subjects ?? [],
-            'location' => $profile->location,
+            'subjects' => $profile->subjectSlugs(),
+            'grades' => $profile->gradeSlugs(),
+            'city' => $profile->city,
+            'district' => $profile->district,
+            'rates' => $profile->rates->map(fn ($r) => [
+                'mode' => $r->mode,
+                'price_azn' => (string) $r->price_azn,
+            ])->values(),
+            // Also sent flat, matching the directory card: consumers treat the
+            // profile as a superset of the card, so omitting this silently
+            // handed them an undefined array.
+            'modes' => $profile->rates->pluck('mode')->all(),
+            'min_price_azn' => $profile->minPrice(),
             'is_public' => $profile->is_public,
             'is_premium' => $profile->isPremium(),
             'has_avatar' => (bool) $profile->avatar_path,
             'has_cv' => (bool) $profile->cv_path,
             'cv_original_name' => $profile->cv_original_name,
+            // Which channels exist — never their values. See contact() below.
+            ...$profile->contactFlags(),
             'certificates' => $profile->certificates->map(fn ($c) => [
                 'id' => $c->id,
                 'title' => $c->title,
@@ -82,6 +87,42 @@ class PublicTeacherController extends Controller
             ]),
             'experiences' => $profile->experiences,
         ]);
+    }
+
+    /**
+     * The reveal. Rate limited in routes/api.php — this is the one endpoint a
+     * scraper would walk to harvest every teacher's phone number.
+     */
+    public function contact(string $slug): JsonResponse
+    {
+        $profile = $this->visibleProfile($slug);
+
+        $contacts = [];
+        foreach (TeacherProfile::CONTACT_FIELDS as $field) {
+            if (filled($profile->{$field})) {
+                $contacts[$field] = $profile->{$field};
+            }
+        }
+
+        return response()->json(['contacts' => $contacts])
+            // Never let a shared cache hold a phone number.
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Published slugs for the marketing site's sitemap.xml. */
+    public function sitemap(): JsonResponse
+    {
+        $rows = TeacherProfile::query()
+            ->where('is_public', true)
+            ->orderBy('slug')
+            ->get(['slug', 'updated_at'])
+            ->map(fn (TeacherProfile $p) => [
+                'slug' => $p->slug,
+                'updated_at' => $p->updated_at?->toAtomString(),
+            ]);
+
+        return response()->json(['teachers' => $rows])
+            ->header('Cache-Control', 'public, max-age=900');
     }
 
     public function avatar(string $slug): StreamedResponse
@@ -112,6 +153,115 @@ class PublicTeacherController extends Controller
         abort_unless($cert->file_path && Storage::disk('local')->exists($cert->file_path), 404);
 
         return Storage::disk('local')->response($cert->file_path, $cert->original_name);
+    }
+
+    // ---------------------------------------------------------------- filters
+
+    private function validateFilters(Request $request): array
+    {
+        return $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'subject' => ['nullable', 'string', 'in:'.implode(',', config('teaching.subjects', []))],
+            'grade' => ['nullable', 'string', 'in:'.implode(',', config('teaching.grades', []))],
+            'city' => ['nullable', 'string', 'in:'.implode(',', config('teaching.cities', []))],
+            'district' => ['nullable', 'string'],
+            'mode' => ['nullable', 'string', 'in:'.implode(',', config('teaching.modes', []))],
+            'price_min' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'price_max' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'premium' => ['nullable', 'boolean'],
+            'sort' => ['nullable', 'in:premium,price_asc,price_desc,recent'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::PER_PAGE_MAX],
+        ]);
+    }
+
+    private function applyFilters(Builder $query, array $f): void
+    {
+        if (filled($f['q'] ?? null)) {
+            $like = '%'.mb_strtolower(trim($f['q'])).'%';
+            $query->where(function ($w) use ($like) {
+                $w->whereRaw('lower(users.name) like ?', [$like])
+                    ->orWhereRaw('lower(coalesce(teacher_profiles.headline, ?)) like ?', ['', $like])
+                    ->orWhereRaw('lower(coalesce(teacher_profiles.bio, ?)) like ?', ['', $like]);
+            });
+        }
+
+        // Indexed existence checks against the pivots — exact, unlike the old
+        // LIKE against a JSON blob, which also matched the punctuation.
+        if (filled($f['subject'] ?? null)) {
+            $query->whereHas('subjectRows', fn (BuilderContract $w) => $w->where('subject', $f['subject']));
+        }
+
+        if (filled($f['grade'] ?? null)) {
+            $query->whereHas('gradeRows', fn (BuilderContract $w) => $w->where('grade', $f['grade']));
+        }
+
+        if (filled($f['city'] ?? null)) {
+            $query->where('teacher_profiles.city', $f['city']);
+        }
+
+        // District is only meaningful within its city, so it's validated
+        // against that city's list rather than a global one.
+        if (filled($f['district'] ?? null) && filled($f['city'] ?? null)) {
+            $allowed = config('teaching.districts.'.$f['city'], []);
+            if (in_array($f['district'], $allowed, true)) {
+                $query->where('teacher_profiles.district', $f['district']);
+            }
+        }
+
+        if (filled($f['mode'] ?? null)) {
+            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('mode', $f['mode']));
+        }
+
+        // Price bounds apply to *any* rate the teacher offers: a teacher whose
+        // online lesson is within budget is a match even if home visits aren't.
+        if (filled($f['price_min'] ?? null)) {
+            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('price_azn', '>=', $f['price_min']));
+        }
+
+        if (filled($f['price_max'] ?? null)) {
+            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('price_azn', '<=', $f['price_max']));
+        }
+
+        if (! empty($f['premium'])) {
+            $query->where('teacher_profiles.premium_until', '>', now());
+        }
+    }
+
+    private function applySort(Builder $query, ?string $sort): void
+    {
+        // Correlated sub-selects give one scalar per profile to order by.
+        // COALESCE rather than "NULLS LAST": that syntax is Postgres-flavoured
+        // and the test suite runs on sqlite. The sentinels push rate-less
+        // profiles to the end of both directions.
+        $min = '(select min(price_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
+        $max = '(select max(price_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
+
+        match ($sort) {
+            'price_asc' => $query->orderByRaw("coalesce({$min}, 1000000) asc"),
+            'price_desc' => $query->orderByRaw("coalesce({$max}, -1) desc"),
+            'recent' => $query->latest('teacher_profiles.updated_at'),
+            // Default: paid placement first, then recency.
+            default => $query
+                ->orderByRaw('CASE WHEN teacher_profiles.premium_until > ? THEN 0 ELSE 1 END', [now()])
+                ->latest('teacher_profiles.updated_at'),
+        };
+    }
+
+    private function card(TeacherProfile $p): array
+    {
+        return [
+            'slug' => $p->slug,
+            'name' => $p->name,
+            'headline' => $p->headline,
+            'subjects' => $p->subjectRows->pluck('subject')->all(),
+            'grades' => $p->gradeRows->pluck('grade')->all(),
+            'city' => $p->city,
+            'district' => $p->district,
+            'modes' => $p->rates->pluck('mode')->all(),
+            'min_price_azn' => $p->minPrice(),
+            'has_avatar' => (bool) $p->avatar_path,
+            'is_premium' => $p->isPremium(),
+        ];
     }
 
     /** Profile by slug — 404 unless published or viewed by its owner. */

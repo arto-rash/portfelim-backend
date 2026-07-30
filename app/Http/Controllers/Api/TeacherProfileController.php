@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\TeacherProfile;
+use App\Services\ListingService;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -16,33 +20,172 @@ class TeacherProfileController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        return response()->json($this->profileFor($request)->load(['certificates', 'experiences']));
+        return response()->json($this->payload($this->profileFor($request)));
     }
 
     public function update(Request $request): JsonResponse
     {
+        $subjects = config('teaching.subjects', []);
+        $grades = config('teaching.grades', []);
+        $modes = config('teaching.modes', []);
+
         $data = $request->validate([
             'headline' => ['nullable', 'string', 'max:255'],
             'bio' => ['nullable', 'string', 'max:5000'],
-            'subjects' => ['nullable', 'array', 'max:20'],
-            'subjects.*' => ['string', 'max:100'],
-            'location' => ['nullable', 'string', 'max:255'],
+            'city' => ['nullable', 'string', 'in:'.implode(',', config('teaching.cities', []))],
+            'district' => ['nullable', 'string'],
             'is_public' => ['sometimes', 'boolean'],
+
+            'subjects' => ['sometimes', 'array', 'max:20'],
+            'subjects.*' => ['string', 'in:'.implode(',', $subjects)],
+            'grades' => ['sometimes', 'array', 'max:'.count($grades)],
+            'grades.*' => ['string', 'in:'.implode(',', $grades)],
+
+            // A rate's presence is what puts that mode on offer, so the array
+            // replaces the whole set rather than patching one entry.
+            'rates' => ['sometimes', 'array', 'max:'.count($modes)],
+            'rates.*.mode' => ['required', 'string', 'in:'.implode(',', $modes)],
+            'rates.*.price_azn' => ['required', 'numeric', 'min:0', 'max:100000'],
+
+            'phone' => ['nullable', 'string', 'max:40'],
+            'whatsapp' => ['nullable', 'string', 'max:40'],
+            'telegram' => ['nullable', 'string', 'max:80'],
+            'contact_email' => ['nullable', 'email', 'max:255'],
+            'instagram' => ['nullable', 'string', 'max:120'],
+            'facebook' => ['nullable', 'string', 'max:200'],
+            'linkedin' => ['nullable', 'string', 'max:200'],
         ]);
 
         $profile = $this->profileFor($request);
-        $profile->fill($data);
+        $profile->fill(Arr::except($data, ['subjects', 'grades', 'rates']));
 
-        // Refuse publishing an effectively empty profile.
-        if ($profile->is_public && blank($profile->headline) && blank($profile->bio)) {
-            throw ValidationException::withMessages([
-                'is_public' => [trans('profile.publish_empty')],
-            ]);
+        // A district only exists inside its city; clear it when the city
+        // changes to one that doesn't have that district (or has none).
+        $allowedDistricts = config('teaching.districts.'.$profile->city, []);
+        if (blank($profile->city) || ! in_array($profile->district, $allowedDistricts, true)) {
+            $profile->district = null;
         }
 
-        $profile->save();
+        // Persist the relations first so the publish guard below judges the
+        // profile as it will actually be, not as it was.
+        DB::transaction(function () use ($profile, $data) {
+            $profile->save();
 
-        return response()->json($profile->load(['certificates', 'experiences']));
+            if (array_key_exists('subjects', $data)) {
+                $this->syncSlugs($profile->subjectRows(), 'subject', $data['subjects']);
+            }
+            if (array_key_exists('grades', $data)) {
+                $this->syncSlugs($profile->gradeRows(), 'grade', $data['grades']);
+            }
+            if (array_key_exists('rates', $data)) {
+                $this->syncRates($profile, $data['rates']);
+            }
+        });
+
+        $profile->load(['rates', 'subjectRows', 'gradeRows']);
+
+        if ($profile->is_public) {
+            $this->assertPublishable($profile);
+
+            // Free at launch, so publishing opens the listing window itself.
+            // Once listing is paid this becomes a check, not a grant.
+            if (! $profile->isListed()) {
+                ListingService::activate($profile);
+            }
+        }
+
+        return response()->json($this->payload($profile));
+    }
+
+    /**
+     * A published profile has to be usable by someone looking for a teacher:
+     * something to read, at least one subject and grade, a way to be contacted,
+     * and a price for at least one mode of teaching. An in-person mode is
+     * meaningless without a city.
+     */
+    private function assertPublishable(TeacherProfile $profile): void
+    {
+        $errors = [];
+
+        if (blank($profile->headline) && blank($profile->bio)) {
+            $errors['is_public'][] = trans('profile.publish_empty');
+        }
+        if (blank($profile->phone)) {
+            $errors['phone'][] = trans('profile.publish_needs_phone');
+        }
+        if ($profile->subjectRows->isEmpty()) {
+            $errors['subjects'][] = trans('profile.publish_needs_subject');
+        }
+        if ($profile->gradeRows->isEmpty()) {
+            $errors['grades'][] = trans('profile.publish_needs_grade');
+        }
+        if ($profile->rates->isEmpty()) {
+            $errors['rates'][] = trans('profile.publish_needs_rate');
+        }
+
+        $inPerson = array_intersect(
+            $profile->rates->pluck('mode')->all(),
+            config('teaching.in_person_modes', []),
+        );
+        if ($inPerson !== [] && blank($profile->city)) {
+            $errors['city'][] = trans('profile.publish_needs_city');
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /** Replace a pivot's whole slug set, ignoring duplicates in the input. */
+    private function syncSlugs(HasMany $relation, string $column, array $slugs): void
+    {
+        $relation->delete();
+
+        foreach (array_unique($slugs) as $slug) {
+            $relation->create([$column => $slug]);
+        }
+    }
+
+    /** Replace the rate set; last entry wins if a mode is sent twice. */
+    private function syncRates(TeacherProfile $profile, array $rates): void
+    {
+        $profile->rates()->delete();
+
+        $byMode = [];
+        foreach ($rates as $rate) {
+            $byMode[$rate['mode']] = $rate['price_azn'];
+        }
+
+        foreach ($byMode as $mode => $price) {
+            $profile->rates()->create(['mode' => $mode, 'price_azn' => $price]);
+        }
+    }
+
+    /**
+     * The owner's own view. Unlike the public payload this DOES include contact
+     * values — it's their own data, behind auth, and they need to edit it.
+     */
+    private function payload(TeacherProfile $profile): array
+    {
+        $profile->load(['certificates', 'experiences', 'rates', 'subjectRows', 'gradeRows']);
+
+        return [
+            ...$profile->toArray(),
+            'subjects' => $profile->subjectSlugs(),
+            'grades' => $profile->gradeSlugs(),
+            'rates' => $profile->rates->map(fn ($r) => [
+                'mode' => $r->mode,
+                'price_azn' => (string) $r->price_azn,
+            ])->values(),
+            'contacts' => collect(TeacherProfile::CONTACT_FIELDS)
+                ->mapWithKeys(fn (string $f) => [$f => $profile->{$f}])
+                ->all(),
+            'listing' => [
+                'is_free' => ListingService::isFree(),
+                'price_azn' => (float) config('services.listing.price_azn', 0),
+                'until' => $profile->listing_until?->toIso8601String(),
+            ],
+        ];
     }
 
     public function storeAvatar(Request $request): JsonResponse

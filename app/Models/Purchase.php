@@ -15,6 +15,9 @@ class Purchase extends Model
 
     public const KIND_ORG_PLAN = 'org_plan';
 
+    /** A teacher's directory listing window. Free at launch — see ListingService. */
+    public const KIND_LISTING = 'listing';
+
     protected function casts(): array
     {
         return [

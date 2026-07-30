@@ -101,17 +101,26 @@ class DemoSeeder extends Seeder
 
         // Published profile so the demo teacher shows up in the public directory.
         $existingSlug = TeacherProfile::where('user_id', $teacher->id)->value('slug');
-        TeacherProfile::updateOrCreate(
+        $demoProfile = TeacherProfile::updateOrCreate(
             ['user_id' => $teacher->id],
             [
                 'slug' => $existingSlug ?? TeacherProfile::generateSlug($teacher),
-                'headline' => 'Mathematics & Physics teacher',
+                'headline' => 'Riyaziyyat və fizika müəllimi',
                 'bio' => 'Demo teacher account for exploring Portfelim – exams, resources, the calendar and the public profile. Look around freely.',
-                'subjects' => ['Mathematics', 'Physics'],
-                'location' => 'Baku, Azerbaijan',
+                'city' => 'baki',
+                'district' => 'nesimi',
+                'phone' => '+994 50 000 00 00',
+                'whatsapp' => '+994 50 000 00 00',
                 'is_public' => true,
+                'listing_until' => now()->addMonths(6),
             ],
         );
+        $this->taxonomy($demoProfile, ['riyaziyyat', 'fizika'], ['9', '10', '11'], [
+            'online' => 20,
+            'teacher_place' => 25,
+        ]);
+
+        $this->seedDirectory();
 
         // Put the demo student on the teacher's roster and link the account by email.
         $roster = RosterStudent::updateOrCreate(
@@ -332,4 +341,204 @@ class DemoSeeder extends Seeder
             ], $attributes),
         );
     }
+
+    /**
+     * Replace a profile's taxonomy rows. $rates is mode => hourly price in AZN.
+     */
+    private function taxonomy(TeacherProfile $profile, array $subjects, array $grades, array $rates): void
+    {
+        $profile->subjectRows()->delete();
+        foreach ($subjects as $subject) {
+            $profile->subjectRows()->create(['subject' => $subject]);
+        }
+
+        $profile->gradeRows()->delete();
+        foreach ($grades as $grade) {
+            $profile->gradeRows()->create(['grade' => (string) $grade]);
+        }
+
+        $profile->rates()->delete();
+        foreach ($rates as $mode => $price) {
+            $profile->rates()->create(['mode' => $mode, 'price_azn' => $price]);
+        }
+    }
+
+    /**
+     * A directory with enough teachers in it to actually exercise the filters —
+     * spread across subjects, grades, cities, districts, modes and price bands,
+     * with a couple of premium and one unpublished profile.
+     *
+     * These are seed accounts, not real people: emails are @portfelim.app and
+     * the phone numbers are the reserved +994 50 000 00 XX range so nobody real
+     * gets called by someone poking at a demo.
+     */
+    private function seedDirectory(): void
+    {
+        foreach (self::DIRECTORY as $i => $row) {
+            $user = User::updateOrCreate(
+                ['email' => $row['email']],
+                [
+                    'name' => $row['name'],
+                    'role' => User::ROLE_TEACHER,
+                    'email_verified_at' => now(),
+                    'password' => self::PASSWORD,
+                    'school' => $row['school'] ?? null,
+                ],
+            );
+
+            $slug = TeacherProfile::where('user_id', $user->id)->value('slug');
+            $profile = TeacherProfile::updateOrCreate(
+                ['user_id' => $user->id],
+                [
+                    'slug' => $slug ?? TeacherProfile::generateSlug($user),
+                    'headline' => $row['headline'],
+                    'bio' => $row['bio'],
+                    'city' => $row['city'],
+                    'district' => $row['district'] ?? null,
+                    'phone' => sprintf('+994 50 000 00 %02d', $i + 1),
+                    'whatsapp' => $row['whatsapp'] ?? null,
+                    'telegram' => $row['telegram'] ?? null,
+                    'is_public' => $row['is_public'] ?? true,
+                    'listing_until' => now()->addMonths(6),
+                    'premium_until' => ($row['premium'] ?? false) ? now()->addMonth() : null,
+                ],
+            );
+
+            $this->taxonomy($profile, $row['subjects'], $row['grades'], $row['rates']);
+        }
+    }
+
+    /** @var list<array<string,mixed>> */
+    private const DIRECTORY = [
+        [
+            'email' => 'seed.aysel@portfelim.app',
+            'name' => 'Aysel Məmmədova',
+            'school' => '№ 132 tam orta məktəb',
+            'headline' => 'Riyaziyyat müəllimi · 12 illik təcrübə',
+            'bio' => 'Buraxılış və qəbul imtahanlarına hazırlaşan şagirdlərlə işləyirəm. Hər dərsdən sonra qısa ev tapşırığı və geri dönüş verirəm.',
+            'city' => 'baki', 'district' => 'nesimi',
+            'subjects' => ['riyaziyyat', 'imtahana-hazirliq'],
+            'grades' => ['9', '10', '11'],
+            'rates' => ['online' => 25, 'teacher_place' => 30, 'student_place' => 40],
+            'whatsapp' => '+994 50 000 00 01',
+            'premium' => true,
+        ],
+        [
+            'email' => 'seed.rauf@portfelim.app',
+            'name' => 'Rauf Əliyev',
+            'headline' => 'Fizika və riyaziyyat, onlayn',
+            'bio' => 'Yalnız onlayn dərs deyirəm. Məsələ həlli üzərində qurulmuş dərslər, ekran paylaşımı ilə.',
+            'city' => 'gence',
+            'subjects' => ['fizika', 'riyaziyyat'],
+            'grades' => ['7', '8', '9', '10', '11'],
+            'rates' => ['online' => 18],
+            'telegram' => '@raufeliyev',
+        ],
+        [
+            'email' => 'seed.nurana@portfelim.app',
+            'name' => 'Nuranə Hüseynova',
+            'headline' => 'İngilis dili · IELTS hazırlığı',
+            'bio' => 'IELTS və ümumi ingilis dili. Danışıq bacarığına ayrıca vaxt ayırıram.',
+            'city' => 'baki', 'district' => 'yasamal',
+            'subjects' => ['ingilis-dili'],
+            'grades' => ['9', '10', '11', 'universitet'],
+            'rates' => ['online' => 30, 'student_place' => 45],
+            'whatsapp' => '+994 50 000 00 03',
+            'premium' => true,
+        ],
+        [
+            'email' => 'seed.elnur@portfelim.app',
+            'name' => 'Elnur Qasımov',
+            'headline' => 'Kimya müəllimi',
+            'bio' => 'Kimyanı formula əzbərləmədən, məntiqlə izah edirəm. Laboratoriya videoları ilə dəstəkləyirəm.',
+            'city' => 'baki', 'district' => 'xetai',
+            'subjects' => ['kimya', 'biologiya'],
+            'grades' => ['8', '9', '10', '11'],
+            'rates' => ['teacher_place' => 22, 'online' => 20],
+        ],
+        [
+            'email' => 'seed.leyla@portfelim.app',
+            'name' => 'Leyla Rəhimli',
+            'headline' => 'İbtidai siniflər · ev tapşırığı dəstəyi',
+            'bio' => 'İbtidai sinif şagirdləri ilə oxu, yazı və hesab üzərində işləyirəm. Şagirdin evinə gedirəm.',
+            'city' => 'baki', 'district' => 'binaqadi',
+            'subjects' => ['ibtidai-sinifler', 'azerbaycan-dili'],
+            'grades' => ['1', '2', '3', '4'],
+            'rates' => ['student_place' => 20],
+        ],
+        [
+            'email' => 'seed.samir@portfelim.app',
+            'name' => 'Samir Bağırov',
+            'headline' => 'İnformatika və proqramlaşdırma',
+            'bio' => 'Məktəb informatikası, həmçinin Python ilə ilk addımlar. Universitet tələbələri ilə də işləyirəm.',
+            'city' => 'sumqayit',
+            'subjects' => ['informatika', 'mentiq'],
+            'grades' => ['9', '10', '11', 'universitet'],
+            'rates' => ['online' => 35],
+            'telegram' => '@samirbagirov',
+        ],
+        [
+            'email' => 'seed.gunel@portfelim.app',
+            'name' => 'Günel Səfərova',
+            'headline' => 'Azərbaycan dili və ədəbiyyat',
+            'bio' => 'İnşa yazmaq, mətn təhlili və qrammatika. Buraxılış imtahanına hazırlıq.',
+            'city' => 'baki', 'district' => 'sebail',
+            'subjects' => ['azerbaycan-dili', 'edebiyyat'],
+            'grades' => ['5', '6', '7', '8', '9', '10', '11'],
+            'rates' => ['online' => 15, 'teacher_place' => 18],
+        ],
+        [
+            'email' => 'seed.orxan@portfelim.app',
+            'name' => 'Orxan Vəliyev',
+            'headline' => 'Tarix və coğrafiya',
+            'bio' => 'Xəritə və cədvəllərlə işləyən dərslər. Tarixi tarixləri əzbərləmək yerinə səbəb-nəticə üzərində qururam.',
+            'city' => 'mingecevir',
+            'subjects' => ['tarix', 'cografiya'],
+            'grades' => ['6', '7', '8', '9', '10', '11'],
+            'rates' => ['online' => 14, 'student_place' => 20],
+        ],
+        [
+            'email' => 'seed.zeynab@portfelim.app',
+            'name' => 'Zeynəb Muradova',
+            'headline' => 'Rus dili · sıfırdan başlayanlar üçün',
+            'bio' => 'Rus dilini sıfırdan öyrədirəm, həmçinin rus bölməsi şagirdlərinə dəstək.',
+            'city' => 'baki', 'district' => 'narimanov',
+            'subjects' => ['rus-dili'],
+            'grades' => ['1', '2', '3', '4', '5', '6', 'universitet'],
+            'rates' => ['online' => 20, 'teacher_place' => 24],
+        ],
+        [
+            'email' => 'seed.kamran@portfelim.app',
+            'name' => 'Kamran İsmayılov',
+            'headline' => 'Alman dili (A1–B2)',
+            'bio' => 'Almaniyada təhsil almaq istəyənlər üçün dil hazırlığı. Goethe imtahan formatı.',
+            'city' => 'baki', 'district' => 'nizami',
+            'subjects' => ['alman-dili'],
+            'grades' => ['9', '10', '11', 'universitet'],
+            'rates' => ['online' => 28],
+        ],
+        [
+            'email' => 'seed.sevinc@portfelim.app',
+            'name' => 'Sevinc Abbasova',
+            'headline' => 'Biologiya · tibb universitetinə hazırlıq',
+            'bio' => 'Tibb istiqamətində qəbul imtahanına hazırlıq. Sxem və testlərlə möhkəmləndirmə.',
+            'city' => 'lenkeran',
+            'subjects' => ['biologiya', 'imtahana-hazirliq'],
+            'grades' => ['10', '11'],
+            'rates' => ['online' => 24, 'teacher_place' => 26],
+        ],
+        [
+            'email' => 'seed.tural@portfelim.app',
+            'name' => 'Tural Həsənov',
+            'headline' => 'Musiqi · gitara və solfec',
+            // Deliberately left unpublished: proves the directory hides drafts
+            // and that an owner can still preview their own profile.
+            'bio' => 'Bu profil hələ dərc olunmayıb.',
+            'city' => 'baki', 'district' => 'yasamal',
+            'subjects' => ['musiqi'],
+            'grades' => ['1', '2', '3', '4', '5'],
+            'rates' => ['teacher_place' => 30],
+            'is_public' => false,
+        ],
+    ];
 }
