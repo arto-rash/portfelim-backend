@@ -21,14 +21,18 @@
         a { color: #3730a3; }
         hr { border: none; border-top: 1px solid #999; }
         .header { border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 18px; }
+        .brand { float: right; height: 30px; margin-left: 12px; }
+        .clear { clear: both; }
         .title { font-size: 20px; font-weight: bold; }
         .meta { color: #555; font-size: 11px; margin-top: 4px; }
     </style>
 </head>
 <body>
     <div class="header">
+        <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
         <div class="title">{{ $material->title }}</div>
         <div class="meta">{{ config('app.name') }}</div>
+        <div class="clear"></div>
     </div>
 
     {!! $html !!}

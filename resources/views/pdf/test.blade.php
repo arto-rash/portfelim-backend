@@ -18,6 +18,10 @@
         a { color: #3730a3; }
         hr { border: none; border-top: 1px solid #999; }
         .header { border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 18px; }
+        /* dompdf has no flexbox; a float plus an explicit clear is the layout
+           that actually survives it. Height only, so the mark never stretches. */
+        .brand { float: right; height: 30px; margin-left: 12px; }
+        .clear { clear: both; }
         .title { font-size: 20px; font-weight: bold; }
         .meta { color: #555; font-size: 11px; margin-top: 4px; }
         .fields { margin-top: 10px; font-size: 11px; color: #333; }
@@ -49,6 +53,7 @@
     @endphp
 
     <div class="header">
+        <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
         <div class="title">{{ $set->title }}</div>
         <div class="meta">{{ $t['total_points'] }}: {{ $totalPoints }}</div>
         <div class="fields">
@@ -56,6 +61,7 @@
             <span>{{ $t['date'] }}: ________________</span>
             <span>{{ $t['score'] }}: ______ / {{ $totalPoints }}</span>
         </div>
+        <div class="clear"></div>
     </div>
 
     @php $prevPassage = null; @endphp

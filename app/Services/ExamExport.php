@@ -11,6 +11,7 @@ use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Shared\Html;
+use PhpOffice\PhpWord\SimpleType\Jc;
 use Throwable;
 
 /** Builds the test / answer-key documents as raw bytes (so they can be downloaded or zipped). */
@@ -62,6 +63,14 @@ class ExamExport
         $questions = $set->questions->values();
         $totalPoints = $questions->sum('points');
         $t = ExamLabels::for($set);
+
+        // Ink mark, right-aligned above the title — the same one-colour build the
+        // PDF uses, for the same reason: these get printed. On its own line
+        // rather than floated, because Word's wrapping is not worth the risk.
+        $mark = resource_path('brand/mark-ink.png');
+        if (is_readable($mark)) {
+            $section->addImage($mark, ['height' => 26, 'alignment' => Jc::END]);
+        }
 
         $section->addText($set->title, ['size' => 18, 'bold' => true]);
         $section->addText(

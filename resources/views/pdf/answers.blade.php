@@ -18,6 +18,8 @@
         a { color: #3730a3; }
         hr { border: none; border-top: 1px solid #999; }
         .header { border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 18px; }
+        .brand { float: right; height: 30px; margin-left: 12px; }
+        .clear { clear: both; }
         .title { font-size: 20px; font-weight: bold; }
         .meta { color: #555; font-size: 11px; margin-top: 4px; }
         .badge { display: inline-block; background: #fde68a; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
@@ -38,7 +40,9 @@
     @endphp
 
     <div class="header">
+        <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
         <div class="title">{{ $set->title }} <span class="badge">{{ $t['answer_key'] }}</span></div>
+        <div class="clear"></div>
     </div>
 
     @foreach ($questions as $i => $q)
