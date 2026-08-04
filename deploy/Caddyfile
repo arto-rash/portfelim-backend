@@ -1,7 +1,11 @@
 # API_DOMAIN is injected from deploy/.env. Caddy provisions + renews a
 # Let's Encrypt certificate for it automatically (needs ports 80/443 open and
 # DNS pointing at this droplet).
-{$API_DOMAIN} {
+#
+# The sslip.io host is the pre-custom-domain address. It stays listed so any
+# client still pointing there keeps working during the cutover to
+# api.portfelim.com — drop it once every frontend has moved.
+{$API_DOMAIN}, 135-225-57-4.sslip.io {
 	encode zstd gzip
 	reverse_proxy app:8080
 }
