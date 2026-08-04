@@ -125,6 +125,18 @@ class ExamExport
                         }
                         $html .= $pad.$line.'</p>';
                     }
+                    // Spell the answer out as well as bolding it. PhpWord's HTML
+                    // parser drops <strong> inside these list paragraphs, which
+                    // left the Word answer key with the correct option marked in
+                    // no way at all — for the two commonest question types. The
+                    // explicit line also matches the PDF key and survives a
+                    // photocopy, which bold does not.
+                    if ($withAnswers) {
+                        $letter = $correctIndex !== false
+                            ? ($this->letters[$correctIndex] ?? ($correctIndex + 1)).'. '
+                            : '';
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.$letter.ExamMarkup::render($q->answer).'</p>';
+                    }
                     break;
 
                 case 'fill_blank':
