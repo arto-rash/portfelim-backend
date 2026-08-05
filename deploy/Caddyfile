@@ -1,14 +1,12 @@
-# API_DOMAIN is injected from deploy/.env — now api.jabish.az. Caddy
-# provisions + renews a Let's Encrypt certificate for every hostname listed
-# here (needs ports 80/443 open and DNS pointing at this box).
+# API_DOMAIN is injected from deploy/.env — api.jabish.az. Caddy provisions +
+# renews the Let's Encrypt certificate for it automatically (needs ports 80/443
+# open and DNS pointing at this box).
 #
-# api.portfelim.com stays listed through the rebrand: the deployed frontends
-# still carry it in NEXT_PUBLIC_API_URL, so removing it would break them the
-# moment this deploys rather than when their env vars are updated. Drop it once
-# both Vercel projects point at api.jabish.az.
-#
-# The old sslip.io address is gone — nothing references it any more.
-{$API_DOMAIN}, api.portfelim.com {
+# The rebrand is finished: api.portfelim.com is no longer served, and neither is
+# the sslip.io address before it. Both front ends were verified on the new host
+# first — the app's own resource timings showed every API call going to
+# api.jabish.az and none to the old name.
+{$API_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy app:8080
 }
