@@ -14,7 +14,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>{{ config('app.name', 'Jabish') }} API</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cpath d='M24.5 22.5v-2.5a4.5 4.5 0 0 1 4.5-4.5h6a4.5 4.5 0 0 1 4.5 4.5v2.5' stroke='%234F36DD' stroke-width='5.5' stroke-linejoin='round'/%3E%3Crect x='7' y='22.5' width='50' height='31' rx='7' fill='%234F36DD'/%3E%3Ccircle cx='22.5' cy='34' r='5.6' fill='%23fff'/%3E%3Cpath d='M36 34h9.5' stroke='%23fff' stroke-width='5.2' stroke-linecap='round'/%3E%3Cpath d='M23 43.5c4.5 5 13.5 5 18 0' stroke='%23fff' stroke-width='5.2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%20fill%3D%27none%27%3E%3Ccircle%20cx%3D%2716.5%27%20cy%3D%2722%27%20r%3D%2710.5%27%20stroke%3D%27%234F36DD%27%20stroke-width%3D%274.4%27%2F%3E%3Ccircle%20cx%3D%2747.5%27%20cy%3D%2722%27%20r%3D%2710.5%27%20stroke%3D%27%234F36DD%27%20stroke-width%3D%274.4%27%2F%3E%3Cpath%20d%3D%27M26.5%2017.5%20C29.5%2015.2%2C%2034.5%2015.2%2C%2037.5%2017.5%27%20stroke%3D%27%234F36DD%27%20stroke-width%3D%274%27%20stroke-linecap%3D%27round%27%2F%3E%3Crect%20x%3D%2727.6%27%20y%3D%2741%27%20width%3D%278.8%27%20height%3D%2714%27%20rx%3D%271.6%27%20fill%3D%27%234F36DD%27%2F%3E%3C%2Fsvg%3E">
     <style>
         :root { color-scheme: light dark; }
         * { box-sizing: border-box; }
@@ -52,11 +52,12 @@
 <body>
     <div class="card">
         <svg class="mark" viewBox="0 0 64 64" fill="none" role="img" aria-label="{{ config('app.name', 'Jabish') }}">
-            <path d="M25 22.75v-2.5a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2.5" stroke="#4F36DD" stroke-width="4.5" stroke-linejoin="round"/>
-            <rect x="8" y="22.75" width="48" height="30" rx="7" fill="#4F36DD"/>
-            <circle cx="23" cy="33.75" r="4.5" fill="#FFFFFF"/>
-            <path d="M37 33.75h8" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-            <path d="M24 42.75c4 4.5 12 4.5 16 0" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="17" cy="22" r="10" stroke="#4F36DD" stroke-width="1.9"/>
+            <circle cx="47" cy="22" r="10" stroke="#4F36DD" stroke-width="1.9"/>
+            <path d="M26.7 18 C29.5 15.8, 34.5 15.8, 37.3 18" stroke="#4F36DD" stroke-width="1.9" stroke-linecap="round"/>
+            <path d="M7 21.5 L1.8 20.8" stroke="#4F36DD" stroke-width="1.9" stroke-linecap="round"/>
+            <path d="M57 21.5 L62.2 20.8" stroke="#4F36DD" stroke-width="1.9" stroke-linecap="round"/>
+            <rect x="29.2" y="42" width="5.6" height="12" rx="0.8" fill="#4F36DD"/>
         </svg>
         <h1>{{ config('app.name', 'Jabish') }} API</h1>
         <p>Bu ünvan API xidmətidir — burada baxmalı bir şey yoxdur.</p>
