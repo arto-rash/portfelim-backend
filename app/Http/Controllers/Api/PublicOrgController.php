@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Public qurum page (/q/{slug}) — the institution's face on the platform:
  * about, open jobs, and its teachers who have published profiles.
- * No auth; slugs are subdomain-ready for later (bdu.portfelim.com).
+ * No auth; slugs are subdomain-ready for later (bdu.jabish.az).
  */
 class PublicOrgController extends Controller
 {

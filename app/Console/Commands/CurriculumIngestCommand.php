@@ -257,7 +257,7 @@ class CurriculumIngestCommand extends Command
 
     private function get(string $url, int $timeout = 30): ?string
     {
-        $res = Http::withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Portfelim curriculum ingest)'])
+        $res = Http::withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Jabish curriculum ingest)'])
             ->timeout($timeout)
             ->retry(2, 1500)
             ->get($url);

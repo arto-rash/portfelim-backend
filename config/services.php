@@ -83,7 +83,7 @@ return [
         'max_tokens' => env('OPENROUTER_MAX_TOKENS'),
         // Sent as headers for OpenRouter rankings (optional but recommended).
         'site_url' => env('OPENROUTER_SITE_URL', env('APP_URL')),
-        'app_name' => env('OPENROUTER_APP_NAME', env('APP_NAME', 'Portfelim')),
+        'app_name' => env('OPENROUTER_APP_NAME', env('APP_NAME', 'Jabish')),
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 240),
     ],
 

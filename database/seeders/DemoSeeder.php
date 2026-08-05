@@ -22,11 +22,11 @@ use Illuminate\Support\Carbon;
  *     php artisan db:seed --class=DemoSeeder --force
  *
  * Credentials are public by design (the buttons log straight in):
- *     demo.admin@portfelim.app   / demopass123   (is_admin + teacher tools)
- *     demo.teacher@portfelim.app / demopass123   (teacher, published profile, credits; member of BOTH qurums)
- *     demo.student@portfelim.app / demopass123   (student, linked to the demo teacher)
- *     demo.qurum@portfelim.app   / demopass123   (staff – owns the first demo qurum)
- *     demo.qurum2@portfelim.app  / demopass123   (staff – owns the second demo qurum)
+ *     demo.admin@jabish.az   / demopass123   (is_admin + teacher tools)
+ *     demo.teacher@jabish.az / demopass123   (teacher, published profile, credits; member of BOTH qurums)
+ *     demo.student@jabish.az / demopass123   (student, linked to the demo teacher)
+ *     demo.qurum@jabish.az   / demopass123   (staff – owns the first demo qurum)
+ *     demo.qurum2@jabish.az  / demopass123   (staff – owns the second demo qurum)
  */
 class DemoSeeder extends Seeder
 {
@@ -34,26 +34,26 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
-        $this->upsertUser('demo.admin@portfelim.app', [
+        $this->upsertUser('demo.admin@jabish.az', [
             'name' => 'Demo Admin',
             'role' => User::ROLE_TEACHER,
             'is_admin' => true,
             'credits' => 200,
         ]);
 
-        $teacher = $this->upsertUser('demo.teacher@portfelim.app', [
+        $teacher = $this->upsertUser('demo.teacher@jabish.az', [
             'name' => 'Demo Teacher',
             'role' => User::ROLE_TEACHER,
             'school' => 'Demo School',
             'credits' => 200,
         ]);
 
-        $student = $this->upsertUser('demo.student@portfelim.app', [
+        $student = $this->upsertUser('demo.student@jabish.az', [
             'name' => 'Demo Student',
             'role' => User::ROLE_STUDENT,
         ]);
 
-        $staff = $this->upsertUser('demo.qurum@portfelim.app', [
+        $staff = $this->upsertUser('demo.qurum@jabish.az', [
             'name' => 'Demo Director',
             'role' => User::ROLE_STAFF,
             'organization' => 'Demo Liseyi',
@@ -62,7 +62,7 @@ class DemoSeeder extends Seeder
         // A second staff account owning a second qurum. Teachers can belong to
         // more than one qurum, so the demo teacher joins both — this is what
         // makes the org switcher and the whole multi-qurum flow visible.
-        $staff2 = $this->upsertUser('demo.qurum2@portfelim.app', [
+        $staff2 = $this->upsertUser('demo.qurum2@jabish.az', [
             'name' => 'Demo Director 2',
             'role' => User::ROLE_STAFF,
             'organization' => 'Demo Gimnaziyası',
@@ -71,7 +71,7 @@ class DemoSeeder extends Seeder
         // Qurum #1: trial plan, Baku.
         $org = $this->upsertOrg($staff, [
             'name' => 'Demo Liseyi',
-            'about' => 'Demo qurum – Portfelim-in qurum panelini araşdırmaq üçün.',
+            'about' => 'Demo qurum – Jabishin qurum panelini araşdırmaq üçün.',
             'location' => 'Bakı, Azərbaycan',
             'plan' => Organization::PLAN_TRIAL,
             'plan_until' => now()->addDays(30),
@@ -106,7 +106,7 @@ class DemoSeeder extends Seeder
             [
                 'slug' => $existingSlug ?? TeacherProfile::generateSlug($teacher),
                 'headline' => 'Riyaziyyat və fizika müəllimi',
-                'bio' => 'Demo teacher account for exploring Portfelim – exams, resources, the calendar and the public profile. Look around freely.',
+                'bio' => 'Demo teacher account for exploring Jabish – exams, resources, the calendar and the public profile. Look around freely.',
                 'city' => 'baki',
                 'district' => 'nesimi',
                 'phone' => '+994 50 000 00 00',
@@ -368,7 +368,7 @@ class DemoSeeder extends Seeder
      * spread across subjects, grades, cities, districts, modes and price bands,
      * with a couple of premium and one unpublished profile.
      *
-     * These are seed accounts, not real people: emails are @portfelim.app and
+     * These are seed accounts, not real people: emails are @jabish.az and
      * the phone numbers are the reserved +994 50 000 00 XX range so nobody real
      * gets called by someone poking at a demo.
      */
@@ -411,7 +411,7 @@ class DemoSeeder extends Seeder
     /** @var list<array<string,mixed>> */
     private const DIRECTORY = [
         [
-            'email' => 'seed.aysel@portfelim.app',
+            'email' => 'seed.aysel@jabish.az',
             'name' => 'Aysel Məmmədova',
             'school' => '№ 132 tam orta məktəb',
             'headline' => 'Riyaziyyat müəllimi · 12 illik təcrübə',
@@ -424,7 +424,7 @@ class DemoSeeder extends Seeder
             'premium' => true,
         ],
         [
-            'email' => 'seed.rauf@portfelim.app',
+            'email' => 'seed.rauf@jabish.az',
             'name' => 'Rauf Əliyev',
             'headline' => 'Fizika və riyaziyyat, onlayn',
             'bio' => 'Yalnız onlayn dərs deyirəm. Məsələ həlli üzərində qurulmuş dərslər, ekran paylaşımı ilə.',
@@ -435,7 +435,7 @@ class DemoSeeder extends Seeder
             'telegram' => '@raufeliyev',
         ],
         [
-            'email' => 'seed.nurana@portfelim.app',
+            'email' => 'seed.nurana@jabish.az',
             'name' => 'Nuranə Hüseynova',
             'headline' => 'İngilis dili · IELTS hazırlığı',
             'bio' => 'IELTS və ümumi ingilis dili. Danışıq bacarığına ayrıca vaxt ayırıram.',
@@ -447,7 +447,7 @@ class DemoSeeder extends Seeder
             'premium' => true,
         ],
         [
-            'email' => 'seed.elnur@portfelim.app',
+            'email' => 'seed.elnur@jabish.az',
             'name' => 'Elnur Qasımov',
             'headline' => 'Kimya müəllimi',
             'bio' => 'Kimyanı formula əzbərləmədən, məntiqlə izah edirəm. Laboratoriya videoları ilə dəstəkləyirəm.',
@@ -457,7 +457,7 @@ class DemoSeeder extends Seeder
             'rates' => ['teacher_place' => 22, 'online' => 20],
         ],
         [
-            'email' => 'seed.leyla@portfelim.app',
+            'email' => 'seed.leyla@jabish.az',
             'name' => 'Leyla Rəhimli',
             'headline' => 'İbtidai siniflər · ev tapşırığı dəstəyi',
             'bio' => 'İbtidai sinif şagirdləri ilə oxu, yazı və hesab üzərində işləyirəm. Şagirdin evinə gedirəm.',
@@ -467,7 +467,7 @@ class DemoSeeder extends Seeder
             'rates' => ['student_place' => 20],
         ],
         [
-            'email' => 'seed.samir@portfelim.app',
+            'email' => 'seed.samir@jabish.az',
             'name' => 'Samir Bağırov',
             'headline' => 'İnformatika və proqramlaşdırma',
             'bio' => 'Məktəb informatikası, həmçinin Python ilə ilk addımlar. Universitet tələbələri ilə də işləyirəm.',
@@ -478,7 +478,7 @@ class DemoSeeder extends Seeder
             'telegram' => '@samirbagirov',
         ],
         [
-            'email' => 'seed.gunel@portfelim.app',
+            'email' => 'seed.gunel@jabish.az',
             'name' => 'Günel Səfərova',
             'headline' => 'Azərbaycan dili və ədəbiyyat',
             'bio' => 'İnşa yazmaq, mətn təhlili və qrammatika. Buraxılış imtahanına hazırlıq.',
@@ -488,7 +488,7 @@ class DemoSeeder extends Seeder
             'rates' => ['online' => 15, 'teacher_place' => 18],
         ],
         [
-            'email' => 'seed.orxan@portfelim.app',
+            'email' => 'seed.orxan@jabish.az',
             'name' => 'Orxan Vəliyev',
             'headline' => 'Tarix və coğrafiya',
             'bio' => 'Xəritə və cədvəllərlə işləyən dərslər. Tarixi tarixləri əzbərləmək yerinə səbəb-nəticə üzərində qururam.',
@@ -498,7 +498,7 @@ class DemoSeeder extends Seeder
             'rates' => ['online' => 14, 'student_place' => 20],
         ],
         [
-            'email' => 'seed.zeynab@portfelim.app',
+            'email' => 'seed.zeynab@jabish.az',
             'name' => 'Zeynəb Muradova',
             'headline' => 'Rus dili · sıfırdan başlayanlar üçün',
             'bio' => 'Rus dilini sıfırdan öyrədirəm, həmçinin rus bölməsi şagirdlərinə dəstək.',
@@ -508,7 +508,7 @@ class DemoSeeder extends Seeder
             'rates' => ['online' => 20, 'teacher_place' => 24],
         ],
         [
-            'email' => 'seed.kamran@portfelim.app',
+            'email' => 'seed.kamran@jabish.az',
             'name' => 'Kamran İsmayılov',
             'headline' => 'Alman dili (A1–B2)',
             'bio' => 'Almaniyada təhsil almaq istəyənlər üçün dil hazırlığı. Goethe imtahan formatı.',
@@ -518,7 +518,7 @@ class DemoSeeder extends Seeder
             'rates' => ['online' => 28],
         ],
         [
-            'email' => 'seed.sevinc@portfelim.app',
+            'email' => 'seed.sevinc@jabish.az',
             'name' => 'Sevinc Abbasova',
             'headline' => 'Biologiya · tibb universitetinə hazırlıq',
             'bio' => 'Tibb istiqamətində qəbul imtahanına hazırlıq. Sxem və testlərlə möhkəmləndirmə.',
@@ -528,7 +528,7 @@ class DemoSeeder extends Seeder
             'rates' => ['online' => 24, 'teacher_place' => 26],
         ],
         [
-            'email' => 'seed.tural@portfelim.app',
+            'email' => 'seed.tural@jabish.az',
             'name' => 'Tural Həsənov',
             'headline' => 'Musiqi · gitara və solfec',
             // Deliberately left unpublished: proves the directory hides drafts

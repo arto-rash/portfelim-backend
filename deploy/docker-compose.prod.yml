@@ -1,3 +1,8 @@
+# DO NOT RENAME. Compose derives volume names from this project name, so the
+# live data sits in portfelim_pgdata / portfelim_storage. Changing it to match
+# the Jabish rebrand would not migrate anything — it would create fresh empty
+# volumes and bring the stack up with no database and no uploads. The name is
+# infrastructure, not branding.
 name: portfelim
 
 # Only Caddy is published to the host (80/443). app + db stay on the internal
