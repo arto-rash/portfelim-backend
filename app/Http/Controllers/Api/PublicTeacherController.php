@@ -34,7 +34,7 @@ class PublicTeacherController extends Controller
             ->where('is_public', true)
             ->join('users', 'users.id', '=', 'teacher_profiles.user_id')
             ->select('teacher_profiles.*', 'users.name')
-            ->with(['rates', 'subjectRows', 'gradeRows']);
+            ->with(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
 
         $this->applyFilters($query, $filters);
         $this->applySort($query, $filters['sort'] ?? null);
@@ -50,7 +50,10 @@ class PublicTeacherController extends Controller
     public function show(Request $request, string $slug): JsonResponse
     {
         $profile = $this->visibleProfile($slug);
-        $profile->load(['user:id,name,school', 'certificates', 'experiences', 'rates', 'subjectRows', 'gradeRows']);
+        $profile->load([
+            'user:id,name,school', 'certificates', 'experiences', 'rates',
+            'subjectRows', 'gradeRows', 'languageRows', 'daypartRows',
+        ]);
 
         return response()->json([
             'slug' => $profile->slug,
@@ -60,6 +63,8 @@ class PublicTeacherController extends Controller
             'bio' => $profile->bio,
             'subjects' => $profile->subjectSlugs(),
             'grades' => $profile->gradeSlugs(),
+            'languages' => $profile->languageSlugs(),
+            'dayparts' => $profile->daypartSlugs(),
             'city' => $profile->city,
             'district' => $profile->district,
             'rates' => $profile->rates->map(fn ($r) => [
@@ -163,6 +168,8 @@ class PublicTeacherController extends Controller
             'q' => ['nullable', 'string', 'max:120'],
             'subject' => ['nullable', 'string', 'in:'.implode(',', config('teaching.subjects', []))],
             'grade' => ['nullable', 'string', 'in:'.implode(',', config('teaching.grades', []))],
+            'language' => ['nullable', 'string', 'in:'.implode(',', config('teaching.languages', []))],
+            'daypart' => ['nullable', 'string', 'in:'.implode(',', config('teaching.dayparts', []))],
             'city' => ['nullable', 'string', 'in:'.implode(',', config('teaching.cities', []))],
             'district' => ['nullable', 'string'],
             'mode' => ['nullable', 'string', 'in:'.implode(',', config('teaching.modes', []))],
@@ -193,6 +200,18 @@ class PublicTeacherController extends Controller
 
         if (filled($f['grade'] ?? null)) {
             $query->whereHas('gradeRows', fn (BuilderContract $w) => $w->where('grade', $f['grade']));
+        }
+
+        if (filled($f['language'] ?? null)) {
+            $query->whereHas('languageRows', fn (BuilderContract $w) => $w->where('language', $f['language']));
+        }
+
+        // A teacher who stated no dayparts is not excluded by mistake — they
+        // simply have no rows, so they fall out of a daypart-filtered view.
+        // That is the intended reading: the filter asks "who says they are free
+        // then", and silence is not a yes.
+        if (filled($f['daypart'] ?? null)) {
+            $query->whereHas('daypartRows', fn (BuilderContract $w) => $w->where('daypart', $f['daypart']));
         }
 
         if (filled($f['city'] ?? null)) {
@@ -255,6 +274,8 @@ class PublicTeacherController extends Controller
             'headline' => $p->headline,
             'subjects' => $p->subjectRows->pluck('subject')->all(),
             'grades' => $p->gradeRows->pluck('grade')->all(),
+            'languages' => $p->languageRows->pluck('language')->all(),
+            'dayparts' => $p->daypartRows->pluck('daypart')->all(),
             'city' => $p->city,
             'district' => $p->district,
             'modes' => $p->rates->pluck('mode')->all(),

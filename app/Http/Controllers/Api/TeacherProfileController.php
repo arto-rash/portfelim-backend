@@ -27,6 +27,8 @@ class TeacherProfileController extends Controller
     {
         $subjects = config('teaching.subjects', []);
         $grades = config('teaching.grades', []);
+        $languages = config('teaching.languages', []);
+        $dayparts = config('teaching.dayparts', []);
         $modes = config('teaching.modes', []);
 
         $data = $request->validate([
@@ -40,6 +42,10 @@ class TeacherProfileController extends Controller
             'subjects.*' => ['string', 'in:'.implode(',', $subjects)],
             'grades' => ['sometimes', 'array', 'max:'.count($grades)],
             'grades.*' => ['string', 'in:'.implode(',', $grades)],
+            'languages' => ['sometimes', 'array', 'max:'.count($languages)],
+            'languages.*' => ['string', 'in:'.implode(',', $languages)],
+            'dayparts' => ['sometimes', 'array', 'max:'.count($dayparts)],
+            'dayparts.*' => ['string', 'in:'.implode(',', $dayparts)],
 
             // A rate's presence is what puts that mode on offer, so the array
             // replaces the whole set rather than patching one entry.
@@ -57,7 +63,7 @@ class TeacherProfileController extends Controller
         ]);
 
         $profile = $this->profileFor($request);
-        $profile->fill(Arr::except($data, ['subjects', 'grades', 'rates']));
+        $profile->fill(Arr::except($data, ['subjects', 'grades', 'languages', 'dayparts', 'rates']));
 
         // A district only exists inside its city; clear it when the city
         // changes to one that doesn't have that district (or has none).
@@ -77,12 +83,18 @@ class TeacherProfileController extends Controller
             if (array_key_exists('grades', $data)) {
                 $this->syncSlugs($profile->gradeRows(), 'grade', $data['grades']);
             }
+            if (array_key_exists('languages', $data)) {
+                $this->syncSlugs($profile->languageRows(), 'language', $data['languages']);
+            }
+            if (array_key_exists('dayparts', $data)) {
+                $this->syncSlugs($profile->daypartRows(), 'daypart', $data['dayparts']);
+            }
             if (array_key_exists('rates', $data)) {
                 $this->syncRates($profile, $data['rates']);
             }
         });
 
-        $profile->load(['rates', 'subjectRows', 'gradeRows']);
+        $profile->load(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
 
         if ($profile->is_public) {
             $this->assertPublishable($profile);
@@ -173,6 +185,8 @@ class TeacherProfileController extends Controller
             ...$profile->toArray(),
             'subjects' => $profile->subjectSlugs(),
             'grades' => $profile->gradeSlugs(),
+            'languages' => $profile->languageSlugs(),
+            'dayparts' => $profile->daypartSlugs(),
             'rates' => $profile->rates->map(fn ($r) => [
                 'mode' => $r->mode,
                 'price_azn' => (string) $r->price_azn,

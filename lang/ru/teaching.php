@@ -94,4 +94,16 @@ return [
         'suraxani' => 'Сурахани',
         'yasamal' => 'Ясамал',
     ],
+    'languages' => [
+        'azerbaycan' => 'Азербайджанский',
+        'rus' => 'Русский',
+        'ingilis' => 'Английский',
+        'turk' => 'Турецкий',
+    ],
+
+    'dayparts' => [
+        'seher' => 'Утро',
+        'gunorta' => 'День',
+        'axsam' => 'Вечер',
+    ],
 ];

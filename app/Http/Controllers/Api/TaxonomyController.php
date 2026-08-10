@@ -19,6 +19,8 @@ class TaxonomyController extends Controller
         return response()->json([
             'subjects' => $this->options('subjects', config('teaching.subjects', [])),
             'grades' => $this->options('grades', config('teaching.grades', [])),
+            'languages' => $this->options('languages', config('teaching.languages', [])),
+            'dayparts' => $this->options('dayparts', config('teaching.dayparts', [])),
             'modes' => $this->options('modes', config('teaching.modes', [])),
             'cities' => $this->options('cities', config('teaching.cities', [])),
             // Keyed by city slug: only Baku has districts, and the filter UI

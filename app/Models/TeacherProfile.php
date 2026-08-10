@@ -91,6 +91,18 @@ class TeacherProfile extends Model
         return $this->gradeRows()->pluck('grade')->all();
     }
 
+    /** Language slugs from config('teaching.languages') — the medium of instruction. */
+    public function languageSlugs(): array
+    {
+        return $this->languageRows()->pluck('language')->all();
+    }
+
+    /** Daypart slugs from config('teaching.dayparts'). Empty means "not stated". */
+    public function daypartSlugs(): array
+    {
+        return $this->daypartRows()->pluck('daypart')->all();
+    }
+
     public function subjectRows(): HasMany
     {
         return $this->hasMany(TeacherProfileSubject::class);
@@ -99,6 +111,16 @@ class TeacherProfile extends Model
     public function gradeRows(): HasMany
     {
         return $this->hasMany(TeacherProfileGrade::class);
+    }
+
+    public function languageRows(): HasMany
+    {
+        return $this->hasMany(TeacherProfileLanguage::class);
+    }
+
+    public function daypartRows(): HasMany
+    {
+        return $this->hasMany(TeacherProfileDaypart::class);
     }
 
     /** Cheapest rate across the modes on offer, or null when none are set. */

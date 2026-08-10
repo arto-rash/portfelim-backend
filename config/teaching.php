@@ -55,6 +55,22 @@ return [
     'grades' => ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'universitet'],
 
     /*
+    | The language a teacher actually teaches IN — the medium of instruction,
+    | not a subject. A maths teacher who can run the lesson in Russian picks
+    | 'rus' here; that is a different claim from teaching 'rus-dili' as a
+    | subject, so the two vocabularies stay separate on purpose.
+    */
+    'languages' => ['azerbaycan', 'rus', 'ingilis', 'turk'],
+
+    /*
+    | Rough availability. Deliberately three coarse buckets rather than a
+    | timetable: a teacher will keep three checkboxes honest, and nobody
+    | maintains a weekly grid on a directory listing. Exact times are settled
+    | in the conversation the directory exists to start.
+    */
+    'dayparts' => ['seher', 'gunorta', 'axsam'],
+
+    /*
     | Where lessons happen. `teacher_place` is intentionally NOT "the teacher's
     | home" — it may be a studio, centre or office, and the labels say so.
     */
