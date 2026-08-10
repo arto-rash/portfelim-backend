@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
 use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
 use Illuminate\Database\Eloquent\Builder;
@@ -166,7 +167,13 @@ class PublicTeacherController extends Controller
     {
         return $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
-            'subject' => ['nullable', 'string', 'in:'.implode(',', config('teaching.subjects', []))],
+            // Teacher-added subjects are filterable too, so the allowed set is
+            // both vocabularies — otherwise adding a subject would create a
+            // profile nobody could filter down to.
+            'subject' => ['nullable', 'string', 'in:'.implode(',', [
+                ...config('teaching.subjects', []),
+                ...CustomSubject::pluck('slug')->all(),
+            ])],
             'grade' => ['nullable', 'string', 'in:'.implode(',', config('teaching.grades', []))],
             'language' => ['nullable', 'string', 'in:'.implode(',', config('teaching.languages', []))],
             'daypart' => ['nullable', 'string', 'in:'.implode(',', config('teaching.dayparts', []))],

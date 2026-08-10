@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
 use App\Services\ListingService;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,7 +26,9 @@ class TeacherProfileController extends Controller
 
     public function update(Request $request): JsonResponse
     {
-        $subjects = config('teaching.subjects', []);
+        // Both vocabularies: the curated list plus whatever teachers have
+        // already added, so an existing custom subject is picked like any other.
+        $subjects = [...config('teaching.subjects', []), ...CustomSubject::pluck('slug')->all()];
         $grades = config('teaching.grades', []);
         $languages = config('teaching.languages', []);
         $dayparts = config('teaching.dayparts', []);
@@ -40,6 +43,10 @@ class TeacherProfileController extends Controller
 
             'subjects' => ['sometimes', 'array', 'max:20'],
             'subjects.*' => ['string', 'in:'.implode(',', $subjects)],
+            // Free text for a subject that does not exist yet. Capped hard:
+            // this writes to a shared vocabulary every visitor then sees.
+            'new_subjects' => ['sometimes', 'array', 'max:5'],
+            'new_subjects.*' => ['string', 'min:2', 'max:60'],
             'grades' => ['sometimes', 'array', 'max:'.count($grades)],
             'grades.*' => ['string', 'in:'.implode(',', $grades)],
             'languages' => ['sometimes', 'array', 'max:'.count($languages)],
@@ -63,7 +70,9 @@ class TeacherProfileController extends Controller
         ]);
 
         $profile = $this->profileFor($request);
-        $profile->fill(Arr::except($data, ['subjects', 'grades', 'languages', 'dayparts', 'rates']));
+        $profile->fill(Arr::except($data, [
+            'subjects', 'new_subjects', 'grades', 'languages', 'dayparts', 'rates',
+        ]));
 
         // A district only exists inside its city; clear it when the city
         // changes to one that doesn't have that district (or has none).
@@ -77,8 +86,20 @@ class TeacherProfileController extends Controller
         DB::transaction(function () use ($profile, $data) {
             $profile->save();
 
-            if (array_key_exists('subjects', $data)) {
-                $this->syncSlugs($profile->subjectRows(), 'subject', $data['subjects']);
+            if (array_key_exists('subjects', $data) || array_key_exists('new_subjects', $data)) {
+                // Anything typed is created (or matched to an existing slug)
+                // first, then merged in, so one save both adds the subject to
+                // the vocabulary and attaches it to this teacher.
+                $created = array_filter(array_map(
+                    fn (string $label) => CustomSubject::slugFor($label, $profile->user_id),
+                    $data['new_subjects'] ?? [],
+                ));
+
+                $this->syncSlugs(
+                    $profile->subjectRows(),
+                    'subject',
+                    array_values(array_unique([...($data['subjects'] ?? []), ...$created])),
+                );
             }
             if (array_key_exists('grades', $data)) {
                 $this->syncSlugs($profile->gradeRows(), 'grade', $data['grades']);

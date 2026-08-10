@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomSubject;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -17,7 +18,7 @@ class TaxonomyController extends Controller
     public function index(): JsonResponse
     {
         return response()->json([
-            'subjects' => $this->options('subjects', config('teaching.subjects', [])),
+            'subjects' => $this->subjects(),
             'grades' => $this->options('grades', config('teaching.grades', [])),
             'languages' => $this->options('languages', config('teaching.languages', [])),
             'dayparts' => $this->options('dayparts', config('teaching.dayparts', [])),
@@ -29,7 +30,31 @@ class TaxonomyController extends Controller
                 ->map(fn (array $slugs) => $this->options('districts', $slugs))
                 ->all(),
             'in_person_modes' => config('teaching.in_person_modes', []),
-        ])->header('Cache-Control', 'public, max-age=3600');
+            // Short, not the hour this used to be. Teachers can now add a
+            // subject, so the vocabulary changes between deploys — and a
+            // long-cached copy makes a brand-new option simply not exist for
+            // everyone still holding it: the control renders with nothing to
+            // pick, which reads as a broken feature rather than a stale cache.
+        ])->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    }
+
+    /**
+     * The curated list first, then anything teachers added, alphabetically.
+     *
+     * Order is the point: the common subjects stay where people expect them
+     * and the long tail collects underneath, rather than "Şahmat" landing
+     * between Riyaziyyat and Fizika because it sorted there.
+     */
+    private function subjects(): array
+    {
+        $builtIn = $this->options('subjects', config('teaching.subjects', []));
+
+        $custom = CustomSubject::orderBy('label')
+            ->get(['slug', 'label'])
+            ->map(fn (CustomSubject $s) => ['slug' => $s->slug, 'label' => $s->label])
+            ->all();
+
+        return [...$builtIn, ...$custom];
     }
 
     /** Slug list -> [{slug, label}], preserving config order for display. */
