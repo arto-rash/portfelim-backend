@@ -286,6 +286,14 @@ class PublicTeacherController extends Controller
             'city' => $p->city,
             'district' => $p->district,
             'modes' => $p->rates->pluck('mode')->all(),
+            // Each mode with its own price, so the card can show what a lesson
+            // actually costs rather than a single "from" figure that is only
+            // true for the cheapest way of booking. Ordered by price, which is
+            // how `rates` is defined on the model.
+            'rates' => $p->rates->map(fn ($r) => [
+                'mode' => $r->mode,
+                'price_azn' => (string) $r->price_azn,
+            ])->all(),
             'min_price_azn' => $p->minPrice(),
             'has_avatar' => (bool) $p->avatar_path,
             'is_premium' => $p->isPremium(),
