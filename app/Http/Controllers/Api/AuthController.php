@@ -158,6 +158,10 @@ class AuthController extends Controller
         return response()->json([
             'user' => $user->withOrgMembership(),
             'token' => $user->createToken('api')->plainTextToken,
+            // The status code already says this, but a client reading through a
+            // fetch wrapper does not see it — and this is what decides whether
+            // someone lands in onboarding or on their dashboard.
+            'created' => ! $existing,
         ], $existing ? 200 : 201);
     }
 

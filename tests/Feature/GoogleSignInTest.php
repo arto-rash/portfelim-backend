@@ -58,6 +58,30 @@ class GoogleSignInTest extends TestCase
         $this->assertSame('teacher', $user->role);
     }
 
+    public function test_the_response_says_whether_it_created_the_account(): void
+    {
+        // This flag is what routes someone into onboarding, so it has to be
+        // true exactly once.
+        $this->verifierReturns($this->claims());
+        $this->postJson('/api/auth/google', ['credential' => 'x'])
+            ->assertCreated()
+            ->assertJsonPath('created', true);
+
+        $this->postJson('/api/auth/google', ['credential' => 'x'])
+            ->assertOk()
+            ->assertJsonPath('created', false);
+    }
+
+    public function test_linking_to_an_existing_account_does_not_count_as_created(): void
+    {
+        User::factory()->create(['email' => 'teacher@example.com', 'password' => 'secret-password']);
+        $this->verifierReturns($this->claims(email: 'teacher@example.com'));
+
+        $this->postJson('/api/auth/google', ['credential' => 'x'])
+            ->assertOk()
+            ->assertJsonPath('created', false);
+    }
+
     public function test_returning_user_is_matched_by_google_id_not_recreated(): void
     {
         $this->verifierReturns($this->claims());
