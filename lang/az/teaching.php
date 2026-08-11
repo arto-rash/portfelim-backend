@@ -33,6 +33,7 @@ return [
     // Azerbaijani ordinals follow vowel harmony, so these are written out
     // rather than built from a suffix.
     'grades' => [
+        'mektebeqeder' => 'Məktəbəqədər',
         '1' => '1-ci sinif',
         '2' => '2-ci sinif',
         '3' => '3-cü sinif',

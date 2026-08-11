@@ -49,10 +49,16 @@ return [
     ],
 
     /*
-    | School years plus a catch-all for university students and adults.
-    | Stored as strings so 'universitet' sits in the same column as '9'.
+    | Who a teacher takes, from before school to adults. Stored as strings so
+    | 'mektebeqeder' and 'universitet' sit in the same column as '9'.
+    |
+    | The key is still `grades` because it is the stored column and the public
+    | URL segment, and renaming those would break indexed links for no gain.
+    | The labels are what people read, and they say "level" rather than "class"
+    | — this list stopped being only school years the moment preschool joined
+    | it.
     */
-    'grades' => ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'universitet'],
+    'grades' => ['mektebeqeder', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'universitet'],
 
     /*
     | The language a teacher actually teaches IN — the medium of instruction,
