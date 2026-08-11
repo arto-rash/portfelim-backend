@@ -14,6 +14,7 @@ return [
     */
 
     'failed' => 'Daxil edilmiş məlumatlar yanlışdır.',
+    'google_failed' => 'Google hesabı ilə giriş alınmadı. Yenidən cəhd edin.',
     'wrong_role' => 'Bu bölmə sizin hesab növünüz üçün əlçatan deyil.',
     'password' => 'Daxil edilmiş parol yanlışdır.',
     'throttle' => 'Çox sayda giriş cəhdi. Lütfən :seconds saniyə sonra yenidən cəhd edin.',

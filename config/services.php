@@ -97,4 +97,14 @@ return [
         'spell' => env('EMBED_SPELL', true),
     ],
 
+
+    /*
+    | Google Identity Services. Only the client id is needed: the browser gets
+    | an ID token and the API verifies its signature against Google's public
+    | keys, so there is no secret to keep and no OAuth callback to register.
+    */
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+    ],
+
 ];

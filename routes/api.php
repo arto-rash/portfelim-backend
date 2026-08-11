@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/auth/google', [AuthController::class, 'google']);
 
 // Public student quiz (no auth — students have no account). The id identifies
 // the quiz; a password (verified in the controller) gates entry.

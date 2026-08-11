@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\GoogleIdToken;
 use App\Services\RosterLinker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,7 +103,10 @@ class AuthController extends Controller
 
         $user = User::where('email', $data['email'])->first();
 
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
+        // blank($user->password) is a Google-only account. It must fail the
+        // same way a wrong password does, not with a distinguishable error:
+        // otherwise this endpoint reports which addresses are registered.
+        if (! $user || blank($user->password) || ! Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => [trans('auth.failed')],
             ]);
@@ -114,6 +118,102 @@ class AuthController extends Controller
             'user' => $user->withOrgMembership(),
             'token' => $token,
         ]);
+    }
+
+    /**
+     * Sign in (or sign up) with a Google ID token from the browser.
+     *
+     * One endpoint for both, because from the visitor's side "Google ilə davam
+     * edin" is one action — asking them whether they already have an account
+     * is asking them something they should not have to remember.
+     *
+     * Matching is by Google's subject id first, then by verified email. The
+     * email fallback is what links a Google sign-in to an account that was
+     * originally created with a password, instead of raising "that email is
+     * taken" against the person who owns it. It is only safe because the token
+     * is verified and email_verified is required — see GoogleIdToken.
+     */
+    public function google(Request $request, GoogleIdToken $verifier): JsonResponse
+    {
+        $data = $request->validate([
+            'credential' => ['required', 'string'],
+            'ref' => ['nullable', 'string', 'max:12'],
+        ]);
+
+        $claims = $verifier->verify($data['credential']);
+
+        if ($claims === null) {
+            throw ValidationException::withMessages([
+                'credential' => [trans('auth.google_failed')],
+            ]);
+        }
+
+        $existing = User::where('google_id', $claims['sub'])->first()
+            ?? User::where('email', $claims['email'])->first();
+
+        $user = $existing
+            ? $this->linkGoogle($existing, $claims['sub'])
+            : $this->createFromGoogle($claims, $data['ref'] ?? null);
+
+        return response()->json([
+            'user' => $user->withOrgMembership(),
+            'token' => $user->createToken('api')->plainTextToken,
+        ], $existing ? 200 : 201);
+    }
+
+    /** Attach the Google identity to an account that already exists. */
+    private function linkGoogle(User $user, string $sub): User
+    {
+        if ($user->google_id !== $sub) {
+            $user->google_id = $sub;
+            $user->save();
+        }
+
+        return $user;
+    }
+
+    /**
+     * @param  array{sub:string,email:string,name:?string}  $claims
+     */
+    private function createFromGoogle(array $claims, ?string $ref): User
+    {
+        // Self-registration is role-gated (config/features.php); Google
+        // sign-up gets the same first allowed role rather than its own policy,
+        // so the two doors cannot drift apart.
+        $role = config('features.registration_roles', ['teacher'])[0] ?? 'teacher';
+
+        $user = User::create([
+            'name' => $claims['name'] ?: mb_strstr($claims['email'], '@', true),
+            'email' => $claims['email'],
+            'google_id' => $claims['sub'],
+            'role' => $role,
+            // No password: this account signs in through Google only, and the
+            // password path refuses an account without one.
+            'password' => null,
+            'credits' => 0,
+            'is_admin' => $claims['email'] === config('services.admin.email'),
+        ]);
+
+        $bonus = (int) config('credits.signup_bonus', 0);
+        if ($bonus > 0 && $user->isTeacher()) {
+            $user->grantCredits($bonus, 'Signup bonus');
+        }
+
+        if (filled($ref)) {
+            $referrer = User::where('referral_code', $ref)->first();
+            if ($referrer && $referrer->id !== $user->id) {
+                $user->referred_by = $referrer->id;
+                $user->save();
+
+                if ($referrer->referrals()->count() <= User::REFERRAL_MAX_INVITES) {
+                    $referrer->grantCredits(User::REFERRAL_CREDITS, 'Referral: '.$user->name.' joined');
+                }
+            }
+        }
+
+        RosterLinker::linkNewStudent($user);
+
+        return $user;
     }
 
     public function me(Request $request): JsonResponse
