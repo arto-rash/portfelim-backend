@@ -44,6 +44,23 @@ class CustomSubjectTest extends TestCase
         $this->assertSame('IT dəstək', CustomSubject::capitalise('IT dəstək'));
     }
 
+    public function test_capitals_inside_the_label_are_preserved(): void
+    {
+        // Only the first character is ever touched. Title-casing would wreck
+        // every one of these, and they are exactly the sort of thing a teacher
+        // adds when the curated list does not have it.
+        $this->assertSame('3D modelləşdirmə', CustomSubject::capitalise('3D modelləşdirmə'));
+        $this->assertSame('IT dəstək', CustomSubject::capitalise('IT dəstək'));
+        $this->assertSame('C++ proqramlaşdırma', CustomSubject::capitalise('C++ proqramlaşdırma'));
+        $this->assertSame('SAT hazırlığı', CustomSubject::capitalise('SAT hazırlığı'));
+    }
+
+    public function test_a_label_starting_with_a_digit_is_left_alone(): void
+    {
+        $this->assertSame('3D print', CustomSubject::capitalise('3D print'));
+        $this->assertSame('3d-print', CustomSubject::slugify('3D print'));
+    }
+
     public function test_inner_whitespace_is_collapsed(): void
     {
         $this->assertSame('Qrafik dizayn', CustomSubject::capitalise("qrafik \n  dizayn"));
