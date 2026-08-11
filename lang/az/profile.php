@@ -2,6 +2,7 @@
 
 return [
     'publish_empty' => 'Profili dərc etməzdən əvvəl başlıq və ya haqqında bölməsini doldurun.',
+    'phone_incomplete' => 'Telefon nömrəsi tam deyil.',
     'publish_needs_phone' => 'Şagirdlərin sizinlə əlaqə saxlaması üçün telefon nömrəsi əlavə edin.',
     'publish_needs_subject' => 'Dərs dediyiniz ən azı bir fənn seçin.',
     'publish_needs_grade' => 'Dərs dediyiniz ən azı bir səviyyə seçin.',

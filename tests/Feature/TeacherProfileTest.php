@@ -41,6 +41,33 @@ class TeacherProfileTest extends TestCase
         ];
     }
 
+    public function test_a_half_typed_phone_number_is_refused(): void
+    {
+        $user = User::factory()->create(['role' => 'teacher']);
+
+        // Stopped in the UI too, but a plausible-looking string is exactly what
+        // the API would otherwise store without complaint.
+        $this->actingAs($user, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['phone' => '+994 10 3'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('phone');
+
+        $this->actingAs($user, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['whatsapp' => '+994 10'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('whatsapp');
+
+        // A whole number goes through, spaces and all.
+        $this->actingAs($user, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['phone' => '+994 10 312 06 65'])
+            ->assertOk();
+
+        // And clearing it stays allowed — blank is not incomplete.
+        $this->actingAs($user, 'sanctum')
+            ->patchJson('/api/teacher-profile', ['phone' => null])
+            ->assertOk();
+    }
+
     public function test_cannot_publish_empty_profile(): void
     {
         $teacher = User::factory()->create();

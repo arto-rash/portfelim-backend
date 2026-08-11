@@ -34,6 +34,16 @@ class TeacherProfileController extends Controller
         $dayparts = config('teaching.dayparts', []);
         $modes = config('teaching.modes', []);
 
+        // E.164 puts the ceiling at 15 digits; 8 is below every national number
+        // in the countries this serves, so anything shorter is unfinished.
+        $phoneDigits = function (string $attribute, mixed $value, callable $fail) {
+            $digits = strlen(preg_replace('/\D/', '', (string) $value));
+
+            if ($digits < 8 || $digits > 15) {
+                $fail(trans('profile.phone_incomplete'));
+            }
+        };
+
         $data = $request->validate([
             'headline' => ['nullable', 'string', 'max:255'],
             'bio' => ['nullable', 'string', 'max:5000'],
@@ -60,8 +70,13 @@ class TeacherProfileController extends Controller
             'rates.*.mode' => ['required', 'string', 'in:'.implode(',', $modes)],
             'rates.*.price_azn' => ['required', 'numeric', 'min:0', 'max:100000'],
 
-            'phone' => ['nullable', 'string', 'max:40'],
-            'whatsapp' => ['nullable', 'string', 'max:40'],
+            // Digit count, not a format: the client owns the per-country
+            // grouping, and duplicating that table here would give two versions
+            // of the truth to keep in step. This is the floor and ceiling no
+            // real number falls outside — enough that a half-typed number or a
+            // pasted sentence cannot reach the database through the API.
+            'phone' => ['nullable', 'string', 'max:40', $phoneDigits],
+            'whatsapp' => ['nullable', 'string', 'max:40', $phoneDigits],
             'telegram' => ['nullable', 'string', 'max:80'],
             'contact_email' => ['nullable', 'email', 'max:255'],
             'instagram' => ['nullable', 'string', 'max:120'],
