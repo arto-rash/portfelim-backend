@@ -16,12 +16,17 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 
 /**
- * Demo accounts for the login page "Try a demo" buttons.
+ * Demo accounts for local development.
  *
- * Idempotent – safe to run repeatedly in production:
- *     php artisan db:seed --class=DemoSeeder --force
+ * These used to back one-click "Try a demo" buttons on the login page. Those
+ * buttons are gone and the seeded accounts have been deleted from production,
+ * because a shared password published in the JS bundle is a way in for anyone
+ * who read it — and one of these accounts is an admin.
  *
- * Credentials are public by design (the buttons log straight in):
+ * Refuses to run in production for that reason. Locally it is idempotent:
+ *     php artisan db:seed --class=DemoSeeder
+ *
+ * Credentials are deliberately weak and deliberately local-only:
  *     demo.admin@jabish.az   / demopass123   (is_admin + teacher tools)
  *     demo.teacher@jabish.az / demopass123   (teacher, published profile, credits; member of BOTH qurums)
  *     demo.student@jabish.az / demopass123   (student, linked to the demo teacher)
@@ -34,6 +39,15 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
+        // A weak shared password is fine on a laptop and indefensible on the
+        // live box. Refusing here rather than trusting whoever types the
+        // command: the accounts this creates include an admin.
+        if (app()->environment('production')) {
+            throw new \RuntimeException(
+                'DemoSeeder will not run in production: it creates accounts with a public password, one of them an admin.'
+            );
+        }
+
         $this->upsertUser('demo.admin@jabish.az', [
             'name' => 'Demo Admin',
             'role' => User::ROLE_TEACHER,
