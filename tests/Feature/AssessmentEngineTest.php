@@ -384,6 +384,100 @@ class AssessmentEngineTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/[\x08\x09\x0A\x0C\x0D]/', json_encode($q));
     }
 
+    /**
+     * Question 291 in production, verbatim: the model split "She is never late
+     * for work." into the wrong order and shipped a key that graded the correct
+     * sentence 2/5. Nothing structural could catch it, because a wrong ordering
+     * is still a well-formed ordering — so the model is now asked for the
+     * assembled sentence as well, and the two are read against each other.
+     */
+    public function test_generation_drops_an_ordering_key_that_contradicts_its_own_sentence(): void
+    {
+        $result = $this->generateOne([
+            'type' => 'ordering',
+            'prompt' => 'Aşağıdakı sözlərdən Present Simple zamanında düzgün cümlə qurun.',
+            'options' => ['She', 'never', 'late', 'is', 'for work.'],
+            'answer' => 'She is never late for work.',
+        ]);
+
+        $this->assertSame([], $result['questions']);
+    }
+
+    public function test_generation_keeps_an_ordering_key_that_matches_its_sentence(): void
+    {
+        $result = $this->generateOne([
+            'type' => 'ordering',
+            'prompt' => 'Aşağıdakı sözlərdən Present Simple zamanında düzgün cümlə qurun.',
+            'options' => ['She', 'is', 'never', 'late', 'for work.'],
+            'answer' => 'She is never late for work.',
+        ]);
+
+        $this->assertCount(1, $result['questions']);
+        $this->assertSame(['She', 'is', 'never', 'late', 'for work.'], $result['questions'][0]['options']);
+        // The assembled sentence is scaffolding for the check, not data: ordering
+        // questions are graded on option order and store no answer.
+        $this->assertSame('', $result['questions'][0]['answer']);
+    }
+
+    public function test_ordering_check_tolerates_numbering_and_punctuation_around_the_steps(): void
+    {
+        $result = $this->generateOne([
+            'type' => 'ordering',
+            'prompt' => 'Put the steps in order.',
+            'options' => ['Boil the water', 'Add the pasta', 'Drain it'],
+            'answer' => '1. Boil the water, then 2. add the pasta, and finally 3. drain it.',
+        ]);
+
+        $this->assertCount(1, $result['questions']);
+    }
+
+    public function test_ordering_survives_a_model_that_omits_the_assembled_sentence(): void
+    {
+        // Fail open: a model ignoring the new field leaves us where we were,
+        // whereas dropping every ordering question would be the worse bug.
+        $result = $this->generateOne([
+            'type' => 'ordering',
+            'prompt' => 'Put the steps in order.',
+            'options' => ['First', 'Second', 'Third'],
+            'answer' => '',
+        ]);
+
+        $this->assertCount(1, $result['questions']);
+    }
+
+    /** One faked generation call returning a single question. */
+    private function generateOne(array $question): array
+    {
+        config([
+            'services.openrouter.key' => 'test-key',
+            'services.openrouter.model' => 'test-model',
+            'services.openrouter.base_url' => 'https://openrouter.example/api',
+        ]);
+
+        $payload = json_encode(['language' => 'English', 'questions' => [array_merge([
+            'passage' => '',
+            'pairs' => [],
+            'accept' => [],
+            'explanation' => '',
+            'bloom' => 'understand',
+            'difficulty' => 'easy',
+            'standard' => '',
+            'skill' => 'grammar',
+            'minutes' => 1,
+            'points' => 1,
+        ], $question)]], JSON_UNESCAPED_UNICODE);
+
+        Http::fake(['*' => Http::response([
+            'model' => 'test-model',
+            'choices' => [['message' => ['content' => $payload]]],
+        ], 200)]);
+
+        return app(OpenRouterService::class)->generateQuestions(collect(), [
+            'language' => 'English',
+            'counts' => ['ordering' => 1],
+        ]);
+    }
+
     // ---- exports smoke ----
 
     public function test_pdf_and_docx_export_render_mixed_sets(): void

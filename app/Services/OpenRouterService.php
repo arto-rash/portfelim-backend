@@ -555,7 +555,14 @@ PROMPT;
             'true_false' => 'true/false ("true_false": exactly 2 options — the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
             'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
-            'ordering' => 'ordering ("ordering": 3-6 steps/events in "options" in the CORRECT order; leave "answer" empty)',
+            'ordering' => 'ordering ("ordering": 3-6 items in "options", ALREADY ARRANGED in the correct final '
+                .'order — steps of a process, events in time, or the words of one sentence. Compose the finished '
+                .'result FIRST and only then split it: put the complete finished result (the whole sentence, or '
+                .'the steps in order) in "answer", and make "options" exactly its parts in exactly that order. '
+                .'A question whose "options" do not follow its own "answer" is discarded, so read the two back '
+                .'against each other before you answer. For word-order questions the items, read in sequence, '
+                .'must form correct natural language — mind the exceptions, e.g. an adverb of frequency comes '
+                .'AFTER the verb "to be" ("She is never late") but BEFORE other verbs ("She never arrives late"))',
             'open' => 'open-ended ("open": empty options; "answer" is a concise model answer / marking guidance)',
         ];
         $countLines = [];
@@ -935,6 +942,48 @@ PROMPT;
     }
 
     /**
+     * Whether the ordering items appear inside the model's own assembled result,
+     * in the same order.
+     *
+     * A subsequence test, not an equality test: the assembled form legitimately
+     * carries numbering, connectives and punctuation the items do not ("1. Boil
+     * the water, then ..."), and discarding a sound question over a comma would
+     * cost more than the check saves. Reordering is what this exists to catch,
+     * and reordering always breaks a subsequence.
+     *
+     * Fails open on an empty assembled result: a model that ignores the field
+     * leaves us no worse off than before, whereas dropping every ordering
+     * question it produced would be a far bigger regression than the one this
+     * guards against.
+     *
+     * @param  array<int, mixed>  $options
+     */
+    private function optionsFollow(array $options, string $assembled): bool
+    {
+        $flatten = fn (string $text): string => (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($text));
+
+        $haystack = $flatten($assembled);
+        if ($haystack === '') {
+            return true;
+        }
+
+        $at = 0;
+        foreach ($options as $option) {
+            $needle = $flatten((string) $option);
+            if ($needle === '') {
+                continue;
+            }
+            $found = mb_strpos($haystack, $needle, $at);
+            if ($found === false) {
+                return false;
+            }
+            $at = $found + mb_strlen($needle);
+        }
+
+        return true;
+    }
+
+    /**
      * @param  array<int, mixed>  $questions
      * @return array<int, array<string, mixed>>
      */
@@ -1001,6 +1050,17 @@ PROMPT;
                     break;
                 case 'ordering':
                     if (count($options) < 2) {
+                        continue 2;
+                    }
+                    // The model writes the finished sequence into "answer" as well as
+                    // splitting it into "options" — two renderings of one thing, so they
+                    // can be read against each other. That check is the only handle there
+                    // is on an ordering key: "the correct order" is a semantic property
+                    // with nothing structural to test, unlike an mcq answer that must
+                    // appear among its options. A model that reorders the parts while
+                    // assembling them contradicts itself here, and the question is dropped
+                    // rather than saved with a key that grades a right answer wrong.
+                    if (! $this->optionsFollow($options, $answer)) {
                         continue 2;
                     }
                     $answer = '';
