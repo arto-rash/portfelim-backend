@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Services\ResourceExtractor;
+use App\Support\Credits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -113,10 +114,10 @@ class QuestionSetController extends Controller
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
         ], fn ($v) => $v !== null && $v !== []);
 
-        $cost = max(
+        $cost = Credits::cost(max(
             (int) config('credits.min_cost', 1),
             $total * (int) config('credits.cost_per_question', 1),
-        );
+        ));
 
         $user = $request->user();
 
@@ -171,6 +172,8 @@ class QuestionSetController extends Controller
         // then generate it in the background – the slow model call must not block the
         // request. The dashboard shows progress and the job marks each completed/failed.
         for ($v = 1; $v <= $numVariants; $v++) {
+            // A zero cost never trips this: a balance cannot be below zero, so
+            // the free period runs every variant without a special case.
             if ($user->credits < $cost) {
                 break;
             }

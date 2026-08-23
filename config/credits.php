@@ -4,6 +4,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Free-usage period
+    |--------------------------------------------------------------------------
+    |
+    | While true, generation is unmetered: nothing is checked, nothing is
+    | charged, and the app hides the balance and the top-up entry points in
+    | favour of a banner explaining why. The prices below stay exactly as they
+    | are — set this to false and billing resumes at those prices, with every
+    | balance and ledger entry intact.
+    |
+    | Kept as a flag rather than zeroed prices so the reason is readable in one
+    | place instead of inferred from five variables that all happen to be 0.
+    */
+
+    'free' => (bool) env('CREDITS_FREE', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Credit cost per generated question
     |--------------------------------------------------------------------------
     |

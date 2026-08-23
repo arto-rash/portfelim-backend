@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Material;
 use App\Services\MaterialExport;
 use App\Services\ResourceExtractor;
+use App\Support\Credits;
 use App\Support\ExamMarkup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,7 +47,7 @@ class MaterialController extends Controller
         ]);
 
         $user = $request->user();
-        $cost = (int) config('credits.material_cost', 3);
+        $cost = Credits::cost((int) config('credits.material_cost', 3));
 
         if ($user->credits < $cost) {
             return response()->json([

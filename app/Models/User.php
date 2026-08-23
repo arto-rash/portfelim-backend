@@ -191,9 +191,17 @@ class User extends Authenticatable
 
     /**
      * Atomically deduct credits and log the transaction.
+     *
+     * Charging nothing writes nothing. During the free-usage period every
+     * generation costs zero (see App\Support\Credits), and a ledger full of
+     * "-0" rows would bury the entries that actually moved a balance.
      */
     public function spendCredits(int $amount, string $description): void
     {
+        if ($amount <= 0) {
+            return;
+        }
+
         $this->decrement('credits', $amount);
         $this->refresh();
 
@@ -207,9 +215,16 @@ class User extends Authenticatable
 
     /**
      * Add credits (top-up) and log the transaction.
+     *
+     * Granting nothing writes nothing — the mirror of spendCredits, and what
+     * keeps a refund of a free generation from inventing a transaction.
      */
     public function grantCredits(int $amount, string $description = 'Credit top-up'): void
     {
+        if ($amount <= 0) {
+            return;
+        }
+
         $this->increment('credits', $amount);
         $this->refresh();
 

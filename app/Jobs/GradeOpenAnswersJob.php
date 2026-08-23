@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\QuizSubmission;
 use App\Services\OpenRouterService;
+use App\Support\Credits;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -82,7 +83,7 @@ class GradeOpenAnswersJob implements ShouldQueue
 
         // Charge on success only.
         $owner = $submission->quiz?->user;
-        $cost = (int) config('credits.grading_cost_per_submission', 1);
+        $cost = Credits::cost((int) config('credits.grading_cost_per_submission', 1));
         if ($owner && $cost > 0) {
             $owner->spendCredits($cost, 'AI grading – "'.($submission->quiz->title ?? 'assignment').'"');
         }
