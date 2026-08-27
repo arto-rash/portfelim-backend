@@ -86,6 +86,15 @@ class AuthController extends Controller
         // A new student may already be on a teacher's roster by email.
         RosterLinker::linkNewStudent($user);
 
+        // Confirmation mail, non-blocking: the account works immediately and
+        // the app shows a banner until the link is clicked. A mail failure
+        // must not eat the registration — the banner's resend button covers it.
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
@@ -197,6 +206,11 @@ class AuthController extends Controller
             'credits' => 0,
             'is_admin' => $claims['email'] === config('services.admin.email'),
         ]);
+
+        // Google only issues tokens for verified addresses (GoogleIdToken
+        // enforces email_verified), so the account arrives confirmed — no
+        // mail, no banner.
+        $user->markEmailAsVerified();
 
         $bonus = (int) config('credits.signup_bonus', 0);
         if ($bonus > 0 && $user->isTeacher()) {

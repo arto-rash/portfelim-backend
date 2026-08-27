@@ -56,6 +56,9 @@ class GoogleSignInTest extends TestCase
         $this->assertSame('google-123', $user->google_id);
         $this->assertNull($user->password, 'a Google account has no password');
         $this->assertSame('teacher', $user->role);
+        // Google only issues tokens for verified addresses, so the account
+        // arrives confirmed — no verification mail, no banner.
+        $this->assertNotNull($user->email_verified_at);
     }
 
     public function test_the_response_says_whether_it_created_the_account(): void

@@ -56,6 +56,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Frontend origins
+    |--------------------------------------------------------------------------
+    |
+    | Comma-separated, first entry is the app itself (the rest are marketing
+    | hosts — the same list CORS trusts). Read here rather than via env() in
+    | controllers so config caching cannot silently blank it.
+    */
+
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

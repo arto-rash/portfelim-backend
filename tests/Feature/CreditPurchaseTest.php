@@ -11,6 +11,12 @@ class CreditPurchaseTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['features.premium' => true]);
+    }
+
     public function test_packs_are_listed_with_totals(): void
     {
         $teacher = User::factory()->create();

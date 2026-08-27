@@ -10,6 +10,12 @@ class TeacherOverviewTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['features.premium' => true]);
+    }
+
     public function test_overview_returns_counts_and_today_lessons(): void
     {
         $teacher = User::factory()->create(['credits' => 17]);

@@ -11,6 +11,14 @@ class PremiumTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // These tests exercise the premium machinery itself, which stays built
+        // while the storefront is off — so the flag is on for them.
+        config(['features.premium' => true]);
+    }
+
     private function makeProfile(User $user, array $attrs = []): TeacherProfile
     {
         return TeacherProfile::create(array_merge([
@@ -121,5 +129,16 @@ class PremiumTest extends TestCase
 
         $this->actingAs($staff, 'sanctum')->postJson('/api/premium/activate')->assertForbidden();
         $this->actingAs($student, 'sanctum')->postJson('/api/premium/activate')->assertForbidden();
+    }
+
+    public function test_activation_is_refused_while_the_storefront_is_off(): void
+    {
+        // The endpoint grants premium with no payment step, so while the
+        // purchase UI is hidden the endpoint must refuse too.
+        config(['features.premium' => false]);
+
+        $this->actingAs(User::factory()->create(), 'sanctum')
+            ->postJson('/api/premium/activate')
+            ->assertForbidden();
     }
 }

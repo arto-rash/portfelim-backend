@@ -16,4 +16,13 @@ return [
 
     'registration_roles' => ['teacher'],
 
+    /*
+    | Premium placement purchase. The activate endpoint grants premium with no
+    | real payment step, so while the storefront is hidden the endpoint must
+    | refuse too — hiding a button is not a gate. Mirrors FEATURES.premium in
+    | frontend/lib/features.ts; flip both together.
+    */
+
+    'premium' => (bool) env('FEATURE_PREMIUM', false),
+
 ];

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AdminPostController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClassInviteController;
 use App\Http\Controllers\Api\ClassroomController;
@@ -17,8 +18,10 @@ use App\Http\Controllers\Api\OrgInviteController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PremiumController;
 use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\PublicJobController;
 use App\Http\Controllers\Api\PublicOrgController;
+use App\Http\Controllers\Api\PublicPostController;
 use App\Http\Controllers\Api\PublicQuizController;
 use App\Http\Controllers\Api\PublicTeacherController;
 use App\Http\Controllers\Api\QuestionSetController;
@@ -35,6 +38,13 @@ Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/auth/google', [AuthController::class, 'google']);
 
+// Email confirmation. The verify link arrives by mail, so it must work with no
+// bearer token — the signed URL is the credential. Signature and throttle are
+// route middleware; the id/hash pair is checked in the controller.
+Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+
 // Public student quiz (no auth — students have no account). The id identifies
 // the quiz; a password (verified in the controller) gates entry.
 Route::get('/public/quiz/{id}', [PublicQuizController::class, 'info']);
@@ -47,6 +57,8 @@ Route::get('/public/taxonomy', [TaxonomyController::class, 'index']);
 
 // Public teacher directory + profiles (owners can preview unpublished ones
 // via their bearer token — resolved inside the controller).
+Route::get('/public/posts', [PublicPostController::class, 'index']);
+Route::get('/public/posts/{slug}', [PublicPostController::class, 'show']);
 Route::get('/public/teachers', [PublicTeacherController::class, 'index']);
 Route::get('/public/teachers/sitemap', [PublicTeacherController::class, 'sitemap']);
 Route::get('/public/teachers/{slug}', [PublicTeacherController::class, 'show']);
@@ -78,6 +90,9 @@ Route::get('/class-invites/{code}', [ClassInviteController::class, 'show']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
+    // Tight throttle: each send is a real outbound email through Resend.
+    Route::post('/email/resend', [EmailVerificationController::class, 'resend'])
+        ->middleware('throttle:3,60');
     Route::patch('/profile', [ProfileController::class, 'update']);
 
     // Teacher features: exam generation, resources, credits, quiz management.
@@ -219,6 +234,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/orgs', [AdminController::class, 'orgs']);
         Route::post('/orgs/{id}/plan', [AdminController::class, 'activateOrgPlan']);
         Route::delete('/orgs/{id}', [AdminController::class, 'destroyOrg']);
+        Route::get('/posts', [AdminPostController::class, 'index']);
+        Route::post('/posts', [AdminPostController::class, 'store']);
+        Route::get('/posts/{id}', [AdminPostController::class, 'show']);
+        Route::patch('/posts/{id}', [AdminPostController::class, 'update']);
+        Route::delete('/posts/{id}', [AdminPostController::class, 'destroy']);
         Route::get('/resources', [AdminController::class, 'resources']);
         Route::post('/resources', [AdminController::class, 'storeResource']);
         Route::delete('/resources/{id}', [AdminController::class, 'destroyResource']);
