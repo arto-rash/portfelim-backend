@@ -57,9 +57,12 @@ class SupportChatTest extends TestCase
         $this->assertCount(2, $seen->json('messages'));
         $this->assertTrue($seen->json('messages.1.from_admin'));
 
-        // Unread went both ways: nothing pending for the admin now.
+        // Unread went both ways: nothing pending for the admin now, and the
+        // list previews the LATEST message (the relation's ascending default
+        // order must not leak into the preview query).
         $list = $this->actingAs($admin, 'sanctum')->getJson('/api/admin/support/threads')->assertOk();
         $this->assertSame(0, $list->json('threads.0.unread_count'));
+        $this->assertSame('Salam! Hazırda hər şey pulsuzdur.', $list->json('threads.0.last_body'));
     }
 
     public function test_logged_in_user_threads_by_account_not_token(): void

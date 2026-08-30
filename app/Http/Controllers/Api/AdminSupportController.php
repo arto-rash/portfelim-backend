@@ -25,7 +25,9 @@ class AdminSupportController extends Controller
             ->orderByDesc('last_message_at')
             ->get()
             ->map(function (SupportThread $thread) {
-                $last = $thread->messages()->latest('id')->first();
+                // reorder() drops the relation's default ascending order —
+                // latest() alone would only append a second, losing clause.
+                $last = $thread->messages()->reorder('id', 'desc')->first();
 
                 return [
                     'id' => $thread->id,
