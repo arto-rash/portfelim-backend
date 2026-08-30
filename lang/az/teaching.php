@@ -32,6 +32,36 @@ return [
 
     // Azerbaijani ordinals follow vowel harmony, so these are written out
     // rather than built from a suffix.
+    'programs' => [
+        'mektebe-hazirliq' => 'Məktəbə hazırlıq',
+        'liseye-qebul' => 'Lisey və gimnaziyalara qəbul',
+        'buraxilis-9' => 'Buraxılış imtahanı (9-cu sinif)',
+        'buraxilis-11' => 'Buraxılış imtahanı (11-ci sinif)',
+        'ali-mektebe-qebul' => 'Ali məktəbə qəbul',
+        'kollece-qebul' => 'Kollecə qəbul',
+        'magistratura' => 'Magistraturaya qəbul',
+        'doktorantura' => 'Doktoranturaya qəbul',
+        'rezidentura' => 'Rezidenturaya qəbul',
+        'qabiliyyet' => 'Qabiliyyət imtahanları',
+        'miq' => 'MİQ (müəllimlərin işə qəbulu)',
+        'sertifikatlasdirma' => 'Müəllim sertifikatlaşdırması',
+        'dovlet-qullugu' => 'Dövlət qulluğuna qəbul',
+        'ielts' => 'IELTS',
+        'toefl' => 'TOEFL',
+        'sat' => 'SAT',
+        'gre' => 'GRE',
+        'olimpiada' => 'Olimpiada hazırlığı',
+    ],
+
+    'program_groups' => [
+        'mekteb' => 'Məktəb',
+        'qebul' => 'Qəbul',
+        'muellimlik' => 'Müəllimlik',
+        'karyera' => 'Dövlət və karyera',
+        'beynelxalq' => 'Beynəlxalq imtahanlar',
+        'olimpiada' => 'Olimpiada',
+    ],
+
     'grades' => [
         'mektebeqeder' => 'Məktəbəqədər',
         '1' => '1-ci sinif',

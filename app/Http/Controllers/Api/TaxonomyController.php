@@ -22,6 +22,14 @@ class TaxonomyController extends Controller
             'grades' => $this->options('grades', config('teaching.grades', [])),
             'languages' => $this->options('languages', config('teaching.languages', [])),
             'dayparts' => $this->options('dayparts', config('teaching.dayparts', [])),
+            // Flat for filters, with the group riding along; the ordered group
+            // list separately, so pickers can render section headers without
+            // re-deriving the structure.
+            'programs' => $this->programs(),
+            'program_groups' => array_map(fn ($slug) => [
+                'slug' => (string) $slug,
+                'label' => trans("teaching.program_groups.{$slug}"),
+            ], array_keys(config('teaching.program_groups', []))),
             'modes' => $this->options('modes', config('teaching.modes', [])),
             'cities' => $this->options('cities', config('teaching.cities', [])),
             // Keyed by city slug: only Baku has districts, and the filter UI
@@ -55,6 +63,23 @@ class TaxonomyController extends Controller
             ->all();
 
         return [...$builtIn, ...$custom];
+    }
+
+    /** Every program, flat, each carrying its display group. */
+    private function programs(): array
+    {
+        $out = [];
+        foreach (config('teaching.program_groups', []) as $group => $slugs) {
+            foreach ($slugs as $slug) {
+                $out[] = [
+                    'slug' => (string) $slug,
+                    'label' => trans("teaching.programs.{$slug}"),
+                    'group' => (string) $group,
+                ];
+            }
+        }
+
+        return $out;
     }
 
     /** Slug list -> [{slug, label}], preserving config order for display. */

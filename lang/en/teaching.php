@@ -30,6 +30,36 @@ return [
         'imtahana-hazirliq' => 'Exam preparation',
     ],
 
+    'programs' => [
+        'mektebe-hazirliq' => 'School readiness',
+        'liseye-qebul' => 'Lyceum & gymnasium admission',
+        'buraxilis-9' => 'Grade 9 final exam',
+        'buraxilis-11' => 'Grade 11 final exam',
+        'ali-mektebe-qebul' => 'University admission',
+        'kollece-qebul' => 'College admission',
+        'magistratura' => "Master's admission",
+        'doktorantura' => 'Doctoral admission',
+        'rezidentura' => 'Residency admission',
+        'qabiliyyet' => 'Aptitude exams',
+        'miq' => 'MİQ (teacher recruitment)',
+        'sertifikatlasdirma' => 'Teacher certification',
+        'dovlet-qullugu' => 'Civil service admission',
+        'ielts' => 'IELTS',
+        'toefl' => 'TOEFL',
+        'sat' => 'SAT',
+        'gre' => 'GRE',
+        'olimpiada' => 'Olympiad preparation',
+    ],
+
+    'program_groups' => [
+        'mekteb' => 'School',
+        'qebul' => 'Admissions',
+        'muellimlik' => 'Teaching careers',
+        'karyera' => 'Civil service & careers',
+        'beynelxalq' => 'International exams',
+        'olimpiada' => 'Olympiads',
+    ],
+
     'grades' => [
         'mektebeqeder' => 'Preschool',
         '1' => 'Grade 1',

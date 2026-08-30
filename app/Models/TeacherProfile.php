@@ -103,6 +103,12 @@ class TeacherProfile extends Model
         return $this->daypartRows()->pluck('daypart')->all();
     }
 
+    /** Program slugs from config('teaching.program_groups'). Empty means "not stated". */
+    public function programSlugs(): array
+    {
+        return $this->programRows()->pluck('program')->all();
+    }
+
     public function subjectRows(): HasMany
     {
         return $this->hasMany(TeacherProfileSubject::class);
@@ -121,6 +127,11 @@ class TeacherProfile extends Model
     public function daypartRows(): HasMany
     {
         return $this->hasMany(TeacherProfileDaypart::class);
+    }
+
+    public function programRows(): HasMany
+    {
+        return $this->hasMany(TeacherProfileProgram::class);
     }
 
     /** Cheapest rate across the modes on offer, or null when none are set. */

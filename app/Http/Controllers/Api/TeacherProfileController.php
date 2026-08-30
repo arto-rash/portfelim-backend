@@ -32,6 +32,7 @@ class TeacherProfileController extends Controller
         $grades = config('teaching.grades', []);
         $languages = config('teaching.languages', []);
         $dayparts = config('teaching.dayparts', []);
+        $programs = array_merge(...array_values(config('teaching.program_groups', [])));
         $modes = config('teaching.modes', []);
 
         // E.164 puts the ceiling at 15 digits; 8 is below every national number
@@ -63,6 +64,8 @@ class TeacherProfileController extends Controller
             'languages.*' => ['string', 'in:'.implode(',', $languages)],
             'dayparts' => ['sometimes', 'array', 'max:'.count($dayparts)],
             'dayparts.*' => ['string', 'in:'.implode(',', $dayparts)],
+            'programs' => ['sometimes', 'array', 'max:'.count($programs)],
+            'programs.*' => ['string', 'in:'.implode(',', $programs)],
 
             // A rate's presence is what puts that mode on offer, so the array
             // replaces the whole set rather than patching one entry.
@@ -86,7 +89,7 @@ class TeacherProfileController extends Controller
 
         $profile = $this->profileFor($request);
         $profile->fill(Arr::except($data, [
-            'subjects', 'new_subjects', 'grades', 'languages', 'dayparts', 'rates',
+            'subjects', 'new_subjects', 'grades', 'languages', 'dayparts', 'programs', 'rates',
         ]));
 
         // A district only exists inside its city; clear it when the city
@@ -124,6 +127,9 @@ class TeacherProfileController extends Controller
             }
             if (array_key_exists('dayparts', $data)) {
                 $this->syncSlugs($profile->daypartRows(), 'daypart', $data['dayparts']);
+            }
+            if (array_key_exists('programs', $data)) {
+                $this->syncSlugs($profile->programRows(), 'program', $data['programs']);
             }
             if (array_key_exists('rates', $data)) {
                 $this->syncRates($profile, $data['rates']);
@@ -223,6 +229,7 @@ class TeacherProfileController extends Controller
             'grades' => $profile->gradeSlugs(),
             'languages' => $profile->languageSlugs(),
             'dayparts' => $profile->daypartSlugs(),
+            'programs' => $profile->programSlugs(),
             'rates' => $profile->rates->map(fn ($r) => [
                 'mode' => $r->mode,
                 'price_azn' => (string) $r->price_azn,

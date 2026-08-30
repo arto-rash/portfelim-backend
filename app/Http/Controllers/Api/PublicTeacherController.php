@@ -35,7 +35,7 @@ class PublicTeacherController extends Controller
             ->where('is_public', true)
             ->join('users', 'users.id', '=', 'teacher_profiles.user_id')
             ->select('teacher_profiles.*', 'users.name')
-            ->with(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
+            ->with(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows', 'programRows']);
 
         $this->applyFilters($query, $filters);
         $this->applySort($query, $filters['sort'] ?? null);
@@ -53,7 +53,7 @@ class PublicTeacherController extends Controller
         $profile = $this->visibleProfile($slug);
         $profile->load([
             'user:id,name,school', 'certificates', 'experiences', 'rates',
-            'subjectRows', 'gradeRows', 'languageRows', 'daypartRows',
+            'subjectRows', 'gradeRows', 'languageRows', 'daypartRows', 'programRows',
         ]);
 
         return response()->json([
@@ -66,6 +66,7 @@ class PublicTeacherController extends Controller
             'grades' => $profile->gradeSlugs(),
             'languages' => $profile->languageSlugs(),
             'dayparts' => $profile->daypartSlugs(),
+            'programs' => $profile->programSlugs(),
             'city' => $profile->city,
             'district' => $profile->district,
             'rates' => $profile->rates->map(fn ($r) => [
@@ -177,6 +178,7 @@ class PublicTeacherController extends Controller
             'grade' => ['nullable', 'string', 'in:'.implode(',', config('teaching.grades', []))],
             'language' => ['nullable', 'string', 'in:'.implode(',', config('teaching.languages', []))],
             'daypart' => ['nullable', 'string', 'in:'.implode(',', config('teaching.dayparts', []))],
+            'program' => ['nullable', 'string', 'in:'.implode(',', array_merge(...array_values(config('teaching.program_groups', []))))],
             'city' => ['nullable', 'string', 'in:'.implode(',', config('teaching.cities', []))],
             'district' => ['nullable', 'string'],
             'mode' => ['nullable', 'string', 'in:'.implode(',', config('teaching.modes', []))],
@@ -219,6 +221,10 @@ class PublicTeacherController extends Controller
         // then", and silence is not a yes.
         if (filled($f['daypart'] ?? null)) {
             $query->whereHas('daypartRows', fn (BuilderContract $w) => $w->where('daypart', $f['daypart']));
+        }
+
+        if (filled($f['program'] ?? null)) {
+            $query->whereHas('programRows', fn (BuilderContract $w) => $w->where('program', $f['program']));
         }
 
         if (filled($f['city'] ?? null)) {
@@ -283,6 +289,7 @@ class PublicTeacherController extends Controller
             'grades' => $p->gradeRows->pluck('grade')->all(),
             'languages' => $p->languageRows->pluck('language')->all(),
             'dayparts' => $p->daypartRows->pluck('daypart')->all(),
+            'programs' => $p->programRows->pluck('program')->all(),
             'city' => $p->city,
             'district' => $p->district,
             'modes' => $p->rates->pluck('mode')->all(),

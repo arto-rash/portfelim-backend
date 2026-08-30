@@ -69,6 +69,27 @@ return [
     'languages' => ['azerbaycan', 'rus', 'ingilis', 'turk'],
 
     /*
+    | Preparation programs — the goal a student is working toward, DİM-anchored
+    | where DİM owns the exam. One curated facet that COMPOSES with the subject
+    | filter: "MİQ riyaziyyat müəllimi" is program:miq + subject:riyaziyyat, so
+    | subjects are never encoded into program names. Groups exist for display
+    | order only; the program slug is the filterable unit. Optional on a
+    | profile — a plain school-subject tutor legitimately has none.
+    |
+    | Adding a program later = one slug here + three labels in
+    | lang/xx/teaching.php. Kept deliberately lean at launch: an empty facet
+    | page reads as a dead marketplace.
+    */
+    'program_groups' => [
+        'mekteb' => ['mektebe-hazirliq', 'liseye-qebul', 'buraxilis-9', 'buraxilis-11'],
+        'qebul' => ['ali-mektebe-qebul', 'kollece-qebul', 'magistratura', 'doktorantura', 'rezidentura', 'qabiliyyet'],
+        'muellimlik' => ['miq', 'sertifikatlasdirma'],
+        'karyera' => ['dovlet-qullugu'],
+        'beynelxalq' => ['ielts', 'toefl', 'sat', 'gre'],
+        'olimpiada' => ['olimpiada'],
+    ],
+
+    /*
     | Rough availability. Deliberately three coarse buckets rather than a
     | timetable: a teacher will keep three checkboxes honest, and nobody
     | maintains a weekly grid on a directory listing. Exact times are settled

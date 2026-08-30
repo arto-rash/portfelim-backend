@@ -30,6 +30,36 @@ return [
         'imtahana-hazirliq' => 'Подготовка к экзаменам',
     ],
 
+    'programs' => [
+        'mektebe-hazirliq' => 'Подготовка к школе',
+        'liseye-qebul' => 'Поступление в лицеи и гимназии',
+        'buraxilis-9' => 'Выпускной экзамен (9 класс)',
+        'buraxilis-11' => 'Выпускной экзамен (11 класс)',
+        'ali-mektebe-qebul' => 'Поступление в вуз',
+        'kollece-qebul' => 'Поступление в колледж',
+        'magistratura' => 'Поступление в магистратуру',
+        'doktorantura' => 'Поступление в докторантуру',
+        'rezidentura' => 'Поступление в резидентуру',
+        'qabiliyyet' => 'Экзамены на способности',
+        'miq' => 'MİQ (приём учителей на работу)',
+        'sertifikatlasdirma' => 'Сертификация учителей',
+        'dovlet-qullugu' => 'Поступление на госслужбу',
+        'ielts' => 'IELTS',
+        'toefl' => 'TOEFL',
+        'sat' => 'SAT',
+        'gre' => 'GRE',
+        'olimpiada' => 'Подготовка к олимпиадам',
+    ],
+
+    'program_groups' => [
+        'mekteb' => 'Школа',
+        'qebul' => 'Поступление',
+        'muellimlik' => 'Учителям',
+        'karyera' => 'Госслужба и карьера',
+        'beynelxalq' => 'Международные экзамены',
+        'olimpiada' => 'Олимпиады',
+    ],
+
     'grades' => [
         'mektebeqeder' => 'Дошкольники',
         '1' => '1 класс',
