@@ -93,6 +93,7 @@ class GenerateExamJob implements ShouldQueue
                 'language' => $this->requestedLanguage,
                 'counts' => $counts,
                 'bloom' => $blueprint['bloom'] ?? null,
+                'practice_pct' => $blueprint['practice_pct'] ?? null,
                 'use_passage' => (bool) ($blueprint['use_passage'] ?? false),
                 'subject' => $set->subject,
                 'grade' => $set->grade,

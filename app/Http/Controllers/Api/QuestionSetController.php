@@ -62,6 +62,9 @@ class QuestionSetController extends Controller
             'counts.*' => ['integer', 'min:0', 'max:'.$maxQuestions],
             'bloom' => ['nullable', 'array'],
             'bloom.*' => ['integer', 'min:0', 'max:100'],
+            // Share of PRACTICAL questions (0 = fully theoretical). Absent
+            // means the model balances by its own judgment.
+            'practice_pct' => ['nullable', 'integer', 'min:0', 'max:100'],
             'use_passage' => ['nullable', 'boolean'],
             'use_curriculum' => ['nullable', 'boolean'],
             'instructions' => ['nullable', 'string', 'max:5000'],
@@ -109,6 +112,9 @@ class QuestionSetController extends Controller
         $blueprint = array_filter([
             'counts' => $counts,
             'bloom' => $bloom ?: null,
+            // isset(), not truthiness: 0 is a real choice ("fully theoretical")
+            // and must survive the filter below.
+            'practice_pct' => isset($data['practice_pct']) ? (int) $data['practice_pct'] : null,
             'use_passage' => (bool) ($data['use_passage'] ?? false),
             // Default ON; only stored as false when the teacher turned it off.
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,

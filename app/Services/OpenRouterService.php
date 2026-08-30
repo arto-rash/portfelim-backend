@@ -617,6 +617,19 @@ PROMPT;
             }
         }
 
+        // Theory vs practice, only when the teacher chose: an unset balance
+        // leaves the model to judge from the material, which is usually right.
+        $theoryRule = '';
+        if (isset($spec['practice_pct']) && $spec['practice_pct'] !== null) {
+            $practice = max(0, min(100, (int) $spec['practice_pct']));
+            $theory = 100 - $practice;
+            $theoryRule = "- Balance THEORY and PRACTICE: ~{$theory}% theoretical questions "
+                .'(definitions, concepts, properties, explanations of why something holds) and '
+                ."~{$practice}% practical questions (solving problems, calculations, applying "
+                .'the material to concrete cases and data). Spread this balance across the '
+                ."question types rather than making one type all-theory.\n";
+        }
+
         $standardRule = ! empty($spec['curriculum'])
             ? '- For every question, set "standard" to the most plausible '.$spec['curriculum']
                 .' content-standard code it measures (e.g. "6.1.2." style for the Azerbaijani national curriculum'
@@ -654,7 +667,7 @@ PROMPT;
         Rules:
         {$langRule}
         {$countRule}
-        {$contextRule}{$bloomRule}{$curriculumRule}{$exemplarRule}{$standardRule}
+        {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$exemplarRule}{$standardRule}
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key

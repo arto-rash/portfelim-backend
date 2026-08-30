@@ -478,6 +478,70 @@ class AssessmentEngineTest extends TestCase
         ]);
     }
 
+    public function test_theory_practice_balance_persists_and_reaches_the_prompt(): void
+    {
+        Queue::fake([GenerateExamJob::class]);
+        $teacher = User::factory()->create(['credits' => 20]);
+
+        // 0 is a real choice — "fully theoretical" — and must survive the
+        // blueprint's array_filter.
+        $id = $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/question-sets', [
+                'title' => 'Nəzəri imtahan',
+                'language' => 'Azerbaijani',
+                'counts' => ['mcq' => 5],
+                'practice_pct' => 0,
+            ])
+            ->assertCreated()
+            ->json('variants.0.id');
+
+        $this->assertSame(0, QuestionSet::find($id)->blueprint['practice_pct']);
+
+        // Out of range: refused, not clamped silently.
+        $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/question-sets', [
+                'title' => 'x', 'language' => 'Azerbaijani',
+                'counts' => ['mcq' => 5], 'practice_pct' => 150,
+            ])->assertStatus(422);
+
+        // Absent: the blueprint simply has no key — the model decides.
+        $id2 = $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/question-sets', [
+                'title' => 'y', 'language' => 'Azerbaijani', 'counts' => ['mcq' => 5],
+            ])->assertCreated()->json('variants.0.id');
+        $this->assertArrayNotHasKey('practice_pct', QuestionSet::find($id2)->blueprint);
+    }
+
+    public function test_the_balance_rule_lands_in_the_system_prompt(): void
+    {
+        config([
+            'services.openrouter.key' => 'test-key',
+            'services.openrouter.model' => 'test-model',
+            'services.openrouter.base_url' => 'https://openrouter.example/api',
+        ]);
+        Http::fake(['*' => Http::response([
+            'model' => 'test-model',
+            'choices' => [['message' => ['content' => '{"language":"Azerbaijani","questions":[]}']]],
+        ], 200)]);
+
+        try {
+            app(OpenRouterService::class)->generateQuestions(collect(), [
+                'language' => 'Azerbaijani',
+                'counts' => ['mcq' => 5],
+                'practice_pct' => 70,
+            ]);
+        } catch (\RuntimeException) {
+            // Empty question list throws after the request — the request is
+            // what this test is about.
+        }
+
+        Http::assertSent(function ($request) {
+            $system = $request->data()['messages'][0]['content'] ?? '';
+
+            return str_contains($system, '~30% theoretical') && str_contains($system, '~70% practical');
+        });
+    }
+
     // ---- exports smoke ----
 
     public function test_pdf_and_docx_export_render_mixed_sets(): void
