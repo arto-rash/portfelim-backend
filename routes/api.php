@@ -61,9 +61,10 @@ Route::get('/public/taxonomy', [TaxonomyController::class, 'index']);
 // via their bearer token — resolved inside the controller).
 // Support chat, visitor side. Public: the landing has no accounts, and the
 // guest token is the credential (see SupportController). Reads are cheap and
-// polled, so they get a looser throttle than writes.
-Route::get('/support/thread', [SupportController::class, 'show'])->middleware('throttle:60,1');
-Route::post('/support/thread', [SupportController::class, 'store'])->middleware('throttle:10,1');
+// polled, so they get a looser throttle than writes. Both limiters are keyed
+// by conversation rather than IP — see AppServiceProvider::registerSupportRateLimits.
+Route::get('/support/thread', [SupportController::class, 'show'])->middleware('throttle:support-read');
+Route::post('/support/thread', [SupportController::class, 'store'])->middleware('throttle:support-write');
 
 Route::get('/public/posts', [PublicPostController::class, 'index']);
 Route::get('/public/posts/{slug}', [PublicPostController::class, 'show']);

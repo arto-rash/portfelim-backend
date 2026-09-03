@@ -108,12 +108,47 @@ class SupportChatTest extends TestCase
     {
         $token = $this->token();
 
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < 30; $i++) {
             $this->postJson('/api/support/thread', ['guest_token' => $token, 'body' => "m{$i}"])
                 ->assertCreated();
         }
 
         $this->postJson('/api/support/thread', ['guest_token' => $token, 'body' => 'one too many'])
             ->assertStatus(429);
+    }
+
+    /**
+     * The reason the limiter is keyed by conversation: visitors share IPs.
+     * Carrier-grade NAT and school connections put many people behind one
+     * address, and an IP-keyed bucket let one chatty visitor break the widget
+     * for everyone around them.
+     */
+    public function test_one_visitor_hitting_the_limit_does_not_block_another_on_the_same_ip(): void
+    {
+        $loud = $this->token();
+        $quiet = $this->token();
+
+        for ($i = 0; $i < 30; $i++) {
+            $this->postJson('/api/support/thread', ['guest_token' => $loud, 'body' => "m{$i}"])
+                ->assertCreated();
+        }
+        $this->postJson('/api/support/thread', ['guest_token' => $loud, 'body' => 'blocked'])
+            ->assertStatus(429);
+
+        // Same test client, same IP, different conversation: unaffected.
+        $this->postJson('/api/support/thread', ['guest_token' => $quiet, 'body' => 'salam'])
+            ->assertCreated();
+    }
+
+    public function test_polling_the_thread_survives_a_widget_left_open(): void
+    {
+        $token = $this->token();
+        $this->postJson('/api/support/thread', ['guest_token' => $token, 'body' => 'salam'])->assertCreated();
+
+        // 5s polling for four minutes is ~48 reads; the old 60/min ceiling was
+        // shared across every guest on the IP, which is what broke.
+        for ($i = 0; $i < 48; $i++) {
+            $this->getJson('/api/support/thread?guest_token='.$token)->assertOk();
+        }
     }
 }
