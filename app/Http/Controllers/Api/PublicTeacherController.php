@@ -75,7 +75,11 @@ class PublicTeacherController extends Controller
             'district' => $profile->district,
             'rates' => $profile->rates->map(fn ($r) => [
                 'mode' => $r->mode,
+                'unit' => $r->unit,
                 'price_azn' => (string) $r->price_azn,
+                'duration_minutes' => $r->duration_minutes,
+                'lessons_per_month' => $r->lessons_per_month,
+                'hourly_azn' => (string) $r->hourly_azn,
             ])->values(),
             // Also sent flat, matching the directory card: consumers treat the
             // profile as a superset of the card, so omitting this silently
@@ -251,12 +255,15 @@ class PublicTeacherController extends Controller
 
         // Price bounds apply to *any* rate the teacher offers: a teacher whose
         // online lesson is within budget is a match even if home visits aren't.
+        // Compared on the hourly equivalent, so an abonement and an hourly
+        // rate answer the same question — what does an hour with this teacher
+        // cost — instead of comparing raw numbers in different units.
         if (filled($f['price_min'] ?? null)) {
-            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('price_azn', '>=', $f['price_min']));
+            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('hourly_azn', '>=', $f['price_min']));
         }
 
         if (filled($f['price_max'] ?? null)) {
-            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('price_azn', '<=', $f['price_max']));
+            $query->whereHas('rates', fn (BuilderContract $w) => $w->where('hourly_azn', '<=', $f['price_max']));
         }
 
         if (! empty($f['premium'])) {
@@ -270,8 +277,8 @@ class PublicTeacherController extends Controller
         // COALESCE rather than "NULLS LAST": that syntax is Postgres-flavoured
         // and the test suite runs on sqlite. The sentinels push rate-less
         // profiles to the end of both directions.
-        $min = '(select min(price_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
-        $max = '(select max(price_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
+        $min = '(select min(hourly_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
+        $max = '(select max(hourly_azn) from teacher_rates where teacher_rates.teacher_profile_id = teacher_profiles.id)';
 
         match ($sort) {
             'price_asc' => $query->orderByRaw("coalesce({$min}, 1000000) asc"),
@@ -304,7 +311,11 @@ class PublicTeacherController extends Controller
             // how `rates` is defined on the model.
             'rates' => $p->rates->map(fn ($r) => [
                 'mode' => $r->mode,
+                'unit' => $r->unit,
                 'price_azn' => (string) $r->price_azn,
+                'duration_minutes' => $r->duration_minutes,
+                'lessons_per_month' => $r->lessons_per_month,
+                'hourly_azn' => (string) $r->hourly_azn,
             ])->all(),
             'min_price_azn' => $p->minPrice(),
             'has_avatar' => (bool) $p->avatar_path,

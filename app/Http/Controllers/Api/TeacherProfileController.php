@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
+use App\Models\TeacherRate;
 use App\Services\ListingService;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
@@ -72,6 +73,13 @@ class TeacherProfileController extends Controller
             'rates' => ['sometimes', 'array', 'max:'.count($modes)],
             'rates.*.mode' => ['required', 'string', 'in:'.implode(',', $modes)],
             'rates.*.price_azn' => ['required', 'numeric', 'min:0', 'max:100000'],
+            // The unit the teacher sells in. A lesson needs its length; an
+            // abonement needs the length and how many lessons the month buys —
+            // without those the hourly equivalent (everything comparisons run
+            // on) cannot be derived.
+            'rates.*.unit' => ['sometimes', 'string', 'in:'.implode(',', TeacherRate::UNITS)],
+            'rates.*.duration_minutes' => ['required_if:rates.*.unit,lesson,month', 'nullable', 'integer', 'min:15', 'max:300'],
+            'rates.*.lessons_per_month' => ['required_if:rates.*.unit,month', 'nullable', 'integer', 'min:1', 'max:60'],
 
             // Digit count, not a format: the client owns the per-country
             // grouping, and duplicating that table here would give two versions
@@ -207,11 +215,21 @@ class TeacherProfileController extends Controller
 
         $byMode = [];
         foreach ($rates as $rate) {
-            $byMode[$rate['mode']] = $rate['price_azn'];
+            $unit = $rate['unit'] ?? 'hour';
+            $byMode[$rate['mode']] = [
+                'mode' => $rate['mode'],
+                'unit' => $unit,
+                'price_azn' => $rate['price_azn'],
+                // Fields that don't belong to the unit are dropped rather than
+                // stored: a stale duration on an hourly rate would resurface
+                // the moment the teacher switches units in the editor.
+                'duration_minutes' => $unit === 'hour' ? null : ($rate['duration_minutes'] ?? null),
+                'lessons_per_month' => $unit === 'month' ? ($rate['lessons_per_month'] ?? null) : null,
+            ];
         }
 
-        foreach ($byMode as $mode => $price) {
-            $profile->rates()->create(['mode' => $mode, 'price_azn' => $price]);
+        foreach ($byMode as $row) {
+            $profile->rates()->create($row);
         }
     }
 
@@ -232,7 +250,11 @@ class TeacherProfileController extends Controller
             'programs' => $profile->programSlugs(),
             'rates' => $profile->rates->map(fn ($r) => [
                 'mode' => $r->mode,
+                'unit' => $r->unit,
                 'price_azn' => (string) $r->price_azn,
+                'duration_minutes' => $r->duration_minutes,
+                'lessons_per_month' => $r->lessons_per_month,
+                'hourly_azn' => (string) $r->hourly_azn,
             ])->values(),
             'contacts' => collect(TeacherProfile::CONTACT_FIELDS)
                 ->mapWithKeys(fn (string $f) => [$f => $profile->{$f}])

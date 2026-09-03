@@ -134,10 +134,14 @@ class TeacherProfile extends Model
         return $this->hasMany(TeacherProfileProgram::class);
     }
 
-    /** Cheapest rate across the modes on offer, or null when none are set. */
+    /**
+     * Cheapest rate across the modes on offer, or null when none are set.
+     * Hourly equivalent, not the raw figure — "from" numbers exist to be
+     * compared, and raw numbers in different units cannot be.
+     */
     public function minPrice(): ?string
     {
-        $min = $this->rates->min('price_azn');
+        $min = $this->rates->min('hourly_azn');
 
         return $min === null ? null : (string) $min;
     }
