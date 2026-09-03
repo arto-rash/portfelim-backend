@@ -33,6 +33,10 @@ class PublicTeacherController extends Controller
 
         $query = TeacherProfile::query()
             ->where('is_public', true)
+            // A suspended teacher leaves the directory even though their
+            // profile row still says published: deactivation is meant to be
+            // undone, so it hides rather than rewrites their settings.
+            ->whereNull('users.deactivated_at')
             ->join('users', 'users.id', '=', 'teacher_profiles.user_id')
             ->select('teacher_profiles.*', 'users.name')
             ->with(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows', 'programRows']);
@@ -121,6 +125,7 @@ class PublicTeacherController extends Controller
     {
         $rows = TeacherProfile::query()
             ->where('is_public', true)
+            ->whereHas('user', fn ($u) => $u->whereNull('deactivated_at'))
             ->orderBy('slug')
             ->get(['slug', 'updated_at'])
             ->map(fn (TeacherProfile $p) => [
@@ -312,8 +317,11 @@ class PublicTeacherController extends Controller
     {
         $profile = TeacherProfile::where('slug', $slug)->firstOrFail();
 
+        $owner = auth('sanctum')->user();
+        $suspended = $profile->user?->isDeactivated() ?? false;
+
         abort_unless(
-            $profile->is_public || auth('sanctum')->user()?->id === $profile->user_id,
+            (! $suspended && $profile->is_public) || $owner?->id === $profile->user_id,
             404,
         );
 

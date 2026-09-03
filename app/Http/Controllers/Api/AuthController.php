@@ -121,6 +121,10 @@ class AuthController extends Controller
             ]);
         }
 
+        // Checked after the credentials, never before: answering "deactivated"
+        // to a wrong password would tell an attacker the address is registered.
+        $this->refuseIfDeactivated($user);
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
@@ -160,6 +164,12 @@ class AuthController extends Controller
         $existing = User::where('google_id', $claims['sub'])->first()
             ?? User::where('email', $claims['email'])->first();
 
+        // Google is the other front door; a suspension that only closed the
+        // password one would not be a suspension at all.
+        if ($existing) {
+            $this->refuseIfDeactivated($existing);
+        }
+
         $user = $existing
             ? $this->linkGoogle($existing, $claims['sub'])
             : $this->createFromGoogle($claims, $data['ref'] ?? null);
@@ -172,6 +182,27 @@ class AuthController extends Controller
             // someone lands in onboarding or on their dashboard.
             'created' => ! $existing,
         ], $existing ? 200 : 201);
+    }
+
+    /**
+     * Stop a suspended account at either sign-in door.
+     *
+     * The message is deliberately incurious about why — it says the account is
+     * deactivated and where to ask, and nothing else. Any surviving tokens are
+     * dropped here too: a suspension has to reach the sessions the person
+     * already had open, not just the next login.
+     */
+    private function refuseIfDeactivated(User $user): void
+    {
+        if (! $user->isDeactivated()) {
+            return;
+        }
+
+        $user->tokens()->delete();
+
+        throw ValidationException::withMessages([
+            'email' => [trans('auth.deactivated')],
+        ]);
     }
 
     /** Attach the Google identity to an account that already exists. */

@@ -14,6 +14,7 @@ return [
     */
 
     'failed' => 'Daxil edilmiş məlumatlar yanlışdır.',
+    'deactivated' => 'Bu hesab deaktiv edilib. Sualınız varsa, artoghrul@jabish.az ünvanına yazın.',
     'google_failed' => 'Google hesabı ilə giriş alınmadı. Yenidən cəhd edin.',
     'wrong_role' => 'Bu bölmə sizin hesab növünüz üçün əlçatan deyil.',
     'password' => 'Daxil edilmiş parol yanlışdır.',

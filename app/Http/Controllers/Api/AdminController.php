@@ -168,6 +168,7 @@ class AdminController extends Controller
             'email' => $u->email,
             'role' => $u->role,
             'is_admin' => $u->is_admin,
+            'deactivated_at' => $u->deactivated_at?->toIso8601String(),
             'credits' => $u->credits,
             'exams_count' => $u->question_sets_count,
             'jobs_count' => $u->job_posts_count,
@@ -189,6 +190,34 @@ class AdminController extends Controller
         $user->delete();
 
         return response()->json(['message' => 'Deleted.']);
+    }
+
+    /**
+     * Suspend or restore an account — the reversible alternative to deleting.
+     *
+     * Deactivating revokes every existing token, so an open session ends with
+     * the next request rather than lingering until it expires. Nothing is
+     * removed: the profile simply stops being served and both sign-in doors
+     * refuse, and restoring is the same call with `active`.
+     */
+    public function setUserActive(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $data = $request->validate(['active' => ['required', 'boolean']]);
+
+        $user = User::findOrFail($id);
+        abort_if($user->id === $request->user()->id, 422, 'You cannot deactivate your own account.');
+        abort_if($user->is_admin, 422, 'Admin accounts cannot be deactivated here.');
+
+        $user->deactivated_at = $data['active'] ? null : now();
+        $user->save();
+
+        if (! $data['active']) {
+            $user->tokens()->delete();
+        }
+
+        return response()->json(['deactivated_at' => $user->deactivated_at?->toIso8601String()]);
     }
 
     /** All job posts across qurums, for moderation. */

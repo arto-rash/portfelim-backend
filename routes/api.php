@@ -237,6 +237,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/revenue', [AdminController::class, 'revenue']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::delete('/users/{id}', [AdminController::class, 'destroyUser']);
+        Route::patch('/users/{id}/active', [AdminController::class, 'setUserActive']);
         Route::get('/jobs', [AdminController::class, 'jobs']);
         Route::delete('/jobs/{id}', [AdminController::class, 'destroyJob']);
         Route::get('/orgs', [AdminController::class, 'orgs']);

@@ -81,7 +81,18 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'password' => 'hashed',
             'credits' => 'integer',
             'is_admin' => 'boolean',
+            'deactivated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * A deactivated account is suspended, not deleted: it cannot sign in, its
+     * tokens are revoked and its profile leaves the directory, but every row
+     * survives so the decision is one click from being undone.
+     */
+    public function isDeactivated(): bool
+    {
+        return $this->deactivated_at !== null;
     }
 
     public function questionSets(): HasMany

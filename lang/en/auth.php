@@ -14,6 +14,7 @@ return [
     */
 
     'failed' => 'These credentials do not match our records.',
+    'deactivated' => 'This account has been deactivated. If you have questions, write to artoghrul@jabish.az.',
     'google_failed' => 'Could not sign you in with Google. Please try again.',
     'wrong_role' => 'Not available for your account type.',
     'password' => 'The provided password is incorrect.',
