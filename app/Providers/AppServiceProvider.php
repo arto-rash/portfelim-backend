@@ -28,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
         // verification URL; only the words changed.
         VerifyEmail::toMailUsing(function (object $notifiable, string $url) {
             return (new MailMessage)
-                ->subject('E-poçt ünvanınızı təsdiqləyin — Jabish')
+                ->subject('E-poçt ünvanınızı təsdiqləyin – Jabish')
                 ->greeting('Salam!')
                 ->line('Jabish hesabınızı bu e-poçt ünvanı ilə yaratdınız. Ünvanın sizə aid olduğunu təsdiqləmək üçün düyməyə klikləyin.')
                 ->action('E-poçtu təsdiqlə', $url)

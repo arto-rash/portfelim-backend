@@ -30,7 +30,7 @@ class OrgPlanService
             'reference' => "org-{$organization->id}-{$months}mo",
             'credits' => null,
             'amount_azn' => $price * $months,
-            'description' => "Qurum plan — {$organization->name} ({$months} month)",
+            'description' => "Qurum plan – {$organization->name} ({$months} month)",
         ]);
 
         return $organization;

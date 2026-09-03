@@ -57,7 +57,7 @@ class EvalModelCommand extends Command
 
             $response = Http::timeout(60)->acceptJson()->get($url);
             if ($response->failed()) {
-                $this->error('Dataset fetch failed: HTTP '.$response->status().' — '.$response->body());
+                $this->error('Dataset fetch failed: HTTP '.$response->status().' – '.$response->body());
 
                 return self::FAILURE;
             }

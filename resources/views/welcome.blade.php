@@ -2,7 +2,7 @@
     The one HTML page this API serves. It used to be Laravel's default splash,
     which is a poor thing to find sitting on api.jabish.az.
 
-    Everything is inline — mark, favicon, styles. The API has no asset pipeline
+    Everything is inline – mark, favicon, styles. The API has no asset pipeline
     (the @vite block the default page carried never had a build to point at) and
     this page must not give it one. The mark is the primary violet build: light
     ground, so the knockouts stay white.
@@ -60,7 +60,7 @@
             <rect x="29.2" y="42" width="5.6" height="12" rx="0.8" fill="#4F36DD"/>
         </svg>
         <h1>{{ config('app.name', 'Jabish') }} API</h1>
-        <p>Bu ünvan API xidmətidir — burada baxmalı bir şey yoxdur.</p>
+        <p>Bu ünvan API xidmətidir – burada baxmalı bir şey yoxdur.</p>
         @php
             // First entry of the CORS allow-list is the canonical front end.
             $app = trim(explode(',', (string) env('FRONTEND_URL', 'https://app.jabish.az'))[0]);

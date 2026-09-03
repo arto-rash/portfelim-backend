@@ -71,7 +71,7 @@ class OpenRouterService
                 ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
         } catch (ConnectionException $e) {
             throw new RuntimeException(
-                'The AI service took too long to respond. Large PDFs are slow to read — try a smaller or '
+                'The AI service took too long to respond. Large PDFs are slow to read – try a smaller or '
                 .'lower-resolution file, fewer questions, or fewer variants.',
             );
         }
@@ -144,7 +144,7 @@ class OpenRouterService
             ."- {$langRule}\n"
             ."- {$mathRule}\n"
             .'- Return well-formatted MARKDOWN in the `content` field: use ## headings, bullet lists, numbered '
-            ."steps and tables where they help. No preamble — start directly with the material.\n"
+            ."steps and tables where they help. No preamble – start directly with the material.\n"
             .'- Ground everything in the attached material; do not invent facts beyond it.';
 
         $intro = 'Create the material based on the attached teaching material.';
@@ -152,7 +152,7 @@ class OpenRouterService
             $intro .= "\n\nTeacher's additional instructions:\n".$instructions;
         }
         if ($documents->isEmpty()) {
-            $intro .= "\n\n(No files were attached — base the material on the instructions above.)";
+            $intro .= "\n\n(No files were attached – base the material on the instructions above.)";
         }
 
         $payload = [
@@ -202,7 +202,7 @@ class OpenRouterService
                 ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
         } catch (ConnectionException) {
             throw new RuntimeException(
-                'The AI service took too long to respond. Large PDFs are slow to read — try a smaller file.',
+                'The AI service took too long to respond. Large PDFs are slow to read – try a smaller file.',
             );
         }
 
@@ -540,28 +540,28 @@ PROMPT;
 
         // Single-quoted so the $ and \ in the LaTeX examples stay literal — a
         // heredoc would interpolate "$z" as a PHP variable and break generation.
-        $mathRule = 'Whenever a question, option or answer contains a mathematical FORMULA — anything with a '
+        $mathRule = 'Whenever a question, option or answer contains a mathematical FORMULA – anything with a '
             .'fraction, root, summation, integral, a Greek letter, a bar/hat over a symbol, or a variable that '
-            .'carries a subscript/superscript — write that ENTIRE formula as ONE LaTeX expression inside single '
+            .'carries a subscript/superscript – write that ENTIRE formula as ONE LaTeX expression inside single '
             .'dollar signs $...$. Subscripts use _ and superscripts use ^. Examples (note y_i, not "yi"): '
             .'$\bar{y} = \frac{1}{n}\sum_{i=1}^{n} y_i$, $s = \sqrt{\frac{\sum_{i=1}^{n}(y_i - \bar{y})^2}{n-1}}$, '
             .'$z = \frac{y - \mu}{\sigma}$. Never write an index or power as plain text (write $y_i$ not '
-            .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ — do NOT mix plain text with LaTeX '
+            .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ – do NOT mix plain text with LaTeX '
             .'inside it, and never use \[ \], \( \), $$ $$, backticks, HTML or markdown.';
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
         $typeNames = [
             'mcq' => 'multiple-choice ("mcq": exactly 4 plausible options, one correct)',
-            'true_false' => 'true/false ("true_false": exactly 2 options — the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
+            'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
             'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
             'ordering' => 'ordering ("ordering": 3-6 items in "options", ALREADY ARRANGED in the correct final '
-                .'order — steps of a process, events in time, or the words of one sentence. Compose the finished '
+                .'order – steps of a process, events in time, or the words of one sentence. Compose the finished '
                 .'result FIRST and only then split it: put the complete finished result (the whole sentence, or '
                 .'the steps in order) in "answer", and make "options" exactly its parts in exactly that order. '
                 .'A question whose "options" do not follow its own "answer" is discarded, so read the two back '
                 .'against each other before you answer. For word-order questions the items, read in sequence, '
-                .'must form correct natural language — mind the exceptions, e.g. an adverb of frequency comes '
+                .'must form correct natural language – mind the exceptions, e.g. an adverb of frequency comes '
                 .'AFTER the verb "to be" ("She is never late") but BEFORE other verbs ("She never arrives late"))',
             'open' => 'open-ended ("open": empty options; "answer" is a concise model answer / marking guidance)',
         ];
@@ -589,12 +589,12 @@ PROMPT;
         }
         if (! empty($spec['assessment_type'])) {
             $purposeHints = [
-                'diagnostic' => 'diagnostic — probe prior knowledge and common misconceptions',
-                'formative' => 'formative — low-stakes practice that reveals understanding gaps',
-                'summative' => 'summative — comprehensive coverage of the topic for a final grade',
-                'exam_prep' => 'exam preparation — mirror the style and rigor of real exam questions',
-                'homework' => 'homework — self-contained practice a student can do without help',
-                'competition' => 'competition — challenging, multi-step, non-routine problems',
+                'diagnostic' => 'diagnostic – probe prior knowledge and common misconceptions',
+                'formative' => 'formative – low-stakes practice that reveals understanding gaps',
+                'summative' => 'summative – comprehensive coverage of the topic for a final grade',
+                'exam_prep' => 'exam preparation – mirror the style and rigor of real exam questions',
+                'homework' => 'homework – self-contained practice a student can do without help',
+                'competition' => 'competition – challenging, multi-step, non-routine problems',
             ];
             $context[] = 'Assessment purpose: '.($purposeHints[$spec['assessment_type']] ?? $spec['assessment_type']);
         }
@@ -648,7 +648,7 @@ PROMPT;
             ? '- OFFICIAL CURRICULUM: the official '.$spec['curriculum'].' topic list'
                 .(! empty($spec['grade']) ? ' for grade '.$spec['grade'].(! empty($spec['subject']) ? ' '.$spec['subject'] : '') : '')
                 ." is attached below, along with lesson excerpts for the most relevant topics. Stay STRICTLY within\n"
-                ."  this curriculum and grade level — use its terminology, notation and depth, and only assess topics\n"
+                ."  this curriculum and grade level – use its terminology, notation and depth, and only assess topics\n"
                 .'  that appear in that list. Treat the attached lesson excerpts as the authoritative source.'."\n"
             : '';
 
@@ -656,7 +656,7 @@ PROMPT;
             ? '- STYLE EXEMPLARS: real Azerbaijani exam questions'
                 .(! empty($spec['subject']) ? ' in '.$spec['subject'] : '')
                 ." are attached below as style references. Match their wording conventions, notation, difficulty and\n"
-                .'  format, but DO NOT reproduce, translate or lightly reword any of them — every question must be original.'."\n"
+                .'  format, but DO NOT reproduce, translate or lightly reword any of them – every question must be original.'."\n"
             : '';
 
         return <<<PROMPT
@@ -679,8 +679,8 @@ PROMPT;
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
           (default 1; harder questions may earn more).
         - For a SINGLE standalone superscript/subscript in ordinary prose, use this lightweight markup:
-          ^{...} superscript and _{...} subscript — e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
-          it — never leave an index/power as plain text.
+          ^{...} superscript and _{...} subscript – e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
+          it – never leave an index/power as plain text.
         - {$mathRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
@@ -711,7 +711,7 @@ PROMPT;
         }
 
         if ($documents->isEmpty() && empty($spec['curriculum_context'])) {
-            $intro .= "\n\n(No files were attached — base the questions on the topic and instructions above.)";
+            $intro .= "\n\n(No files were attached – base the questions on the topic and instructions above.)";
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
@@ -748,7 +748,7 @@ PROMPT;
         }
 
         $subject = trim((string) ($spec['subject'] ?? ''));
-        $header = 'STYLE EXEMPLARS — authentic'.($subject !== '' ? ' '.$subject : '')
+        $header = 'STYLE EXEMPLARS – authentic'.($subject !== '' ? ' '.$subject : '')
             .' questions from real Azerbaijani exams. Use them ONLY as a reference for language, phrasing, '
             .'difficulty and format. Do NOT copy, translate or reword them; write brand-new questions.';
 
@@ -780,7 +780,7 @@ PROMPT;
             $heading = trim(($ch['section'] ?? '').' '.($ch['title'] ?? ''));
             $parts[] = [
                 'type' => 'text',
-                'text' => "CURRICULUM LESSON — {$heading}:\n".$ch['text'],
+                'text' => "CURRICULUM LESSON – {$heading}:\n".$ch['text'],
             ];
         }
 
@@ -835,7 +835,7 @@ PROMPT;
 
         if ($documents->isNotEmpty() && $attached === 0) {
             throw new RuntimeException(
-                "We couldn't read any of your uploaded material — the file may not have been saved or its "
+                "We couldn't read any of your uploaded material – the file may not have been saved or its "
                 .'format is unsupported. Please re-upload the file and try again.',
             );
         }

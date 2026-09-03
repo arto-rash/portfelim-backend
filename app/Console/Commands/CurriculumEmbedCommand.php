@@ -31,7 +31,7 @@ class CurriculumEmbedCommand extends Command
             return self::FAILURE;
         }
         if (! $embedder->enabled()) {
-            $this->error('EMBED_URL is not set — start the embed sidecar and configure EMBED_URL first.');
+            $this->error('EMBED_URL is not set – start the embed sidecar and configure EMBED_URL first.');
 
             return self::FAILURE;
         }
@@ -48,7 +48,7 @@ class CurriculumEmbedCommand extends Command
 
         $total = (clone $query)->count();
         if ($total === 0) {
-            $this->info('Nothing to embed — all chapters already have vectors.');
+            $this->info('Nothing to embed – all chapters already have vectors.');
 
             return self::SUCCESS;
         }

@@ -104,7 +104,7 @@ class ExemplarIngestCommand extends Command
 
             $chapter = $col($row, 'chapter');
             $paragraph = $col($row, 'paragraph');
-            $topic = trim($chapter.($paragraph !== '' && $paragraph !== $chapter ? ' — '.$paragraph : ''));
+            $topic = trim($chapter.($paragraph !== '' && $paragraph !== $chapter ? ' – '.$paragraph : ''));
             $subjectKey = $bank->classify($chapter.' '.$paragraph.' '.$col($row, 'source')) ?: null;
 
             $options = null;
