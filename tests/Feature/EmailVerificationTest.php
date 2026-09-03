@@ -59,10 +59,14 @@ class EmailVerificationTest extends TestCase
             'id' => $user->id,
             'hash' => sha1('other@example.com'),
         ]);
-        $this->get($url)->assertForbidden();
+        // Refused means "not verified", not a JSON wall: the person lands on
+        // the login page with an explanation.
+        $this->get($url)->assertRedirectContains('/login?verify=invalid');
 
-        // No signature at all: refused before the controller runs.
-        $this->get("/api/email/verify/{$user->id}/".sha1($user->email))->assertForbidden();
+        // No signature at all: refused before the controller runs — and still
+        // a human landing, not JSON.
+        $this->get("/api/email/verify/{$user->id}/".sha1($user->email))
+            ->assertRedirectContains('/login?verify=invalid');
         $this->assertNull($user->fresh()->email_verified_at);
     }
 
@@ -78,4 +82,20 @@ class EmailVerificationTest extends TestCase
         $this->actingAs($verified, 'sanctum')->postJson('/api/email/resend')->assertOk();
         Notification::assertNotSentTo($verified, VerifyEmail::class);
     }
+
+    public function test_an_expired_link_redirects_to_login_instead_of_json(): void
+    {
+        $user = \App\Models\User::factory()->create(['email_verified_at' => null]);
+
+        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'verification.verify',
+            now()->subMinute(), // already expired when clicked
+            ['id' => $user->id, 'hash' => sha1($user->email)],
+        );
+
+        $this->get($url)
+            ->assertRedirect()
+            ->assertRedirectContains('/login?verify=invalid');
+    }
+
 }

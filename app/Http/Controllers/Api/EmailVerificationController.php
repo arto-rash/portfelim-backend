@@ -27,8 +27,12 @@ class EmailVerificationController extends Controller
 
         // The hash pins the link to the address it was sent to: change the
         // account email and old links die with it. The signature middleware
-        // has already vouched for the URL as a whole.
-        abort_unless(hash_equals(sha1($user->email), $hash), 403);
+        // has already vouched for the URL as a whole. A mismatch is a person
+        // clicking a dead link, so they get the same landing as an expired
+        // one — never a JSON wall.
+        if (! hash_equals(sha1($user->email), $hash)) {
+            return redirect()->to(self::appUrl().'/login?verify=invalid');
+        }
 
         if (! $user->hasVerifiedEmail()) {
             $user->markEmailAsVerified();
