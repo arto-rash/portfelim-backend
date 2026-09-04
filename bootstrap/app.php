@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\SetLocale;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -24,6 +25,14 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Gate route groups by account role, e.g. `role:teacher`.
         $middleware->alias(['role' => EnsureRole::class]);
+    })
+    ->withSchedule(function (Schedule $schedule): void {
+        // The project's only scheduled task; supervisord runs `schedule:work`
+        // in the API container (docker/supervisord.conf). 03:30 in the
+        // reporting zone is the quiet hour for both sites.
+        $schedule->command('analytics:prune')
+            ->dailyAt('03:30')
+            ->timezone(config('analytics.timezone'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

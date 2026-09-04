@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\AdminAnalyticsController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminPostController;
 use App\Http\Controllers\Api\AdminSupportController;
+use App\Http\Controllers\Api\AnalyticsCollectController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClassInviteController;
 use App\Http\Controllers\Api\ClassroomController;
@@ -81,6 +83,13 @@ Route::get('/public/teachers/{slug}/certificates/{certificate}', [PublicTeacherC
 // hostile to a scraper enumerating the directory.
 Route::middleware('throttle:20,1')
     ->get('/public/teachers/{slug}/contact', [PublicTeacherController::class, 'contact']);
+
+// Analytics beacon. Public: both sites relay page views here through their
+// own /api/pulse route, which carries the shared secret so the forwarded IP
+// and geo headers can be trusted. Keyed by that resolved IP, not the
+// connection's — see AppServiceProvider::registerAnalyticsRateLimit.
+Route::post('/analytics/collect', [AnalyticsCollectController::class, 'store'])
+    ->middleware('throttle:analytics-collect');
 
 // Public job board (token optional — adds the viewer's application state).
 Route::get('/public/jobs', [PublicJobController::class, 'index']);
@@ -236,6 +245,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/stats', [AdminController::class, 'stats']);
         Route::get('/overview', [AdminController::class, 'overview']);
         Route::get('/revenue', [AdminController::class, 'revenue']);
+        Route::get('/analytics', [AdminAnalyticsController::class, 'index']);
+        Route::get('/analytics/breakdown', [AdminAnalyticsController::class, 'breakdown']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::delete('/users/{id}', [AdminController::class, 'destroyUser']);
         Route::patch('/users/{id}/active', [AdminController::class, 'setUserActive']);

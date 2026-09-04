@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Analytics\ClientResolver;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->registerSupportRateLimits();
+        $this->registerAnalyticsRateLimit();
 
         // The confirmation mail, in Azerbaijani. The user's UI language lives
         // in their browser's localStorage, which the server cannot see at
@@ -78,6 +80,26 @@ class AppServiceProvider extends ServiceProvider
             // type in a chat — while still stopping a flood.
             Limit::perMinute(30)->by('support-write:'.$identity($request)),
             Limit::perMinute(120)->by('support-write-ip:'.$request->ip()),
+        ]);
+    }
+
+    /**
+     * Rate limit for the analytics beacon.
+     *
+     * Keyed by the resolved client IP rather than the connection's: every
+     * hit is relayed by the Next.js sites, so on the wire they all share
+     * Vercel's egress address and a per-connection bucket would throttle the
+     * whole audience as one visitor. ClientResolver only believes the
+     * forwarded address when the relay's secret matches, so a direct caller
+     * cannot dodge the limit by inventing addresses. A wide global ceiling
+     * bounds the total regardless.
+     */
+    private function registerAnalyticsRateLimit(): void
+    {
+        RateLimiter::for('analytics-collect', fn (Request $request) => [
+            Limit::perMinute((int) config('analytics.rate_per_minute'))
+                ->by('analytics:'.ClientResolver::resolve($request)['ip']),
+            Limit::perMinute(5000)->by('analytics:all'),
         ]);
     }
 }

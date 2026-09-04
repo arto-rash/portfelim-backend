@@ -43,7 +43,11 @@ class TaxonomyController extends Controller
             // long-cached copy makes a brand-new option simply not exist for
             // everyone still holding it: the control renders with nothing to
             // pick, which reads as a broken feature rather than a stale cache.
-        ])->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+        ])->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+            // The body is localised per Accept-Language; without Vary a
+            // language switch would serve the previous language's labels
+            // from cache for the next minute.
+            ->header('Vary', 'Accept-Language');
     }
 
     /**
