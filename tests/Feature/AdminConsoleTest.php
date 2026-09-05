@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\TeacherProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -42,6 +43,78 @@ class AdminConsoleTest extends TestCase
 
         $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?role=staff')->json('total'));
         $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?q=findme')->json('total'));
+    }
+
+    public function test_user_detail_reports_the_whole_account(): void
+    {
+        $referrer = User::factory()->create(['name' => 'Referrer']);
+        $user = User::factory()->create([
+            'name' => 'Detailed Teacher',
+            'email' => 'detail@example.com',
+            'credits' => 42,
+            'school' => 'School 5',
+            'referred_by' => $referrer->id,
+        ]);
+        $profile = TeacherProfile::create([
+            'user_id' => $user->id,
+            'slug' => 'detailed-teacher',
+            'headline' => 'Maths, patiently',
+            'city' => 'baki',
+            'is_public' => true,
+            'phone' => '+994501112233',
+        ]);
+        $profile->rates()->create([
+            'mode' => 'online', 'unit' => 'lesson', 'price_azn' => 40, 'duration_minutes' => 90,
+        ]);
+
+        $response = $this->actingAs($this->admin(), 'sanctum')
+            ->getJson("/api/admin/users/{$user->id}")
+            ->assertOk();
+
+        $this->assertSame('detail@example.com', $response->json('user.email'));
+        $this->assertSame(42, $response->json('user.credits'));
+        $this->assertSame('School 5', $response->json('user.school'));
+        $this->assertSame('Referrer', $response->json('user.referred_by.name'));
+        $this->assertTrue($response->json('user.has_password'));
+        $this->assertFalse($response->json('user.google_linked'));
+
+        $this->assertSame(0, $response->json('counts.exams'));
+        $this->assertSame('detailed-teacher', $response->json('teacher_profile.slug'));
+        $this->assertSame('Maths, patiently', $response->json('teacher_profile.headline'));
+        // Contact details are hidden on the model; the admin view opts in.
+        $this->assertSame('+994501112233', $response->json('teacher_profile.contacts.phone'));
+        $this->assertSame('lesson', $response->json('teacher_profile.rates.0.unit'));
+        $this->assertSame('26.67', $response->json('teacher_profile.rates.0.hourly_azn'));
+    }
+
+    public function test_user_detail_never_exposes_credentials(): void
+    {
+        $user = User::factory()->create(['google_id' => 'g-12345']);
+
+        $response = $this->actingAs($this->admin(), 'sanctum')
+            ->getJson("/api/admin/users/{$user->id}")
+            ->assertOk();
+
+        $this->assertTrue($response->json('user.google_linked'));
+        $body = $response->getContent();
+        $this->assertStringNotContainsString('g-12345', $body);
+        $this->assertStringNotContainsString($user->password, $body);
+    }
+
+    public function test_user_detail_is_admin_only(): void
+    {
+        $target = User::factory()->create();
+
+        $this->actingAs(User::factory()->create(), 'sanctum')
+            ->getJson("/api/admin/users/{$target->id}")
+            ->assertForbidden();
+    }
+
+    public function test_user_detail_404s_for_an_unknown_id(): void
+    {
+        $this->actingAs($this->admin(), 'sanctum')
+            ->getJson('/api/admin/users/999999')
+            ->assertNotFound();
     }
 
     public function test_admin_can_delete_a_regular_user_but_not_self_or_admins(): void

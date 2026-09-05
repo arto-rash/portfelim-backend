@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreditTransaction;
 use App\Models\Document;
 use App\Models\JobApplication;
 use App\Models\JobPost;
@@ -17,6 +18,7 @@ use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -176,6 +178,163 @@ class AdminController extends Controller
         ]);
 
         return response()->json($page);
+    }
+
+    /**
+     * Everything known about one account, for the admin user page.
+     *
+     * Deliberately explicit rather than a model dump: the payload is built
+     * field by field so a column added later cannot leak by accident, and so
+     * the password hash and raw google_id never appear at all — presence is
+     * reported as a boolean instead.
+     *
+     * Teacher contact details ARE included here. They are hidden on the model
+     * to keep them out of crawled HTML, but this route is admin-only and the
+     * same values are handed to any visitor who clicks reveal, so withholding
+     * them from staff would protect nothing.
+     */
+    public function showUser(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $user = User::query()
+            ->withCount([
+                'questionSets', 'quizzes', 'materials', 'lessons',
+                'classrooms', 'rosterStudents', 'jobPosts', 'jobApplications', 'referrals',
+            ])
+            ->with(['referrer:id,name,email'])
+            ->findOrFail($id);
+
+        // Session rows are the only record of when someone was last here;
+        // last_activity is a unix timestamp written by the database driver.
+        $session = DB::table('sessions')
+            ->where('user_id', $user->id)
+            ->orderByDesc('last_activity')
+            ->first(['ip_address', 'user_agent', 'last_activity']);
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+                'role' => $user->role,
+                'is_admin' => $user->is_admin,
+                'deactivated_at' => $user->deactivated_at?->toIso8601String(),
+                'credits' => $user->credits,
+                'school' => $user->school,
+                'organization' => $user->organization,
+                'referral_code' => $user->referral_code,
+                'referrals_count' => $user->referrals_count,
+                'referred_by' => $user->referrer ? [
+                    'id' => $user->referrer->id,
+                    'name' => $user->referrer->name,
+                    'email' => $user->referrer->email,
+                ] : null,
+                // How they sign in, without echoing the credentials themselves.
+                'google_linked' => filled($user->google_id),
+                'has_password' => filled($user->password),
+                'created_at' => $user->created_at->toIso8601String(),
+                'updated_at' => $user->updated_at?->toIso8601String(),
+                'last_seen_at' => $session ? Carbon::createFromTimestamp($session->last_activity)->toIso8601String() : null,
+                'last_ip' => $session->ip_address ?? null,
+                'last_user_agent' => $session->user_agent ?? null,
+            ],
+            'counts' => [
+                'exams' => $user->question_sets_count,
+                'quizzes' => $user->quizzes_count,
+                'materials' => $user->materials_count,
+                'lessons' => $user->lessons_count,
+                'classrooms' => $user->classrooms_count,
+                'roster_students' => $user->roster_students_count,
+                'job_posts' => $user->job_posts_count,
+                'job_applications' => $user->job_applications_count,
+            ],
+            'teacher_profile' => $this->teacherProfilePayload($user),
+            'organizations' => $user->organizations->map(fn (Organization $org) => [
+                'id' => $org->id,
+                'name' => $org->name,
+                'slug' => $org->slug,
+                'org_role' => $org->pivot->org_role,
+                'status' => $org->pivot->status,
+                'joined_at' => $org->pivot->created_at?->toIso8601String(),
+            ])->values(),
+            'credit_transactions' => $user->creditTransactions()
+                ->latest()
+                ->limit(20)
+                ->get()
+                ->map(fn (CreditTransaction $tx) => [
+                    'id' => $tx->id,
+                    'amount' => $tx->amount,
+                    'type' => $tx->type,
+                    'description' => $tx->description,
+                    'balance_after' => $tx->balance_after,
+                    'created_at' => $tx->created_at?->toIso8601String(),
+                ])->values(),
+            'purchases' => $this->purchasesPayload($user),
+        ]);
+    }
+
+    /** The teacher half of the detail page, or null for non-teachers. */
+    private function teacherProfilePayload(User $user): ?array
+    {
+        $profile = $user->teacherProfile()->with('rates')->first();
+        if (! $profile) {
+            return null;
+        }
+
+        return [
+            'id' => $profile->id,
+            'slug' => $profile->slug,
+            'headline' => $profile->headline,
+            'bio' => $profile->bio,
+            'city' => $profile->city,
+            'district' => $profile->district,
+            'is_public' => $profile->is_public,
+            'is_premium' => $profile->isPremium(),
+            'premium_until' => $profile->premium_until?->toIso8601String(),
+            'listing_until' => $profile->listing_until?->toIso8601String(),
+            'has_avatar' => filled($profile->avatar_path),
+            'has_cv' => filled($profile->cv_path),
+            'cv_original_name' => $profile->cv_original_name,
+            'subjects' => $profile->subjectSlugs(),
+            'grades' => $profile->gradeSlugs(),
+            'languages' => $profile->languageSlugs(),
+            'dayparts' => $profile->daypartSlugs(),
+            'programs' => $profile->programSlugs(),
+            'contacts' => collect(TeacherProfile::CONTACT_FIELDS)
+                ->mapWithKeys(fn (string $f) => [$f => $profile->{$f}])
+                ->filter(fn ($v) => filled($v))
+                ->all(),
+            'rates' => $profile->rates->map(fn ($rate) => [
+                'mode' => $rate->mode,
+                'unit' => $rate->unit,
+                'price_azn' => $rate->price_azn,
+                'duration_minutes' => $rate->duration_minutes,
+                'lessons_per_month' => $rate->lessons_per_month,
+                'hourly_azn' => $rate->hourly_azn,
+            ])->values(),
+        ];
+    }
+
+    /** What this account has paid, newest first. */
+    private function purchasesPayload(User $user): array
+    {
+        $purchases = Purchase::where('user_id', $user->id)->latest()->limit(20)->get();
+
+        return [
+            'count' => $purchases->count(),
+            'total_azn' => (string) $purchases->sum(fn ($p) => (float) $p->amount_azn),
+            'recent' => $purchases->map(fn (Purchase $p) => [
+                'id' => $p->id,
+                'kind' => $p->kind,
+                'reference' => $p->reference,
+                'credits' => $p->credits,
+                'amount_azn' => $p->amount_azn,
+                'description' => $p->description,
+                'created_at' => $p->created_at?->toIso8601String(),
+            ])->values(),
+        ];
     }
 
     /** Remove a user (cascades their content). Cannot delete self or admins. */
