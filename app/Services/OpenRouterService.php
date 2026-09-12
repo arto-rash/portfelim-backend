@@ -102,6 +102,137 @@ class OpenRouterService
     }
 
     /**
+     * Rewrite an existing exam according to the teacher's instruction.
+     *
+     * The model is given the finished questions and one sentence about what to
+     * change ("make question 3 harder", "translate to Russian", "swap the open
+     * questions for multiple choice"). It returns the whole set again, because
+     * a question the teacher did not mention still has to come back unchanged
+     * and in order — asking for a diff and merging it is a second place for the
+     * shapes to go wrong.
+     *
+     * Reuses the generation schema, decoder and normaliser, so a refined
+     * question is validated exactly as hard as a generated one.
+     *
+     * @param  array<int, array<string, mixed>>  $questions  current questions, in order
+     * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
+     */
+    public function refineQuestions(array $questions, string $instruction, array $spec = []): array
+    {
+        $apiKey = config('services.openrouter.key');
+
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set. Add it to your .env file.');
+        }
+
+        $model = config('services.openrouter.model');
+
+        $payload = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => $this->refineSystemPrompt($spec)],
+                ['role' => 'user', 'content' => $this->refineUserContent($questions, $instruction, $spec)],
+            ],
+            'response_format' => $this->responseFormat(),
+            // The set comes back whole, so budget for what is already there plus
+            // room to grow if the teacher asked for more questions.
+            'max_tokens' => $this->maxTokens(count($questions) + 5),
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])
+                ->connectTimeout(15)
+                ->timeout((int) config('services.openrouter.timeout', 240))
+                ->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException $e) {
+            throw new RuntimeException('The AI service took too long to respond. Try a shorter instruction.');
+        }
+
+        if ($response->failed()) {
+            $message = $response->json('error.message') ?? $response->body();
+            throw new RuntimeException('OpenRouter request failed: '.$message);
+        }
+
+        $content = $response->json('choices.0.message.content');
+
+        if (! is_string($content) || $content === '') {
+            throw new RuntimeException('OpenRouter returned an empty response.');
+        }
+
+        $parsed = $this->decodeJson($content);
+        $refined = $parsed['questions'] ?? null;
+
+        if (! is_array($refined) || $refined === []) {
+            throw new RuntimeException('The AI did not return any questions. Try rewording your instruction.');
+        }
+
+        return [
+            'model' => $response->json('model') ?? $model,
+            'language' => is_string($parsed['language'] ?? null) ? trim($parsed['language']) : '',
+            'questions' => $this->normalizeQuestions($refined),
+        ];
+    }
+
+    private function refineSystemPrompt(array $spec): string
+    {
+        $language = (string) ($spec['language'] ?? '');
+        $langRule = $language !== '' && ! $this->isAuto($language)
+            ? "The exam is written in {$language}. Keep it in {$language} unless the teacher asks for another language, in which case translate every question."
+            : 'Keep the exam in the language it is already written in, unless the teacher asks for another language.';
+
+        $context = [];
+        foreach (['subject' => 'Subject', 'grade' => 'Grade', 'curriculum' => 'Curriculum', 'difficulty' => 'Difficulty'] as $key => $label) {
+            if (! empty($spec[$key])) {
+                $context[] = "{$label}: {$spec[$key]}";
+            }
+        }
+        $contextRule = $context === [] ? '' : "\n\nThe exam's context, unchanged by this request:\n- ".implode("\n- ", $context);
+
+        $mathRule = <<<'MATH'
+
+Mathematics and formulas: write them the way the exam already does — inline LaTeX between single dollar signs, e.g. $x^2 + 3x - 4 = 0$. Never invent a different notation for a question you are leaving alone.
+MATH;
+
+        return <<<PROMPT
+You are an expert exam author revising an assessment a teacher has already generated.
+
+You will be given the current questions as JSON and one instruction from the teacher. Apply that instruction and return the COMPLETE set of questions.
+
+Rules:
+- Change only what the instruction asks for. Every other question must come back byte-for-byte as it arrived, in the same order and with the same points, options, answer, explanation and metadata.
+- If the instruction names a question by number, that number is its position in the list you were given, counting from 1.
+- Keep the same number of questions unless the instruction asks you to add or remove some.
+- Every question you do rewrite must still obey its type's shape: multiple choice needs 2-6 options with the answer copied verbatim from them; true/false needs exactly two options; a fill-in-the-blank prompt contains ____ and a non-empty answer; matching needs 3-6 pairs with distinct right-hand sides; ordering lists its items already in the correct order; an open question carries model-answer guidance in its answer field.
+- {$langRule}{$contextRule}{$mathRule}
+
+Return ONLY the JSON object described by the schema. No prose, no markdown fences.
+PROMPT;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $questions
+     */
+    private function refineUserContent(array $questions, string $instruction, array $spec): string
+    {
+        $topic = (string) ($spec['topic'] ?? '');
+        $header = $topic !== '' ? "Exam title: {$topic}\n\n" : '';
+
+        $current = json_encode(
+            ['questions' => $questions],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT,
+        );
+
+        return $header
+            ."The teacher's instruction:\n".trim($instruction)
+            ."\n\nThe exam as it stands now:\n".$current;
+    }
+
+    /**
      * Generate a class material (lesson plan / worksheet / study notes) from
      * documents + instructions. Returns markdown content.
      *

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\GenerateExamJob;
+use App\Jobs\RefineExamJob;
 use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -275,6 +276,144 @@ class QuestionSetController extends Controller
         GenerateExamJob::dispatch($set->id, $set->language);
 
         return response()->json($set->fresh());
+    }
+
+    /**
+     * Refine a finished exam with AI from one instruction in the teacher's own
+     * words ("make question 3 harder", "translate to Russian").
+     *
+     * The questions stay untouched until the model returns a valid replacement,
+     * and the set remembers them for one step so the teacher can undo a rewrite
+     * they dislike. Cost matches generating the same number of questions.
+     */
+    public function refine(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $set = $user->questionSets()->with('questions')->findOrFail($id);
+
+        $data = $request->validate([
+            'instruction' => ['required', 'string', 'max:2000'],
+        ]);
+
+        // A set already being worked on is the common case here — a second click,
+        // or a refine asked for while the first is still running. Say so, rather
+        // than the generic "not finished", which reads as an error.
+        if ($set->status === QuestionSet::STATUS_PROCESSING) {
+            return response()->json(['message' => 'This exam is already being worked on.'], 409);
+        }
+
+        if ($set->status !== QuestionSet::STATUS_COMPLETED) {
+            return response()->json(['message' => 'Only a finished exam can be refined.'], 422);
+        }
+
+        $questions = $set->questions;
+
+        if ($questions->isEmpty()) {
+            return response()->json(['message' => 'This exam has no questions to refine.'], 422);
+        }
+
+        $cost = Credits::cost(max(
+            (int) config('credits.min_cost', 1),
+            $questions->count() * (int) config('credits.cost_per_question', 1),
+        ));
+
+        if ($cost > 0 && $user->credits < $cost) {
+            return response()->json([
+                'message' => "Not enough credits. Refining needs {$cost} credit(s) but you have {$user->credits}.",
+                'needed' => $cost,
+                'available' => $user->credits,
+            ], 402);
+        }
+
+        // completed -> processing atomically, so a double-click cannot charge
+        // twice or run two rewrites over each other.
+        $snapshot = $questions->map(fn (Question $q) => [
+            'type' => $q->type,
+            'position' => $q->position,
+            'prompt' => $q->prompt,
+            'passage' => $q->passage,
+            'options' => $q->options,
+            'answer' => $q->answer,
+            'explanation' => $q->explanation,
+            'meta' => $q->meta,
+            'points' => $q->points,
+        ])->values()->all();
+
+        $started = DB::transaction(function () use ($set, $user, $cost, $data, $snapshot) {
+            $claimed = QuestionSet::whereKey($set->id)
+                ->where('status', QuestionSet::STATUS_COMPLETED)
+                ->update([
+                    'status' => QuestionSet::STATUS_PROCESSING,
+                    'error_message' => null,
+                    'previous_questions' => json_encode($snapshot),
+                    'refine_instruction' => $data['instruction'],
+                ]);
+
+            if (! $claimed) {
+                return false;
+            }
+
+            if ($cost > 0) {
+                $user->spendCredits($cost, 'Refining "'.$set->title.'"');
+            }
+
+            return true;
+        });
+
+        if (! $started) {
+            return response()->json(['message' => 'This exam is already being worked on.'], 409);
+        }
+
+        RefineExamJob::dispatch($set->id, $data['instruction'], $cost);
+
+        return response()->json($set->fresh()->load('questions'));
+    }
+
+    /**
+     * Put back the questions as they were before the last AI refine. One step,
+     * and the snapshot is spent once used — the button disappears with it.
+     */
+    public function undoRefine(Request $request, int $id): JsonResponse
+    {
+        $set = $request->user()->questionSets()->findOrFail($id);
+
+        if ($set->status !== QuestionSet::STATUS_COMPLETED) {
+            return response()->json(['message' => 'Wait for the exam to finish before undoing.'], 422);
+        }
+
+        $previous = $set->previous_questions;
+
+        if (! is_array($previous) || $previous === []) {
+            return response()->json(['message' => 'There is nothing to undo.'], 422);
+        }
+
+        DB::transaction(function () use ($set, $previous) {
+            $set->questions()->delete();
+
+            foreach (array_values($previous) as $i => $q) {
+                $set->questions()->create([
+                    'type' => $q['type'],
+                    'position' => $i + 1,
+                    'prompt' => $q['prompt'] ?? '',
+                    'passage' => $q['passage'] ?? null,
+                    'options' => $q['options'] ?? [],
+                    'answer' => $q['answer'] ?? '',
+                    'explanation' => $q['explanation'] ?? null,
+                    'meta' => $q['meta'] ?? null,
+                    'points' => (int) ($q['points'] ?? 1),
+                ]);
+            }
+
+            $set->update([
+                'previous_questions' => null,
+                'refine_instruction' => null,
+                'error_message' => null,
+                'num_mcq' => collect($previous)->where('type', 'mcq')->count(),
+                'num_open' => collect($previous)->where('type', 'open')->count(),
+            ]);
+        });
+
+        return response()->json($set->fresh()->load('questions'));
     }
 
     /**

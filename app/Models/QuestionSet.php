@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'blueprint',
     'language',
     'instructions',
+    'previous_questions',
+    'refine_instruction',
     'num_mcq',
     'num_open',
     'status',
@@ -53,7 +55,22 @@ class QuestionSet extends Model
             'variant_number' => 'integer',
             'credits_spent' => 'integer',
             'blueprint' => 'array',
+            'previous_questions' => 'array',
         ];
+    }
+
+    /**
+     * The snapshot is only ever needed server-side, and it doubles the size of
+     * every set payload. The client is told whether an undo exists, not what it
+     * contains.
+     */
+    protected $hidden = ['previous_questions'];
+
+    protected $appends = ['can_undo_refine'];
+
+    public function getCanUndoRefineAttribute(): bool
+    {
+        return is_array($this->previous_questions) && $this->previous_questions !== [];
     }
 
     public function user(): BelongsTo
