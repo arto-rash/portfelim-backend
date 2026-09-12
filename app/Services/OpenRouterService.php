@@ -48,7 +48,7 @@ class OpenRouterService
             'response_format' => $this->responseFormat(),
             // Cap output size: an exam never needs the model's 64k default, and an
             // uncapped request makes OpenRouter reserve credit for the full max.
-            'max_tokens' => $this->maxTokens($total),
+            'max_tokens' => $this->maxTokens($total, $this->passageReserve($spec)),
         ];
 
         // Only attach the PDF parser plugin if a PDF was uploaded.
@@ -135,8 +135,15 @@ class OpenRouterService
             ],
             'response_format' => $this->responseFormat(),
             // The set comes back whole, so budget for what is already there plus
-            // room to grow if the teacher asked for more questions.
-            'max_tokens' => $this->maxTokens(count($questions) + 5),
+            // room to grow if the teacher asked for more questions. Shared
+            // reading texts are echoed per question, so they get their own room.
+            'max_tokens' => $this->maxTokens(
+                count($questions) + 5,
+                (int) ceil(array_sum(array_map(
+                    fn ($q) => mb_strlen((string) ($q['passage'] ?? '')) / 3,
+                    $questions,
+                ))),
+            ),
         ];
 
         try {
@@ -207,6 +214,7 @@ Rules:
 - Change only what the instruction asks for. Every other question must come back byte-for-byte as it arrived, in the same order and with the same points, options, answer, explanation and metadata.
 - If the instruction names a question by number, that number is its position in the list you were given, counting from 1.
 - Keep the same number of questions unless the instruction asks you to add or remove some.
+- A non-empty "passage" is a shared reading text, often the teacher's own words. Return it byte-for-byte on every question that already carries it, even when you rewrite the question itself, and never move it onto a question that has an empty passage.
 - Every question you do rewrite must still obey its type's shape: multiple choice needs 2-6 options with the answer copied verbatim from them; true/false needs exactly two options; a fill-in-the-blank prompt contains ____ and a non-empty answer; matching needs 3-6 pairs with distinct right-hand sides; ordering lists its items already in the correct order; an open question carries model-answer guidance in its answer field.
 - {$langRule}{$contextRule}{$mathRule}
 
@@ -490,7 +498,7 @@ PROMPT;
      * image-based (scanned) textbooks.
      *
      * @param  array<int, string>  $images  raw JPEG/PNG binaries, in reading order
-     * @return array<int, string>  transcribed text per page (same order)
+     * @return array<int, string> transcribed text per page (same order)
      */
     public function ocrPages(array $images, string $language = 'Azerbaijani'): array
     {
@@ -644,14 +652,34 @@ PROMPT;
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
-    private function maxTokens(int $totalQuestions): int
+    private function maxTokens(int $totalQuestions, int $extra = 0): int
     {
         $override = (int) config('services.openrouter.max_tokens', 0);
         if ($override > 0) {
             return $override;
         }
 
-        return min(32000, 1500 + ($totalQuestions * 500));
+        return min(32000, 1500 + ($totalQuestions * 500) + max(0, $extra));
+    }
+
+    /**
+     * A teacher-supplied reading text is echoed back once per question in the
+     * block, so the answer grows by its length times the block size. Without
+     * room for that the JSON is truncated and the whole generation is lost.
+     */
+    private function passageReserve(array $spec): int
+    {
+        if (empty($spec['use_passage']) || empty($spec['passage_text'])) {
+            return 0;
+        }
+
+        $total = array_sum($spec['counts'] ?? []);
+        $count = (int) ($spec['passage_count'] ?? 0);
+        $count = $count > 0 ? min($count, $total) : min(4, $total);
+
+        // ~3 chars per token: pessimistic on purpose, since Azerbaijani and
+        // Russian tokenize worse than the English rule of thumb.
+        return (int) ceil(mb_strlen((string) $spec['passage_text']) / 3) * $count;
     }
 
     private function isAuto(string $language): bool
@@ -768,12 +796,28 @@ PROMPT;
                 .'). If you cannot infer a code, use a short description of the measured outcome instead.'
             : '- For every question, set "standard" to a short description of the learning outcome it measures.';
 
-        $passageRule = ! empty($spec['use_passage'])
-            ? "- PISA-style block: write ONE reading passage of 120-200 words grounded in the material, and attach\n"
-                ."  the IDENTICAL passage text to the \"passage\" field of the first 3-4 questions (mixed types); every\n"
-                ."  one of those questions must be answerable from the passage alone. Set passage to \"\" on all other\n"
-                .'  questions.'
-            : '- Set "passage" to "" on every question.';
+        // Three shapes: no block; a block the model writes; a block built on the
+        // teacher's own text, which is attached to the user message and must come
+        // back untouched so the printed exam shows exactly what they pasted.
+        $passageRule = '- Set "passage" to "" on every question.';
+
+        if (! empty($spec['use_passage'])) {
+            $passageTotal = array_sum($spec['counts'] ?? []);
+            $passageCount = (int) ($spec['passage_count'] ?? 0);
+            $passageCount = $passageCount > 0 ? min($passageCount, $passageTotal) : min(4, $passageTotal);
+            $ordinal = $passageCount === 1 ? 'the FIRST question' : "the FIRST {$passageCount} questions";
+
+            $passageRule = empty($spec['passage_text'])
+                ? "- PISA-style block: write ONE reading passage of 120-200 words grounded in the material, and attach\n"
+                    ."  the IDENTICAL passage text to the \"passage\" field of {$ordinal} (mixed types); every\n"
+                    ."  one of those questions must be answerable from the passage alone. Set passage to \"\" on all other\n"
+                    .'  questions.'
+                : "- PISA-style block: the teacher supplied the reading text (marked READING TEXT below). Copy it\n"
+                    ."  VERBATIM – not translated, summarised, corrected or re-typeset – into the \"passage\" field of\n"
+                    ."  {$ordinal} (mixed types), identical in all of them. Write those questions about that\n"
+                    ."  text alone, so each is answerable from it without the other materials. Set passage to \"\" on\n"
+                    .'  all other questions, and base those on the teaching material as usual.';
+        }
 
         $curriculumRule = ! empty($spec['curriculum_context']['toc'])
             ? '- OFFICIAL CURRICULUM: the official '.$spec['curriculum'].' topic list'
@@ -842,10 +886,20 @@ PROMPT;
         }
 
         if ($documents->isEmpty() && empty($spec['curriculum_context'])) {
-            $intro .= "\n\n(No files were attached – base the questions on the topic and instructions above.)";
+            $intro .= empty($spec['passage_text'])
+                ? "\n\n(No files were attached – base the questions on the topic and instructions above.)"
+                : "\n\n(No files were attached – base the questions on the reading text, topic and instructions above.)";
         }
 
         $content = [['type' => 'text', 'text' => $intro]];
+
+        if (! empty($spec['use_passage']) && ! empty($spec['passage_text'])) {
+            $content[] = [
+                'type' => 'text',
+                'text' => "READING TEXT (the teacher's own; reproduce it exactly in the \"passage\" field):\n\n"
+                    .$spec['passage_text'],
+            ];
+        }
 
         return array_merge($content, $this->curriculumParts($spec), $this->exemplarParts($spec), $this->documentParts($documents));
     }
@@ -903,7 +957,7 @@ PROMPT;
         $label = trim(($spec['grade'] ?? '').' '.($spec['subject'] ?? ''));
         $parts = [[
             'type' => 'text',
-            'text' => "OFFICIAL CURRICULUM TOPIC LIST".($label !== '' ? " (grade {$label})" : '').":\n- "
+            'text' => 'OFFICIAL CURRICULUM TOPIC LIST'.($label !== '' ? " (grade {$label})" : '').":\n- "
                 .implode("\n- ", array_slice($cc['toc'], 0, 250)),
         ]];
 

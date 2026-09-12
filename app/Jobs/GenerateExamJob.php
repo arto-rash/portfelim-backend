@@ -95,6 +95,12 @@ class GenerateExamJob implements ShouldQueue
                 'bloom' => $blueprint['bloom'] ?? null,
                 'practice_pct' => $blueprint['practice_pct'] ?? null,
                 'use_passage' => (bool) ($blueprint['use_passage'] ?? false),
+                // Teacher-supplied reading text, and how many of the questions
+                // hang off it. Both absent means the model writes its own.
+                'passage_text' => $blueprint['passage_text'] ?? null,
+                'passage_count' => isset($blueprint['passage_count'])
+                    ? min((int) $blueprint['passage_count'], array_sum($counts))
+                    : null,
                 'subject' => $set->subject,
                 'grade' => $set->grade,
                 'curriculum' => $set->curriculum,

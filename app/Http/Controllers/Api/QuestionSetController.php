@@ -67,6 +67,10 @@ class QuestionSetController extends Controller
             // means the model balances by its own judgment.
             'practice_pct' => ['nullable', 'integer', 'min:0', 'max:100'],
             'use_passage' => ['nullable', 'boolean'],
+            // The teacher may supply the reading text themselves; left empty the
+            // model writes one. The count is how many questions hang off it.
+            'passage_text' => ['nullable', 'string', 'max:5000'],
+            'passage_count' => ['nullable', 'integer', 'min:1', 'max:50'],
             'use_curriculum' => ['nullable', 'boolean'],
             'instructions' => ['nullable', 'string', 'max:5000'],
             'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
@@ -110,13 +114,34 @@ class QuestionSetController extends Controller
             ->filter(fn ($n) => $n > 0)
             ->all();
 
+        // The reading block is a slice of the exam, not an addition to it: its
+        // questions come out of the same total, so asking for more of them than
+        // the exam has is a contradiction rather than a bigger exam.
+        $usePassage = (bool) ($data['use_passage'] ?? false);
+        $passageText = $usePassage ? trim((string) ($data['passage_text'] ?? '')) : '';
+        $passageText = $passageText !== '' ? $passageText : null;
+        $passageCount = null;
+
+        if ($usePassage) {
+            $requested = (int) ($data['passage_count'] ?? 0);
+            $passageCount = $requested > 0 ? $requested : min(4, $total);
+
+            if ($passageCount > $total) {
+                throw ValidationException::withMessages([
+                    'passage_count' => ["The reading block cannot cover more than the {$total} questions in the exam."],
+                ]);
+            }
+        }
+
         $blueprint = array_filter([
             'counts' => $counts,
             'bloom' => $bloom ?: null,
             // isset(), not truthiness: 0 is a real choice ("fully theoretical")
             // and must survive the filter below.
             'practice_pct' => isset($data['practice_pct']) ? (int) $data['practice_pct'] : null,
-            'use_passage' => (bool) ($data['use_passage'] ?? false),
+            'use_passage' => $usePassage,
+            'passage_text' => $passageText,
+            'passage_count' => $passageCount,
             // Default ON; only stored as false when the teacher turned it off.
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
         ], fn ($v) => $v !== null && $v !== []);
