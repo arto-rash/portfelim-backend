@@ -10,3 +10,11 @@
 	encode zstd gzip
 	reverse_proxy app:8080
 }
+
+# EcoTrail API (separate project, /opt/ecotrail/backend on this box) shares this
+# Caddy. Its container joins the portfelim_default network as `ecotrail-api`.
+# If that stack is down, only this host returns 502 — Portfelim is unaffected.
+ecotrail-api.135-225-57-4.sslip.io {
+	encode zstd gzip
+	reverse_proxy ecotrail-api:8080
+}
