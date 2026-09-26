@@ -45,6 +45,34 @@ class AdminConsoleTest extends TestCase
         $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?q=findme')->json('total'));
     }
 
+    public function test_user_detail_reports_when_the_user_was_last_seen(): void
+    {
+        $user = User::factory()->create();
+        $admin = $this->admin();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/admin/users/{$user->id}")
+            ->assertOk()
+            ->assertJsonPath('user.last_seen_at', null);
+
+        // A real bearer-token request, the way the app authenticates.
+        $this->app['auth']->forgetGuards();
+        $token = $user->createToken('api')->plainTextToken;
+        $this->withToken($token, 'Bearer')
+            ->withHeader('User-Agent', 'TestBrowser/1.0')
+            ->getJson('/api/me')
+            ->assertOk();
+        $this->app['auth']->forgetGuards();
+
+        $response = $this->withoutToken()->actingAs($admin, 'sanctum')
+            ->getJson("/api/admin/users/{$user->id}")
+            ->assertOk();
+
+        $this->assertNotNull($response->json('user.last_seen_at'));
+        $this->assertSame('127.0.0.1', $response->json('user.last_ip'));
+        $this->assertSame('TestBrowser/1.0', $response->json('user.last_user_agent'));
+    }
+
     public function test_user_detail_reports_the_whole_account(): void
     {
         $referrer = User::factory()->create(['name' => 'Referrer']);

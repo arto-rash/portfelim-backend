@@ -17,7 +17,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'google_id', 'school', 'role', 'organization', 'password', 'credits', 'is_admin', 'referral_code', 'referred_by'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'last_ip', 'last_user_agent'])]
 class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -82,6 +82,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'credits' => 'integer',
             'is_admin' => 'boolean',
             'deactivated_at' => 'datetime',
+            'last_seen_at' => 'datetime',
         ];
     }
 

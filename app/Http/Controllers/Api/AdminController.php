@@ -18,7 +18,6 @@ use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -205,13 +204,6 @@ class AdminController extends Controller
             ->with(['referrer:id,name,email'])
             ->findOrFail($id);
 
-        // Session rows are the only record of when someone was last here;
-        // last_activity is a unix timestamp written by the database driver.
-        $session = DB::table('sessions')
-            ->where('user_id', $user->id)
-            ->orderByDesc('last_activity')
-            ->first(['ip_address', 'user_agent', 'last_activity']);
-
         return response()->json([
             'user' => [
                 'id' => $user->id,
@@ -236,9 +228,9 @@ class AdminController extends Controller
                 'has_password' => filled($user->password),
                 'created_at' => $user->created_at->toIso8601String(),
                 'updated_at' => $user->updated_at?->toIso8601String(),
-                'last_seen_at' => $session ? Carbon::createFromTimestamp($session->last_activity)->toIso8601String() : null,
-                'last_ip' => $session->ip_address ?? null,
-                'last_user_agent' => $session->user_agent ?? null,
+                'last_seen_at' => $user->last_seen_at?->toIso8601String(),
+                'last_ip' => $user->last_ip,
+                'last_user_agent' => $user->last_user_agent,
             ],
             'counts' => [
                 'exams' => $user->question_sets_count,

@@ -2,13 +2,17 @@
 
 namespace App\Providers;
 
+use App\Models\User;
 use App\Services\Analytics\ClientResolver;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Events\TokenAuthenticated;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -27,6 +31,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->registerSupportRateLimits();
         $this->registerAnalyticsRateLimit();
+        $this->trackLastSeen();
 
         // The confirmation mail, in Azerbaijani. The user's UI language lives
         // in their browser's localStorage, which the server cannot see at
@@ -101,5 +106,38 @@ class AppServiceProvider extends ServiceProvider
                 ->by('analytics:'.ClientResolver::resolve($request)['ip']),
             Limit::perMinute(5000)->by('analytics:all'),
         ]);
+    }
+
+    /**
+     * Record when (and from where) each user was last active, for the admin
+     * user page.
+     *
+     * Every API request authenticates with a Sanctum bearer token, so that
+     * is the moment to note it. Written at most once every five minutes per
+     * user (or sooner if the IP changes) so it is not a write per request,
+     * and through the query builder so `updated_at` keeps meaning "profile
+     * changed".
+     */
+    private function trackLastSeen(): void
+    {
+        Event::listen(TokenAuthenticated::class, function (TokenAuthenticated $event) {
+            $user = $event->token->tokenable;
+            if (! $user instanceof User) {
+                return;
+            }
+
+            $request = request();
+            $ip = $request->ip();
+
+            if ($user->last_seen_at?->gt(now()->subMinutes(5)) && $user->last_ip === $ip) {
+                return;
+            }
+
+            DB::table('users')->where('id', $user->id)->update([
+                'last_seen_at' => now(),
+                'last_ip' => $ip,
+                'last_user_agent' => $request->userAgent(),
+            ]);
+        });
     }
 }
