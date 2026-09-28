@@ -18,8 +18,11 @@ use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
 
 class AdminController extends Controller
@@ -327,6 +330,84 @@ class AdminController extends Controller
                 'created_at' => $p->created_at?->toIso8601String(),
             ])->values(),
         ];
+    }
+
+    /**
+     * Edit an account's own fields from the admin user page.
+     *
+     * Partial: only the keys sent are touched, so the page can send just
+     * what changed. A credit change goes through grant/spendCredits so the
+     * balance keeps a ledger row explaining it; a new password signs the
+     * user out everywhere, like a reset would. An admin cannot take their
+     * own admin flag away, which would lock them out of this very page.
+     */
+    public function updateUser(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $user = User::findOrFail($id);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'email' => ['sometimes', 'required', 'email:rfc,filter', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'email_verified' => ['sometimes', 'boolean'],
+            'role' => ['sometimes', 'required', Rule::in(User::ROLES)],
+            'is_admin' => ['sometimes', 'boolean'],
+            'credits' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
+            'school' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'organization' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'referral_code' => ['sometimes', 'nullable', 'string', 'max:12', Rule::unique('users', 'referral_code')->ignore($user->id)],
+            'password' => ['sometimes', 'nullable', 'string', 'min:8'],
+        ]);
+
+        abort_if(
+            $user->id === $request->user()->id && array_key_exists('is_admin', $data) && ! $data['is_admin'],
+            422,
+            'You cannot remove your own admin access.',
+        );
+
+        $current = $request->user()->currentAccessToken();
+
+        DB::transaction(function () use ($user, $data, $current) {
+            $user->fill(array_intersect_key($data, array_flip(['name', 'email', 'role', 'is_admin', 'school', 'organization'])));
+
+            if (array_key_exists('referral_code', $data)) {
+                $user->referral_code = filled($data['referral_code']) ? strtoupper(trim($data['referral_code'])) : null;
+            }
+
+            if (array_key_exists('email_verified', $data)) {
+                $user->email_verified_at = $data['email_verified'] ? ($user->email_verified_at ?? now()) : null;
+            } elseif ($user->isDirty('email')) {
+                // A new address has not been confirmed by anyone yet.
+                $user->email_verified_at = null;
+            }
+
+            if (filled($data['password'] ?? null)) {
+                $user->password = $data['password'];
+            }
+
+            $passwordChanged = $user->isDirty('password');
+            $user->save();
+
+            if ($passwordChanged) {
+                // Everyone else is signed out; an admin changing their own
+                // password keeps the session they are making the change from.
+                $user->tokens()
+                    ->when($current instanceof PersonalAccessToken && $current->tokenable_id === $user->id, fn ($q) => $q->whereKeyNot($current->getKey()))
+                    ->delete();
+            }
+
+            if (array_key_exists('credits', $data)) {
+                $delta = $data['credits'] - $user->credits;
+                if ($delta > 0) {
+                    $user->grantCredits($delta, 'Admin adjustment');
+                } elseif ($delta < 0) {
+                    $user->spendCredits(-$delta, 'Admin adjustment');
+                }
+            }
+        });
+
+        return $this->showUser($request, $user->id);
     }
 
     /** Remove a user (cascades their content). Cannot delete self or admins. */

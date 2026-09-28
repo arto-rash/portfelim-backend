@@ -73,6 +73,76 @@ class AdminConsoleTest extends TestCase
         $this->assertSame('TestBrowser/1.0', $response->json('user.last_user_agent'));
     }
 
+    public function test_admin_can_edit_a_users_account_fields(): void
+    {
+        $user = User::factory()->create(['email' => 'old@example.com', 'credits' => 20, 'email_verified_at' => now()]);
+        $user->createToken('api');
+
+        $response = $this->actingAs($this->admin(), 'sanctum')
+            ->patchJson("/api/admin/users/{$user->id}", [
+                'name' => 'New Name',
+                'email' => 'new@example.com',
+                'role' => 'staff',
+                'school' => 'School 9',
+                'organization' => null,
+                'referral_code' => 'abc123',
+                'credits' => 35,
+                'password' => 'brand-new-pass',
+            ])
+            ->assertOk();
+
+        $this->assertSame('New Name', $response->json('user.name'));
+        $this->assertSame('new@example.com', $response->json('user.email'));
+        // A changed address is unconfirmed until someone confirms it.
+        $this->assertNull($response->json('user.email_verified_at'));
+        $this->assertSame('staff', $response->json('user.role'));
+        $this->assertSame('ABC123', $response->json('user.referral_code'));
+        $this->assertSame(35, $response->json('user.credits'));
+
+        $user->refresh();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('brand-new-pass', $user->password));
+        $this->assertSame(0, $user->tokens()->count());
+        $this->assertDatabaseHas('credit_transactions', [
+            'user_id' => $user->id, 'amount' => 15, 'description' => 'Admin adjustment', 'balance_after' => 35,
+        ]);
+    }
+
+    public function test_admin_edit_is_partial_and_validated(): void
+    {
+        $user = User::factory()->create(['name' => 'Keep Me', 'credits' => 10]);
+        User::factory()->create(['email' => 'taken@example.com']);
+        $admin = $this->admin();
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/users/{$user->id}", ['email' => 'taken@example.com'])
+            ->assertJsonValidationErrors('email');
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/users/{$user->id}", ['email' => 'typo@gmail'])
+            ->assertJsonValidationErrors('email');
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/users/{$user->id}", ['credits' => 4, 'email_verified' => true])
+            ->assertOk()
+            ->assertJsonPath('user.name', 'Keep Me')
+            ->assertJsonPath('user.credits', 4);
+        $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertDatabaseHas('credit_transactions', ['user_id' => $user->id, 'amount' => -6]);
+    }
+
+    public function test_admin_cannot_remove_their_own_admin_flag_and_non_admins_cannot_edit(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/admin/users/{$admin->id}", ['is_admin' => false])
+            ->assertStatus(422);
+        $this->assertTrue($admin->fresh()->is_admin);
+
+        $other = User::factory()->create();
+        $this->actingAs(User::factory()->create(), 'sanctum')
+            ->patchJson("/api/admin/users/{$other->id}", ['name' => 'Hacked'])
+            ->assertForbidden();
+    }
+
     public function test_user_detail_reports_the_whole_account(): void
     {
         $referrer = User::factory()->create(['name' => 'Referrer']);

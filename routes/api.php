@@ -251,6 +251,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/analytics/breakdown', [AdminAnalyticsController::class, 'breakdown']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::get('/users/{id}', [AdminController::class, 'showUser']);
+        Route::patch('/users/{id}', [AdminController::class, 'updateUser']);
         Route::delete('/users/{id}', [AdminController::class, 'destroyUser']);
         Route::patch('/users/{id}/active', [AdminController::class, 'setUserActive']);
         Route::get('/jobs', [AdminController::class, 'jobs']);
