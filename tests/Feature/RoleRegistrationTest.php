@@ -40,6 +40,17 @@ class RoleRegistrationTest extends TestCase
         $this->assertSame(20, $response->json('user.credits'));
     }
 
+    public function test_registration_rejects_an_email_without_a_domain_suffix(): void
+    {
+        // "name@gmail" passes a plain RFC check (dotless domains are legal
+        // there) and the browser's type="email", so a real typo got through.
+        $this->postJson('/api/register', $this->payload(['email' => 'person@gmail']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+
+        $this->assertDatabaseMissing('users', ['email' => 'person@gmail']);
+    }
+
     public function test_staff_registration_requires_organization_and_gets_no_bonus(): void
     {
         config(['credits.signup_bonus' => 20]);

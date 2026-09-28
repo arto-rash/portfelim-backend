@@ -20,7 +20,7 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email:rfc,filter', 'max:255', 'unique:users,email'],
             // Which roles may self-register is config-driven: teacher-only
             // during the AI-first relaunch (see config/features.php).
             'role' => ['required', Rule::in(config('features.registration_roles', ['teacher']))],

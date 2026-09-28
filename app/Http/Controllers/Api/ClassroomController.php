@@ -97,7 +97,7 @@ class ClassroomController extends Controller
         $data = $request->validate([
             'roster_student_id' => ['nullable', 'integer'],
             'name' => ['required_without:roster_student_id', 'string', 'max:255'],
-            'email' => ['nullable', 'email', 'max:255'],
+            'email' => ['nullable', 'email:rfc,filter', 'max:255'],
         ]);
 
         if (! empty($data['roster_student_id'])) {

@@ -89,7 +89,7 @@ class TeacherProfileController extends Controller
             'phone' => ['nullable', 'string', 'max:40', $phoneDigits],
             'whatsapp' => ['nullable', 'string', 'max:40', $phoneDigits],
             'telegram' => ['nullable', 'string', 'max:80'],
-            'contact_email' => ['nullable', 'email', 'max:255'],
+            'contact_email' => ['nullable', 'email:rfc,filter', 'max:255'],
             'instagram' => ['nullable', 'string', 'max:120'],
             'facebook' => ['nullable', 'string', 'max:200'],
             'linkedin' => ['nullable', 'string', 'max:200'],

@@ -47,7 +47,7 @@ class SupportController extends Controller
     {
         $data = $request->validate([
             'body' => ['required', 'string', 'min:1', 'max:2000'],
-            'email' => ['nullable', 'email', 'max:255'],
+            'email' => ['nullable', 'email:rfc,filter', 'max:255'],
         ]);
 
         $thread = $this->resolveThread($request, create: true);

@@ -123,7 +123,7 @@ class OrganizationController extends Controller
         $org = $this->orgAsAdmin($request, $id);
 
         $data = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email:rfc,filter'],
         ]);
 
         $user = User::whereRaw('lower(email) = ?', [mb_strtolower($data['email'])])->first();
