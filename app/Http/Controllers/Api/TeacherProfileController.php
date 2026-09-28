@@ -7,12 +7,14 @@ use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
 use App\Models\TeacherRate;
 use App\Services\ListingService;
+use App\Support\AvatarImage;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -279,7 +281,10 @@ class TeacherProfileController extends Controller
             Storage::disk('local')->delete($profile->avatar_path);
         }
 
-        $profile->avatar_path = $request->file('file')->store('profiles/'.$request->user()->id, 'local');
+        $path = 'profiles/'.$request->user()->id.'/'.Str::random(40).'.jpg';
+        Storage::disk('local')->put($path, AvatarImage::normalize($request->file('file')->get()));
+
+        $profile->avatar_path = $path;
         $profile->save();
 
         return response()->json($profile);

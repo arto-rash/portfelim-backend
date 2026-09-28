@@ -190,6 +190,72 @@ class TeacherProfileTest extends TestCase
             ->assertJsonPath('district', null);
     }
 
+    /**
+     * An "Ultra HDR" camera JPEG: a primary image carrying hdrgm XMP, with a
+     * second (gain map) JPEG appended after it — the shape a Galaxy S24 saves.
+     */
+    private function ultraHdrJpeg(int $width, int $height): string
+    {
+        $jpeg = function (int $w, int $h): string {
+            $img = imagecreatetruecolor($w, $h);
+            imagefill($img, 0, 0, imagecolorallocate($img, 200, 120, 60));
+            ob_start();
+            imagejpeg($img);
+
+            return (string) ob_get_clean();
+        };
+
+        $xmp = "http://ns.adobe.com/xap/1.0/\0".'<x:xmpmeta><rdf:Description hdrgm:Version="1.0" hdrgm:GainMapMax="2.3"/></x:xmpmeta>';
+        $app1 = "\xFF\xE1".pack('n', strlen($xmp) + 2).$xmp;
+        $primary = $jpeg($width, $height);
+
+        return substr($primary, 0, 2).$app1.substr($primary, 2).$jpeg(64, 64);
+    }
+
+    public function test_avatar_upload_is_shrunk_and_stripped_of_the_hdr_gain_map(): void
+    {
+        Storage::fake('local');
+        $teacher = User::factory()->create();
+
+        $original = $this->ultraHdrJpeg(1348, 1858);
+        $this->assertStringContainsString('hdrgm', $original);
+        $this->assertSame(2, substr_count($original, "\xFF\xD8\xFF"));
+
+        $upload = UploadedFile::fake()->createWithContent('photo.jpg', $original);
+        $path = $this->actingAs($teacher, 'sanctum')
+            ->post('/api/teacher-profile/avatar', ['file' => $upload])
+            ->assertOk()
+            ->json('avatar_path');
+
+        $stored = Storage::disk('local')->get($path);
+        $this->assertStringEndsWith('.jpg', $path);
+        $this->assertStringNotContainsString('hdrgm', $stored);
+        $this->assertSame(1, substr_count($stored, "\xFF\xD8\xFF"), 'only the primary image survives');
+
+        [$w, $h] = getimagesizefromstring($stored);
+        $this->assertSame(512, max($w, $h));
+        $this->assertSame(371, $w);
+    }
+
+    public function test_normalize_avatars_command_rewrites_stored_originals(): void
+    {
+        Storage::fake('local');
+        $teacher = User::factory()->create();
+        Storage::disk('local')->put('profiles/1/old.jpeg', $this->ultraHdrJpeg(1000, 800));
+        $profile = TeacherProfile::create([
+            'user_id' => $teacher->id,
+            'slug' => 'hdr-teacher',
+            'avatar_path' => 'profiles/1/old.jpeg',
+        ]);
+
+        $this->artisan('avatars:normalize')->assertSuccessful();
+
+        $profile->refresh();
+        $this->assertNotSame('profiles/1/old.jpeg', $profile->avatar_path);
+        Storage::disk('local')->assertMissing('profiles/1/old.jpeg');
+        $this->assertStringNotContainsString('hdrgm', Storage::disk('local')->get($profile->avatar_path));
+    }
+
     public function test_avatar_and_cv_upload_and_delete(): void
     {
         Storage::fake('local');
