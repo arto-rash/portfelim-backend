@@ -69,6 +69,27 @@ return [
     'exclude_admins' => (bool) env('ANALYTICS_EXCLUDE_ADMINS', true),
 
     /*
+    | The team's own accounts that are not admins (second accounts, test
+    | teachers). Comma-separated user ids. Together with the admins they are
+    | the "team": dropped at ingest when signed in, and their browsers are
+    | marked so the landing site (which has no login) skips them too.
+    */
+
+    'team_user_ids' => array_values(array_filter(array_map(
+        'intval',
+        explode(',', (string) env('ANALYTICS_TEAM_USER_IDS', '')),
+    ))),
+
+    /*
+    | The day the numbers became trustworthy (Y-m-d, Baku). Before it the
+    | ingest secret was missing, so visitors were identified by Vercel's
+    | egress address and no location was recorded; the admin report says so
+    | for ranges that reach back past this date.
+    */
+
+    'accurate_since' => env('ANALYTICS_ACCURATE_SINCE'),
+
+    /*
     |--------------------------------------------------------------------------
     | Rate limit
     |--------------------------------------------------------------------------

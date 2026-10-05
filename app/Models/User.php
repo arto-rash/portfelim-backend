@@ -91,6 +91,17 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      * tokens are revoked and its profile leaves the directory, but every row
      * survives so the decision is one click from being undone.
      */
+    /**
+     * The people running the site: admins (while their exclusion is on) and
+     * the extra accounts listed in analytics.team_user_ids. Their visits are
+     * not audience, so analytics leaves them out.
+     */
+    public function isAnalyticsTeam(): bool
+    {
+        return ($this->is_admin && config('analytics.exclude_admins'))
+            || in_array($this->id, config('analytics.team_user_ids', []), true);
+    }
+
     public function isDeactivated(): bool
     {
         return $this->deactivated_at !== null;
@@ -182,6 +193,9 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         ])->values();
 
         $this->setAttribute('org_memberships', $memberships);
+        // Tells the app to mark this browser as the team's, so neither site
+        // counts it again (see PageViewTracker's setIgnored).
+        $this->setAttribute('analytics_ignore', $this->isAnalyticsTeam());
 
         return $this;
     }

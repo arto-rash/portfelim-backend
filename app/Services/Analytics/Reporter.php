@@ -62,6 +62,8 @@ final class Reporter
 
         return [
             'range' => ['from' => $from, 'to' => $to, 'days' => $days],
+            // Visitor identity and location are only exact from this day on.
+            'accurate_since' => config('analytics.accurate_since') ?: null,
             'summary' => self::summary($from, $to, $site) + ['live_visitors' => self::liveVisitors($site)],
             'previous' => self::summary($previousFrom, $previousTo, $site),
             'series' => self::series($from, $to, $site),

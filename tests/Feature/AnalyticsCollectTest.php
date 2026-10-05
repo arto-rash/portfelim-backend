@@ -204,6 +204,32 @@ class AnalyticsCollectTest extends TestCase
         $this->assertSame($admin->id, AnalyticsEvent::orderByDesc('id')->value('user_id'));
     }
 
+    public function test_listed_team_accounts_are_dropped_like_admins(): void
+    {
+        $team = User::factory()->create();
+        config(['analytics.team_user_ids' => [$team->id]]);
+
+        $this->actingAs($team, 'sanctum')->hit(['site' => 'app'])->assertNoContent();
+        $this->assertSame(0, AnalyticsEvent::count());
+
+        // /me tells the app to mark the browser, so the landing skips it too.
+        $this->actingAs($team, 'sanctum')->getJson('/api/me')->assertJsonPath('analytics_ignore', true);
+
+        $this->app['auth']->forgetGuards();
+        $teacher = User::factory()->create();
+        $this->actingAs($teacher, 'sanctum')->getJson('/api/me')->assertJsonPath('analytics_ignore', false);
+    }
+
+    public function test_server_locales_and_audit_tools_are_dropped(): void
+    {
+        $this->hit(['lang' => 'en-US@posix'])->assertNoContent();
+        $this->hit([], ['User-Agent' => self::DESKTOP.' Chrome-Lighthouse'])->assertNoContent();
+        $this->assertSame(0, AnalyticsEvent::count());
+
+        $this->hit(['lang' => 'az-AZ'])->assertNoContent();
+        $this->assertSame(1, AnalyticsEvent::count());
+    }
+
     public function test_referrer_host_is_normalised_and_own_hosts_are_dropped(): void
     {
         // Landing → app is the one internal referral worth keeping.

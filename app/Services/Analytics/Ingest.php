@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 /**
  * Turns one validated hit into an events row — or nothing.
  *
- * Drops bots and (by default) admins' own traffic, resolves the visitor
+ * Drops bots and the team's own signed-in traffic, resolves the visitor
  * hash, attaches the hit to the visitor's open session or starts a new one,
  * and normalises everything the browser sent so that the same page is one
  * key in the reports no matter how it was reached.
@@ -28,10 +28,16 @@ final class Ingest
             return null;
         }
 
+        // A POSIX locale ("en-US@posix") comes from a server environment —
+        // headless browsers on Linux boxes — never from a person's browser.
+        if (str_contains((string) ($data['lang'] ?? ''), '@posix')) {
+            return null;
+        }
+
         // The collect route is public; the bearer token, when present, is
         // still resolved so logged-in traffic is counted as such.
         $user = $request->user('sanctum');
-        if ($user?->is_admin && config('analytics.exclude_admins')) {
+        if ($user?->isAnalyticsTeam()) {
             return null;
         }
 

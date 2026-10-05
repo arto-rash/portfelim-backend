@@ -252,6 +252,14 @@ class AnalyticsReportTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_report_says_from_when_the_numbers_are_exact(): void
+    {
+        $this->report()->assertOk()->assertJsonPath('accurate_since', null);
+
+        config(['analytics.accurate_since' => '2026-10-05']);
+        $this->report()->assertJsonPath('accurate_since', '2026-10-05');
+    }
+
     public function test_range_defaults_and_validation(): void
     {
         // Today in Baku (16:00 there) and the 29 days before it.
