@@ -75,8 +75,12 @@ class TeacherOverviewTest extends TestCase
         $this->actingAs($teacher, 'sanctum')->postJson('/api/premium/activate');
         $this->actingAs($teacher, 'sanctum')->patchJson('/api/teacher-profile', [
             'headline' => 'Math teacher',
+            'phone' => '+994 50 111 22 33',
+            'subjects' => ['riyaziyyat'],
+            'grades' => ['9'],
+            'rates' => [['mode' => 'online', 'price_azn' => 20]],
             'is_public' => true,
-        ]);
+        ])->assertOk();
 
         $response = $this->actingAs($teacher, 'sanctum')->getJson('/api/teacher/overview');
 

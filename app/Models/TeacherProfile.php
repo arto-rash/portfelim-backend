@@ -52,6 +52,46 @@ class TeacherProfile extends Model
     }
 
     /** Whether the paid listing window is open. Free at launch, so publishing grants it. */
+    /**
+     * Why this profile cannot be public, keyed by the form field to fix; empty
+     * when it can. A published profile has to be usable by someone looking for
+     * a teacher: something to read, at least one subject and grade, a way to
+     * be contacted, and a price for at least one mode of teaching. An
+     * in-person mode is meaningless without a city.
+     *
+     * @return array<string, list<string>>
+     */
+    public function publishErrors(): array
+    {
+        $errors = [];
+
+        if (blank($this->headline) && blank($this->bio)) {
+            $errors['is_public'][] = trans('profile.publish_empty');
+        }
+        if (blank($this->phone)) {
+            $errors['phone'][] = trans('profile.publish_needs_phone');
+        }
+        if ($this->subjectRows->isEmpty()) {
+            $errors['subjects'][] = trans('profile.publish_needs_subject');
+        }
+        if ($this->gradeRows->isEmpty()) {
+            $errors['grades'][] = trans('profile.publish_needs_grade');
+        }
+        if ($this->rates->isEmpty()) {
+            $errors['rates'][] = trans('profile.publish_needs_rate');
+        }
+
+        $inPerson = array_intersect(
+            $this->rates->pluck('mode')->all(),
+            config('teaching.in_person_modes', []),
+        );
+        if ($inPerson !== [] && blank($this->city)) {
+            $errors['city'][] = trans('profile.publish_needs_city');
+        }
+
+        return $errors;
+    }
+
     public function isListed(): bool
     {
         return $this->listing_until?->isFuture() ?? false;

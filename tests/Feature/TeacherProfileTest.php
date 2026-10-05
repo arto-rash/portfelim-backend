@@ -85,6 +85,47 @@ class TeacherProfileTest extends TestCase
             ->assertJsonPath('is_public', true);
     }
 
+    public function test_a_refused_publish_keeps_the_edits_but_leaves_the_profile_hidden(): void
+    {
+        $teacher = User::factory()->create();
+
+        // The guard used to run after the save had committed: the teacher saw
+        // the errors, yet the empty profile was already public.
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [
+                'city' => 'baki',
+                'languages' => ['ingilis'],
+                'is_public' => true,
+            ])
+            ->assertUnprocessable();
+
+        $profile = TeacherProfile::where('user_id', $teacher->id)->sole();
+        $this->assertFalse($profile->is_public);
+        $this->assertSame('baki', $profile->city);
+        $this->assertSame(['ingilis'], $profile->languageSlugs());
+        // As a visitor: the owner may still preview their own hidden profile.
+        $this->app['auth']->forgetGuards();
+        $this->getJson("/api/public/teachers/{$profile->slug}")->assertNotFound();
+        $this->assertNull($teacher->fresh()->founding_member_no);
+    }
+
+    public function test_incomplete_public_profiles_can_be_hidden_in_bulk(): void
+    {
+        $empty = User::factory()->create();
+        TeacherProfile::create(['user_id' => $empty->id, 'slug' => 'empty', 'is_public' => true, 'city' => 'baki']);
+        $complete = User::factory()->create();
+        $this->actingAs($complete, 'sanctum')
+            ->patchJson('/api/teacher-profile', [...$this->publishable(), 'is_public' => true])
+            ->assertOk();
+
+        $this->artisan('profiles:hide-incomplete', ['--dry-run' => true])->assertSuccessful();
+        $this->assertTrue(TeacherProfile::where('slug', 'empty')->value('is_public'));
+
+        $this->artisan('profiles:hide-incomplete')->assertSuccessful();
+        $this->assertFalse(TeacherProfile::where('slug', 'empty')->value('is_public'));
+        $this->assertTrue(TeacherProfile::where('user_id', $complete->id)->value('is_public'));
+    }
+
     public function test_publishing_in_person_teaching_requires_a_city(): void
     {
         $teacher = User::factory()->create();

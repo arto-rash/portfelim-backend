@@ -111,9 +111,9 @@ class TeacherProfileController extends Controller
             $profile->district = null;
         }
 
-        // Persist the relations first so the publish guard below judges the
-        // profile as it will actually be, not as it was.
-        DB::transaction(function () use ($profile, $data) {
+        // Persist the relations first so the publish guard judges the profile
+        // as it will actually be, not as it was.
+        $publishErrors = DB::transaction(function () use ($profile, $data) {
             $profile->save();
 
             if (array_key_exists('subjects', $data) || array_key_exists('new_subjects', $data)) {
@@ -146,13 +146,26 @@ class TeacherProfileController extends Controller
             if (array_key_exists('rates', $data)) {
                 $this->syncRates($profile, $data['rates']);
             }
+
+            // The publish guard judges the profile as just saved, inside the
+            // same transaction. If it fails, the edits are kept but the profile
+            // goes (or stays) hidden: checking only after the commit used to
+            // leave an empty profile public behind the error message.
+            $profile->load(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
+            if ($profile->is_public && ($errors = $profile->publishErrors()) !== []) {
+                $profile->forceFill(['is_public' => false])->save();
+
+                return $errors;
+            }
+
+            return [];
         });
 
-        $profile->load(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
+        if ($publishErrors !== []) {
+            throw ValidationException::withMessages($publishErrors);
+        }
 
         if ($profile->is_public) {
-            $this->assertPublishable($profile);
-
             // Free at launch, so publishing opens the listing window itself.
             // Once listing is paid this becomes a check, not a grant.
             if (! $profile->isListed()) {
@@ -165,45 +178,6 @@ class TeacherProfileController extends Controller
         }
 
         return response()->json($this->payload($profile));
-    }
-
-    /**
-     * A published profile has to be usable by someone looking for a teacher:
-     * something to read, at least one subject and grade, a way to be contacted,
-     * and a price for at least one mode of teaching. An in-person mode is
-     * meaningless without a city.
-     */
-    private function assertPublishable(TeacherProfile $profile): void
-    {
-        $errors = [];
-
-        if (blank($profile->headline) && blank($profile->bio)) {
-            $errors['is_public'][] = trans('profile.publish_empty');
-        }
-        if (blank($profile->phone)) {
-            $errors['phone'][] = trans('profile.publish_needs_phone');
-        }
-        if ($profile->subjectRows->isEmpty()) {
-            $errors['subjects'][] = trans('profile.publish_needs_subject');
-        }
-        if ($profile->gradeRows->isEmpty()) {
-            $errors['grades'][] = trans('profile.publish_needs_grade');
-        }
-        if ($profile->rates->isEmpty()) {
-            $errors['rates'][] = trans('profile.publish_needs_rate');
-        }
-
-        $inPerson = array_intersect(
-            $profile->rates->pluck('mode')->all(),
-            config('teaching.in_person_modes', []),
-        );
-        if ($inPerson !== [] && blank($profile->city)) {
-            $errors['city'][] = trans('profile.publish_needs_city');
-        }
-
-        if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
-        }
     }
 
     /** Replace a pivot's whole slug set, ignoring duplicates in the input. */
