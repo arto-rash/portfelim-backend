@@ -3,7 +3,6 @@
 use App\Http\Controllers\Api\AdminAnalyticsController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminPostController;
-use App\Http\Controllers\Api\AdminSupportController;
 use App\Http\Controllers\Api\AnalyticsCollectController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClassInviteController;
@@ -32,7 +31,6 @@ use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\ResourceController;
 use App\Http\Controllers\Api\RosterController;
 use App\Http\Controllers\Api\StudentController;
-use App\Http\Controllers\Api\SupportController;
 use App\Http\Controllers\Api\TaxonomyController;
 use App\Http\Controllers\Api\TeacherDashboardController;
 use App\Http\Controllers\Api\TeacherProfileController;
@@ -61,13 +59,6 @@ Route::get('/public/taxonomy', [TaxonomyController::class, 'index']);
 
 // Public teacher directory + profiles (owners can preview unpublished ones
 // via their bearer token — resolved inside the controller).
-// Support chat, visitor side. Public: the landing has no accounts, and the
-// guest token is the credential (see SupportController). Reads are cheap and
-// polled, so they get a looser throttle than writes. Both limiters are keyed
-// by conversation rather than IP — see AppServiceProvider::registerSupportRateLimits.
-Route::get('/support/thread', [SupportController::class, 'show'])->middleware('throttle:support-read');
-Route::post('/support/thread', [SupportController::class, 'store'])->middleware('throttle:support-write');
-
 Route::get('/public/posts', [PublicPostController::class, 'index']);
 Route::get('/public/posts/{slug}', [PublicPostController::class, 'show']);
 Route::get('/public/teachers', [PublicTeacherController::class, 'index']);
@@ -260,9 +251,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/orgs', [AdminController::class, 'orgs']);
         Route::post('/orgs/{id}/plan', [AdminController::class, 'activateOrgPlan']);
         Route::delete('/orgs/{id}', [AdminController::class, 'destroyOrg']);
-        Route::get('/support/threads', [AdminSupportController::class, 'index']);
-        Route::get('/support/threads/{id}', [AdminSupportController::class, 'show']);
-        Route::post('/support/threads/{id}/reply', [AdminSupportController::class, 'reply']);
         Route::get('/posts', [AdminPostController::class, 'index']);
         Route::post('/posts', [AdminPostController::class, 'store']);
         Route::get('/posts/{id}', [AdminPostController::class, 'show']);
