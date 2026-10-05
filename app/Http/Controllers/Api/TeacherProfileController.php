@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
 use App\Models\TeacherRate;
+use App\Models\User;
+use App\Services\FoundingMembers;
 use App\Services\ListingService;
 use App\Support\AvatarImage;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -156,6 +158,10 @@ class TeacherProfileController extends Controller
             if (! $profile->isListed()) {
                 ListingService::activate($profile);
             }
+
+            // The first teachers to publish become founding teachers (a no-op
+            // for anyone who already is one, or once the spots are gone).
+            FoundingMembers::claim($request->user());
         }
 
         return response()->json($this->payload($profile));
@@ -245,6 +251,8 @@ class TeacherProfileController extends Controller
 
         return [
             ...$profile->toArray(),
+            // Read fresh: publishing may have claimed a number moments ago.
+            'founding_member_no' => User::whereKey($profile->user_id)->value('founding_member_no'),
             'subjects' => $profile->subjectSlugs(),
             'grades' => $profile->gradeSlugs(),
             'languages' => $profile->languageSlugs(),

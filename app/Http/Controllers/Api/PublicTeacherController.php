@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CustomSubject;
 use App\Models\TeacherProfile;
+use App\Services\FoundingMembers;
 use Illuminate\Contracts\Database\Query\Builder as BuilderContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -122,6 +124,18 @@ class PublicTeacherController extends Controller
         return response()->json(['contacts' => $contacts])
             // Never let a shared cache hold a phone number.
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * The founding-teacher counter for the landing banner: how many of the
+     * Teachers' Day spots are left. Cached briefly; it only moves when a
+     * teacher publishes.
+     */
+    public function foundingSpots(): JsonResponse
+    {
+        return response()->json(
+            Cache::remember('founding:spots', 60, fn () => FoundingMembers::spots()),
+        );
     }
 
     /** Published slugs for the marketing site's sitemap.xml. */

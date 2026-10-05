@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\User;
+
 /**
  * What a generation costs, in one place.
  *
@@ -24,14 +26,19 @@ final class Credits
     }
 
     /**
-     * The price to charge for a generation whose list price is $base.
+     * The price to charge $user for a generation whose list price is $base.
      *
      * Zero during the free period. Every caller already treats a zero cost as
      * "do not charge and do not gate" — a balance is never below zero, so the
      * affordability checks pass without needing to know about the flag.
      */
-    public static function cost(int $base): int
+    public static function cost(int $base, ?User $user = null): int
     {
+        // Founding teachers (Teachers' Day 2026) never pay for the AI tools.
+        if ($user?->founding_member_no) {
+            return 0;
+        }
+
         return self::free() ? 0 : max(0, $base);
     }
 }

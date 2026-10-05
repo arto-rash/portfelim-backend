@@ -72,6 +72,7 @@ Route::get('/public/posts', [PublicPostController::class, 'index']);
 Route::get('/public/posts/{slug}', [PublicPostController::class, 'show']);
 Route::get('/public/teachers', [PublicTeacherController::class, 'index']);
 Route::get('/public/teachers/sitemap', [PublicTeacherController::class, 'sitemap']);
+Route::get('/public/founding-spots', [PublicTeacherController::class, 'foundingSpots']);
 Route::get('/public/teachers/{slug}', [PublicTeacherController::class, 'show']);
 Route::get('/public/teachers/{slug}/avatar', [PublicTeacherController::class, 'avatar']);
 Route::get('/public/teachers/{slug}/cv', [PublicTeacherController::class, 'cv']);

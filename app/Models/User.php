@@ -83,6 +83,8 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'is_admin' => 'boolean',
             'deactivated_at' => 'datetime',
             'last_seen_at' => 'datetime',
+            'founding_member_at' => 'datetime',
+            'founding_welcomed_at' => 'datetime',
         ];
     }
 

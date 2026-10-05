@@ -83,7 +83,7 @@ class GradeOpenAnswersJob implements ShouldQueue
 
         // Charge on success only.
         $owner = $submission->quiz?->user;
-        $cost = Credits::cost((int) config('credits.grading_cost_per_submission', 1));
+        $cost = Credits::cost((int) config('credits.grading_cost_per_submission', 1), $owner);
         if ($owner && $cost > 0) {
             $owner->spendCredits($cost, 'AI grading – "'.($submission->quiz->title ?? 'assignment').'"');
         }

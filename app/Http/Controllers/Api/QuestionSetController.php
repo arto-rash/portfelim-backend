@@ -146,12 +146,12 @@ class QuestionSetController extends Controller
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
         ], fn ($v) => $v !== null && $v !== []);
 
+        $user = $request->user();
+
         $cost = Credits::cost(max(
             (int) config('credits.min_cost', 1),
             $total * (int) config('credits.cost_per_question', 1),
-        ));
-
-        $user = $request->user();
+        ), $user);
 
         if ($user->credits < $cost) {
             return response()->json([
@@ -265,7 +265,8 @@ class QuestionSetController extends Controller
             return response()->json(['message' => 'Only a failed generation can be retried.'], 422);
         }
 
-        $cost = (int) $set->credits_spent;
+        // A retry costs what the first try did — nothing for a founding teacher.
+        $cost = $user->founding_member_no ? 0 : (int) $set->credits_spent;
 
         if ($cost > 0 && $user->credits < $cost) {
             return response()->json([
@@ -340,7 +341,7 @@ class QuestionSetController extends Controller
         $cost = Credits::cost(max(
             (int) config('credits.min_cost', 1),
             $questions->count() * (int) config('credits.cost_per_question', 1),
-        ));
+        ), $user);
 
         if ($cost > 0 && $user->credits < $cost) {
             return response()->json([

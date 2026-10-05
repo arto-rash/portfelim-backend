@@ -187,7 +187,7 @@ class PublicQuizController extends Controller
         // skipped when the teacher can't afford it (manual grading remains).
         $hasOpenAnswers = $set->questions->contains(fn ($q) => $q->type === 'open'
             && is_string($answers[$q->id] ?? null) && trim($answers[$q->id]) !== '');
-        $gradingCost = Credits::cost((int) config('credits.grading_cost_per_submission', 1));
+        $gradingCost = Credits::cost((int) config('credits.grading_cost_per_submission', 1), $quiz->user);
 
         if ($quiz->ai_grading && $hasOpenAnswers && ($quiz->user?->credits ?? 0) >= $gradingCost) {
             $submission->update(['ai_grade_status' => QuizSubmission::AI_QUEUED]);

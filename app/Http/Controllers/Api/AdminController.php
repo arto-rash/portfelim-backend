@@ -231,6 +231,7 @@ class AdminController extends Controller
                 'has_password' => filled($user->password),
                 'created_at' => $user->created_at->toIso8601String(),
                 'updated_at' => $user->updated_at?->toIso8601String(),
+                'founding_member_no' => $user->founding_member_no,
                 'last_seen_at' => $user->last_seen_at?->toIso8601String(),
                 'last_ip' => $user->last_ip,
                 'last_user_agent' => $user->last_user_agent,

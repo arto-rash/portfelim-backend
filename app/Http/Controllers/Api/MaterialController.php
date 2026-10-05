@@ -47,7 +47,7 @@ class MaterialController extends Controller
         ]);
 
         $user = $request->user();
-        $cost = Credits::cost((int) config('credits.material_cost', 3));
+        $cost = Credits::cost((int) config('credits.material_cost', 3), $user);
 
         if ($user->credits < $cost) {
             return response()->json([
