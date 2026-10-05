@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\NewUserSignedUp;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Translation\HasLocalePreference;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'google_id', 'school', 'role', 'organization', 'password', 'credits', 'is_admin', 'referral_code', 'referred_by'])]
@@ -29,6 +31,23 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      * which the server cannot see at send time, so guessing per user is not
      * an option; one consistent language beats a coin flip.
      */
+    /**
+     * Tell the founders about every new account. Hooked on the model rather
+     * than in the sign-up endpoints so a future way in (a new provider, an
+     * admin-made account) cannot forget it. Queued and sent after commit, so
+     * sign-up never waits on SMTP and the mail sees the finished account
+     * (referrer, Google link) rather than the half-written row.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (User $user) {
+            $to = config('services.admin.signup_notify_email');
+            if (filled($to)) {
+                Notification::route('mail', $to)->notify(new NewUserSignedUp($user));
+            }
+        });
+    }
+
     public function preferredLocale(): string
     {
         return 'az';
