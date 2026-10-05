@@ -38,9 +38,12 @@ return [
     // The user promoted to admin (can manage the shared/global resource library).
     'admin' => [
         'email' => env('ADMIN_EMAIL', 'rashid.artoghrul@gmail.com'),
-        // Gets a short mail for every new account (App\Models\User::booted).
-        // Empty turns the notice off.
-        'signup_notify_email' => env('ADMIN_SIGNUP_NOTIFY_EMAIL', 'artoghrul@jabish.az'),
+        // Get a short mail for every new account (App\Models\User::booted).
+        // Comma-separated; empty turns the notice off.
+        'signup_notify_emails' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('ADMIN_SIGNUP_NOTIFY_EMAIL', 'artoghrul@jabish.az,farida@jabish.az')),
+        ))),
     ],
 
     // Teacher premium placement (top of directory searches). Display price only

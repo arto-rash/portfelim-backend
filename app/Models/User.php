@@ -41,8 +41,8 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     protected static function booted(): void
     {
         static::created(function (User $user) {
-            $to = config('services.admin.signup_notify_email');
-            if (filled($to)) {
+            $to = config('services.admin.signup_notify_emails', []);
+            if ($to !== []) {
                 // Azerbaijani like every other mail: an on-demand address has no
                 // user locale, so the footer would otherwise fall back to English.
                 Notification::route('mail', $to)->notify((new NewUserSignedUp($user))->locale('az'));

@@ -14,10 +14,10 @@ class NewUserNoticeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_a_signup_mails_the_founders(): void
+    public function test_a_signup_mails_every_founder(): void
     {
         Notification::fake();
-        config(['services.admin.signup_notify_email' => 'founders@example.com']);
+        config(['services.admin.signup_notify_emails' => ['one@example.com', 'two@example.com']]);
         User::factory()->create(['name' => 'Inviting Teacher', 'referral_code' => 'FRIEND01']);
 
         $this->postJson('/api/register', [
@@ -37,7 +37,7 @@ class NewUserNoticeTest extends TestCase
                 $mail = $n->toMail($to);
                 $text = implode(' ', $mail->introLines);
 
-                return $to->routes['mail'] === 'founders@example.com'
+                return $to->routes['mail'] === ['one@example.com', 'two@example.com']
                     && $n->user->is($user)
                     && str_contains($mail->subject, 'New Teacher')
                     && str_contains($text, 'new@example.com')
@@ -51,7 +51,7 @@ class NewUserNoticeTest extends TestCase
     public function test_an_empty_address_turns_the_notice_off(): void
     {
         Notification::fake();
-        config(['services.admin.signup_notify_email' => '']);
+        config(['services.admin.signup_notify_emails' => []]);
 
         User::factory()->create();
 
