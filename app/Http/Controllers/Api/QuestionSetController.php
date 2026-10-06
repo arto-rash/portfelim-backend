@@ -443,7 +443,13 @@ class QuestionSetController extends Controller
     }
 
     /**
-     * Save teacher edits: set metadata + a full replacement of the questions.
+     * Save teacher edits: set metadata + the full list of questions.
+     *
+     * Questions that come back with their id are updated in place; ones
+     * without (or with an id seen twice — a duplicated card) are created; the
+     * rest are deleted. Keeping ids matters: quiz answers are stored by
+     * question id, so replacing every row on save (as this used to) zeroed
+     * the score of anyone whose page was loaded before the save.
      */
     public function update(Request $request, int $id): JsonResponse
     {
@@ -453,6 +459,7 @@ class QuestionSetController extends Controller
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'language' => ['sometimes', 'required', 'string', 'max:100'],
             'questions' => ['required', 'array', 'min:1'],
+            'questions.*.id' => ['nullable', 'integer'],
             'questions.*.type' => ['required', 'in:'.implode(',', Question::TYPES)],
             'questions.*.prompt' => ['required', 'string'],
             'questions.*.passage' => ['nullable', 'string', 'max:10000'],
@@ -480,7 +487,8 @@ class QuestionSetController extends Controller
             $mcq = 0;
             $open = 0;
 
-            $set->questions()->delete();
+            $existing = $set->questions()->get()->keyBy('id');
+            $kept = [];
 
             foreach ($data['questions'] as $i => $q) {
                 $type = $q['type'];
@@ -507,7 +515,7 @@ class QuestionSetController extends Controller
 
                 $meta = array_filter($q['meta'] ?? [], fn ($v) => $v !== null && $v !== '' && $v !== []);
 
-                $set->questions()->create([
+                $attributes = [
                     'type' => $type,
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
@@ -517,8 +525,18 @@ class QuestionSetController extends Controller
                     'explanation' => $q['explanation'] ?? null,
                     'meta' => $meta !== [] ? $meta : null,
                     'points' => $q['points'] ?? 1,
-                ]);
+                ];
+
+                $id = isset($q['id']) ? (int) $q['id'] : null;
+                if ($id !== null && $existing->has($id) && ! isset($kept[$id])) {
+                    $existing[$id]->update($attributes);
+                    $kept[$id] = true;
+                } else {
+                    $kept[$set->questions()->create($attributes)->id] = true;
+                }
             }
+
+            $set->questions()->whereNotIn('id', array_keys($kept))->delete();
 
             $set->num_mcq = $mcq;
             $set->num_open = $open;
