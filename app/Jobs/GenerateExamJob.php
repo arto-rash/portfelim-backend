@@ -143,6 +143,8 @@ class GenerateExamJob implements ShouldQueue
                 'error_message' => null,
             ]);
         });
+
+        WarmMathImages::forSet($set);
     }
 
     public function failed(Throwable $e): void

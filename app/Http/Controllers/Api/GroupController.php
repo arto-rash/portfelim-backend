@@ -27,6 +27,9 @@ class GroupController extends Controller
 
         abort_if($sets->isEmpty(), 404);
 
+        // All variants' formulas in one parallel batch, before the first document.
+        $this->export->prefetchMath($sets);
+
         $tmp = tempnam(sys_get_temp_dir(), 'zip');
         $zip = new ZipArchive;
         $zip->open($tmp, ZipArchive::OVERWRITE);

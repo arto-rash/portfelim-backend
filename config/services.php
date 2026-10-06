@@ -74,6 +74,9 @@ return [
     // renderer by setting MATH_RENDER_URL (must accept a url-encoded LaTeX suffix).
     'math' => [
         'render_url' => env('MATH_RENDER_URL', 'https://latex.codecogs.com/png.image?'),
+        // Off: formulas export as their LaTeX text and nothing calls the
+        // renderer (the test suite, or an outage you want to route around).
+        'enabled' => (bool) env('MATH_RENDER_ENABLED', true),
     ],
 
     'openrouter' => [

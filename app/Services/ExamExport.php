@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\QuestionSet;
 use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
+use App\Support\MathImages;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\Element\Section;
@@ -23,15 +24,19 @@ class ExamExport
     public function pdf(QuestionSet $set, bool $answers): string
     {
         $set->loadMissing('questions');
+        $this->prefetchMath([$set]);
         $view = $answers ? 'pdf.answers' : 'pdf.test';
         $data = $answers ? ['set' => $set] : ['set' => $set, 'withAnswers' => false];
 
-        return Pdf::loadView($view, $data)->setOption('isRemoteEnabled', true)->output();
+        // Every image is embedded as a data URI (formulas, brand mark), so the
+        // PDF never needs the network — and must not wait on it.
+        return Pdf::loadView($view, $data)->setOption('isRemoteEnabled', false)->output();
     }
 
     public function docx(QuestionSet $set, bool $answers): string
     {
         $set->loadMissing('questions');
+        $this->prefetchMath([$set]);
         $phpWord = $this->buildDocx($set, $answers);
 
         $tmp = tempnam(sys_get_temp_dir(), 'docx');
@@ -40,6 +45,43 @@ class ExamExport
         @unlink($tmp);
 
         return $bytes;
+    }
+
+    /**
+     * Fetch every formula the given sets will render, in one parallel batch,
+     * before any document is built (see MathImages). Already-cached formulas
+     * cost nothing, so calling this again per document is harmless.
+     *
+     * @param  iterable<QuestionSet>  $sets
+     */
+    public function prefetchMath(iterable $sets): void
+    {
+        MathImages::prefetch(self::latexIn($sets));
+    }
+
+    /**
+     * Every formula in the sets' printable fields.
+     *
+     * @param  iterable<QuestionSet>  $sets
+     * @return list<string>
+     */
+    public static function latexIn(iterable $sets): array
+    {
+        $latex = [];
+        foreach ($sets as $set) {
+            $set->loadMissing('questions');
+            foreach ($set->questions as $q) {
+                $fields = [$q->prompt, $q->passage, $q->answer, $q->explanation];
+                foreach ((array) ($q->options ?? []) as $opt) {
+                    $fields = [...$fields, ...(is_array($opt) ? [$opt['l'] ?? '', $opt['r'] ?? ''] : [$opt])];
+                }
+                foreach ($fields as $field) {
+                    array_push($latex, ...ExamMarkup::latexIn(is_string($field) ? $field : null));
+                }
+            }
+        }
+
+        return array_values(array_unique($latex));
     }
 
     public function filename(QuestionSet $set, bool $answers, string $ext): string

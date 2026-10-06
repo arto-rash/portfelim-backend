@@ -63,6 +63,8 @@ class GenerateMaterialJob implements ShouldQueue
             'model_used' => $result['model'],
             'error_message' => null,
         ]);
+
+        WarmMathImages::forMaterial($material);
     }
 
     public function failed(Throwable $e): void

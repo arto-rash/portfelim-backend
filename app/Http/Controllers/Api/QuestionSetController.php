@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\GenerateExamJob;
 use App\Jobs\RefineExamJob;
+use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -441,6 +442,8 @@ class QuestionSetController extends Controller
             ]);
         });
 
+        WarmMathImages::forSet($set);
+
         return response()->json($set->fresh()->load('questions'));
     }
 
@@ -547,6 +550,8 @@ class QuestionSetController extends Controller
             $set->num_open = $open;
             $set->save();
         });
+
+        WarmMathImages::forSet($set);
 
         return response()->json($set->load('questions'));
     }

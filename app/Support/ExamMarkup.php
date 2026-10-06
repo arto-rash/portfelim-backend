@@ -2,7 +2,6 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\Http;
 
 /**
  * Renders the lightweight exam markup teachers type (and the AI emits) into HTML.
@@ -12,9 +11,8 @@ use Illuminate\Support\Facades\Http;
  *   _{...}   subscript     e.g.  H_{2}O       -> H<sub>2</sub>O
  *   $...$    LaTeX math     e.g.  $\frac12$    -> <img src="<renderer>">
  *
- * Sup/sub render fully offline. Only $...$ equations use the external math
- * renderer (config services.math.render_url, default CodeCogs) — swap it for a
- * self-hosted renderer later without touching anything else.
+ * Sup/sub render fully offline. Only $...$ equations become images, through
+ * MathImages (cached, prefetched in parallel by the exports).
  *
  * The web frontend mirrors this in lib/examMarkup.ts (KaTeX for the $...$ part).
  */
@@ -186,96 +184,43 @@ class ExamMarkup
         );
     }
 
-    /** @var array<string, string> per-request cache of rendered <img> tags (dedupes repeats) */
-    private static array $imgCache = [];
-
-    /**
-     * Render one LaTeX snippet to an <img> for the PDF. We fetch the formula at a
-     * HIGH dpi for crispness, then display it at 1/3 size — so the image has 3×
-     * the pixel density of its on-page size and stays sharp when printed/zoomed.
-     * The white padding CodeCogs adds is trimmed (with GD) so the image bottom is
-     * the actual ink and it sits on the text baseline; very tall formulas are
-     * capped so they can't overlap the line above. Falls back to the remote URL.
-     */
+    /** One formula as an export image (or readable text) — see MathImages. */
     private static function mathImg(string $latex): string
     {
-        if (isset(self::$imgCache[$latex])) {
-            return self::$imgCache[$latex];
-        }
-
-        $renderDpi = 300;
-        $displayDpi = 100;
-        $maxHeightPx = 22.0; // ~1.6x the body text — keeps tall formulas off the line above
-        $alt = htmlspecialchars($latex, ENT_QUOTES, 'UTF-8');
-
-        try {
-            $response = Http::connectTimeout(5)->timeout(8)->get(self::mathUrl($latex, $renderDpi));
-            if ($response->successful()) {
-                $rendered = self::trimAndSize($response->body(), $renderDpi, $displayDpi, $maxHeightPx);
-                if ($rendered !== null) {
-                    [$png, $w, $h] = $rendered;
-
-                    return self::$imgCache[$latex] = '<img class="math" style="width:'.$w.'px;height:'.$h
-                        .'px;vertical-align:-0.7em" alt="'.$alt.'" src="data:image/png;base64,'
-                        .base64_encode($png).'" />';
-                }
-            }
-        } catch (\Throwable) {
-            // fall through to the remote URL below
-        }
-
-        return self::$imgCache[$latex] = '<img class="math" alt="'.$alt.'" src="'
-            .htmlspecialchars(self::mathUrl($latex, $displayDpi), ENT_QUOTES, 'UTF-8').'" />';
+        return MathImages::img($latex);
     }
 
     /**
-     * Trim the white border from a CodeCogs PNG and compute its on-page size.
+     * Every LaTeX formula in a stored field, exactly as render() will later
+     * ask for it — so an export can prefetch them all at once.
      *
-     * @return array{string, float, float}|null [png bytes, width px, height px]
+     * @return list<string>
      */
-    private static function trimAndSize(string $bytes, int $renderDpi, int $displayDpi, float $maxHeightPx): ?array
+    public static function latexIn(?string $content): array
     {
-        $im = @imagecreatefromstring($bytes);
-        if ($im === false) {
-            return null;
+        $content = (string) $content;
+        if ($content === '') {
+            return [];
         }
-        if (! imageistruecolor($im)) {
-            imagepalettetotruecolor($im);
+        if (self::looksLikeHtml($content)) {
+            preg_match_all('/<span[^>]*\bdata-latex="([^"]*)"[^>]*>/s', self::stripCodeFences($content), $m);
+
+            return array_map(fn (string $l) => html_entity_decode($l, ENT_QUOTES, 'UTF-8'), $m[1]);
         }
+        preg_match_all('/\$(.+?)\$/s', self::normalizeMarkup($content), $m);
 
-        $cropped = @imagecropauto($im, IMG_CROP_THRESHOLD, 0.5, imagecolorallocate($im, 255, 255, 255));
-        if ($cropped !== false) {
-            imagedestroy($im);
-            $im = $cropped;
-        }
-
-        $pw = imagesx($im);
-        $ph = imagesy($im);
-        if ($pw < 1 || $ph < 1) {
-            imagedestroy($im);
-
-            return null;
-        }
-
-        ob_start();
-        imagepng($im);
-        $png = (string) ob_get_clean();
-        imagedestroy($im);
-
-        $w = $pw * $displayDpi / $renderDpi;
-        $h = $ph * $displayDpi / $renderDpi;
-        if ($h > $maxHeightPx) {
-            $w *= $maxHeightPx / $h;
-            $h = $maxHeightPx;
-        }
-
-        return [$png, round($w, 1), round($h, 1)];
+        return $m[1];
     }
 
-    private static function mathUrl(string $latex, int $dpi): string
+    /**
+     * Every formula in a markdown material, as markdownToHtml() will render it.
+     *
+     * @return list<string>
+     */
+    public static function latexInMarkdown(?string $markdown): array
     {
-        $base = (string) config('services.math.render_url', 'https://latex.codecogs.com/png.image?');
+        preg_match_all('/\$([^$\n]+)\$/', self::normalizeMarkup(self::stripCodeFences((string) $markdown)), $m);
 
-        return $base.rawurlencode('\inline\dpi{'.$dpi.'}\bg{white} '.$latex);
+        return $m[1];
     }
 }

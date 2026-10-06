@@ -112,6 +112,8 @@ class RefineExamJob implements ShouldQueue
                 'num_open' => collect($result['questions'])->where('type', 'open')->count(),
             ]);
         });
+
+        WarmMathImages::forSet($set);
     }
 
     public function failed(Throwable $e): void

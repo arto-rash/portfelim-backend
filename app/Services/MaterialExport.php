@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Material;
 use App\Support\ExamMarkup;
+use App\Support\MathImages;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\IOFactory;
@@ -16,10 +17,13 @@ class MaterialExport
 {
     public function pdf(Material $material): string
     {
+        MathImages::prefetch(ExamMarkup::latexInMarkdown($material->content));
+
+        // Formulas are embedded as data URIs (MathImages); nothing to fetch.
         return Pdf::loadView('pdf.material', [
             'material' => $material,
             'html' => ExamMarkup::markdownToHtml((string) $material->content, mathAsImages: true),
-        ])->setOption('isRemoteEnabled', true)->output();
+        ])->setOption('isRemoteEnabled', false)->output();
     }
 
     public function docx(Material $material): string
@@ -32,6 +36,7 @@ class MaterialExport
         $section->addText($material->title, ['size' => 18, 'bold' => true]);
         $section->addTextBreak();
 
+        MathImages::prefetch(ExamMarkup::latexInMarkdown($material->content));
         $html = ExamMarkup::markdownToHtml((string) $material->content, mathAsImages: true);
 
         try {
