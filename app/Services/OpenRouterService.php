@@ -789,13 +789,6 @@ PROMPT;
                 ."question types rather than making one type all-theory.\n";
         }
 
-        $standardRule = ! empty($spec['curriculum'])
-            ? '- For every question, set "standard" to the most plausible '.$spec['curriculum']
-                .' content-standard code it measures (e.g. "6.1.2." style for the Azerbaijani national curriculum'
-                .(! empty($spec['grade']) ? ', grade '.$spec['grade'] : '')
-                .'). If you cannot infer a code, use a short description of the measured outcome instead.'
-            : '- For every question, set "standard" to a short description of the learning outcome it measures.';
-
         // Three shapes: no block; a block the model writes; a block built on the
         // teacher's own text, which is attached to the user message and must come
         // back untouched so the printed exam shows exactly what they pasted.
@@ -842,13 +835,13 @@ PROMPT;
         Rules:
         {$langRule}
         {$countRule}
-        {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$exemplarRule}{$standardRule}
+        {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$exemplarRule}
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
           misconception briefly in "explanation".
-        - Set every question's "difficulty" (easy|medium|hard|olympiad), "skill" (the ability it measures, in
-          the exam language, e.g. "problem solving", "analysis"), and "minutes" (realistic time to answer, 1-15).
+        - Set every question's "difficulty" (easy|medium|hard|olympiad) and "skill" (the ability it measures,
+          in the exam language, e.g. "problem solving", "analysis").
         - Ground questions in the supplied materials. Only if the materials are insufficient, fall back to the
           teacher's topic/instructions.
         - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
@@ -1067,12 +1060,10 @@ PROMPT;
                                     'explanation' => ['type' => 'string'],
                                     'bloom' => ['type' => 'string', 'enum' => ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create']],
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
-                                    'standard' => ['type' => 'string'],
                                     'skill' => ['type' => 'string'],
-                                    'minutes' => ['type' => 'integer'],
                                     'points' => ['type' => 'integer'],
                                 ],
-                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'standard', 'skill', 'minutes', 'points'],
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points'],
                             ],
                         ],
                     ],
@@ -1273,9 +1264,7 @@ PROMPT;
             $meta = array_filter([
                 'bloom' => in_array($q['bloom'] ?? '', ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'], true) ? $q['bloom'] : null,
                 'difficulty' => in_array($q['difficulty'] ?? '', ['easy', 'medium', 'hard', 'olympiad'], true) ? $q['difficulty'] : null,
-                'standard' => isset($q['standard']) && trim((string) $q['standard']) !== '' ? mb_substr(trim($clean($q['standard'])), 0, 200) : null,
                 'skill' => isset($q['skill']) && trim((string) $q['skill']) !== '' ? mb_substr(trim($clean($q['skill'])), 0, 100) : null,
-                'minutes' => isset($q['minutes']) && (int) $q['minutes'] > 0 ? min(60, (int) $q['minutes']) : null,
                 'accept' => $type === 'fill_blank' ? ($cleanList($q['accept'] ?? []) ?: null) : null,
             ], fn ($v) => $v !== null);
 

@@ -291,10 +291,35 @@ class AssessmentEngineTest extends TestCase
         $questions = $set->fresh()->questions;
         $this->assertSame('matching', $questions[0]->type);
         $this->assertSame([['l' => 'A', 'r' => '1'], ['l' => 'B', 'r' => '2']], $questions[0]->options);
-        $this->assertSame('6.1.2.', $questions[0]->meta['standard']);
+        // "standard" and "minutes" are retired: an old client sending them is ignored.
+        $this->assertSame(['bloom' => 'understand', 'difficulty' => 'easy'], $questions[0]->meta);
         $this->assertSame('fill_blank', $questions[1]->type);
         $this->assertSame('A short science passage.', $questions[1]->passage);
         $this->assertSame(['H2O'], $questions[1]->meta['accept']);
+    }
+
+    public function test_retire_migration_clears_stored_standard_and_minutes(): void
+    {
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create([
+            'user_id' => $teacher->id, 'title' => 'Old', 'language' => 'English',
+            'num_mcq' => 1, 'num_open' => 0, 'status' => 'completed', 'credits_spent' => 0,
+            'previous_questions' => [['type' => 'mcq', 'prompt' => 'Was?', 'meta' => ['bloom' => 'apply', 'minutes' => 4]]],
+        ]);
+        $q = $set->questions()->create([
+            'type' => 'mcq', 'position' => 1, 'prompt' => '2+2?', 'options' => ['3', '4'], 'answer' => '4', 'points' => 1,
+            'meta' => ['bloom' => 'remember', 'standard' => '6.1.2.', 'minutes' => 2],
+        ]);
+        $bare = $set->questions()->create([
+            'type' => 'mcq', 'position' => 2, 'prompt' => '3+3?', 'options' => ['6', '7'], 'answer' => '6', 'points' => 1,
+            'meta' => ['standard' => '6.1.3.'],
+        ]);
+
+        (require database_path('migrations/2026_10_06_120000_retire_question_standard_and_minutes.php'))->up();
+
+        $this->assertSame(['bloom' => 'remember'], $q->fresh()->meta);
+        $this->assertNull($bare->fresh()->meta);
+        $this->assertSame(['bloom' => 'apply'], $set->fresh()->previous_questions[0]['meta']);
     }
 
     public function test_update_rejects_unknown_type(): void

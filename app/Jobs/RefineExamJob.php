@@ -59,9 +59,7 @@ class RefineExamJob implements ShouldQueue
             'explanation' => $q->explanation ?? '',
             'bloom' => $q->meta['bloom'] ?? '',
             'difficulty' => $q->meta['difficulty'] ?? '',
-            'standard' => $q->meta['standard'] ?? '',
             'skill' => $q->meta['skill'] ?? '',
-            'minutes' => $q->meta['minutes'] ?? 0,
             'points' => $q->points,
         ])->all();
 

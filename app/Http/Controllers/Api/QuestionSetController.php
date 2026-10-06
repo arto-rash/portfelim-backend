@@ -12,6 +12,7 @@ use App\Services\ResourceExtractor;
 use App\Support\Credits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -425,7 +426,8 @@ class QuestionSetController extends Controller
                     'options' => $q['options'] ?? [],
                     'answer' => $q['answer'] ?? '',
                     'explanation' => $q['explanation'] ?? null,
-                    'meta' => $q['meta'] ?? null,
+                    // A snapshot from before the fields were retired may still carry them.
+                    'meta' => Arr::except($q['meta'] ?? [], ['standard', 'minutes']) ?: null,
                     'points' => (int) ($q['points'] ?? 1),
                 ]);
             }
@@ -470,9 +472,7 @@ class QuestionSetController extends Controller
             'questions.*.meta' => ['nullable', 'array'],
             'questions.*.meta.bloom' => ['nullable', 'in:remember,understand,apply,analyze,evaluate,create'],
             'questions.*.meta.difficulty' => ['nullable', 'in:easy,medium,hard,olympiad'],
-            'questions.*.meta.standard' => ['nullable', 'string', 'max:200'],
             'questions.*.meta.skill' => ['nullable', 'string', 'max:100'],
-            'questions.*.meta.minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
             'questions.*.meta.accept' => ['nullable', 'array'],
             'questions.*.meta.accept.*' => ['string', 'max:500'],
             'questions.*.points' => ['nullable', 'integer', 'min:1'],
@@ -513,7 +513,12 @@ class QuestionSetController extends Controller
                     ), fn ($o) => $o !== null && $o !== ''));
                 }
 
-                $meta = array_filter($q['meta'] ?? [], fn ($v) => $v !== null && $v !== '' && $v !== []);
+                // "standard" and "minutes" were retired (2026-10-06); an older
+                // client may still send them, so they are dropped here.
+                $meta = array_filter(
+                    Arr::except($q['meta'] ?? [], ['standard', 'minutes']),
+                    fn ($v) => $v !== null && $v !== '' && $v !== [],
+                );
 
                 $attributes = [
                     'type' => $type,
