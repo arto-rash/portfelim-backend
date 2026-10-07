@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdminAnalyticsController;
+use App\Http\Controllers\Api\AdminUserContentController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminPostController;
 use App\Http\Controllers\Api\AnalyticsCollectController;
@@ -104,6 +105,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/email/resend', [EmailVerificationController::class, 'resend'])
         ->middleware('throttle:3,60');
     Route::patch('/profile', [ProfileController::class, 'update']);
+    Route::post('/impersonation/stop', [AdminUserContentController::class, 'stopImpersonation']);
 
     // Teacher features: exam generation, resources, credits, quiz management.
     Route::middleware('role:teacher')->group(function () {
@@ -242,6 +244,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/analytics', [AdminAnalyticsController::class, 'index']);
         Route::get('/analytics/breakdown', [AdminAnalyticsController::class, 'breakdown']);
         Route::get('/analytics/utm-visits', [AdminAnalyticsController::class, 'utmVisits']);
+        Route::get('/users/{id}/content', [AdminUserContentController::class, 'content']);
+        Route::patch('/users/{id}/teacher-profile', [AdminUserContentController::class, 'updateTeacherProfile']);
+        Route::post('/users/{id}/impersonate', [AdminUserContentController::class, 'impersonate']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::get('/users/{id}', [AdminController::class, 'showUser']);
         Route::patch('/users/{id}', [AdminController::class, 'updateUser']);

@@ -82,7 +82,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Event::listen(TokenAuthenticated::class, function (TokenAuthenticated $event) {
             $user = $event->token->tokenable;
-            if (! $user instanceof User) {
+            // An admin's "log in as" session is not the user being active.
+            if (! $user instanceof User || str_starts_with((string) $event->token->name, User::IMPERSONATION_TOKEN)) {
                 return;
             }
 

@@ -44,7 +44,7 @@ final class Ingest
         // The collect route is public; the bearer token, when present, is
         // still resolved so logged-in traffic is counted as such.
         $user = $request->user('sanctum');
-        if ($user?->isAnalyticsTeam()) {
+        if ($user?->isAnalyticsTeam() || $user?->impersonatorId() !== null) {
             return null;
         }
 

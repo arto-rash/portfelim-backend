@@ -119,6 +119,23 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      * the extra accounts listed in analytics.team_user_ids. Their visits are
      * not audience, so analytics leaves them out.
      */
+    /** Name prefix of the tokens an admin gets from "log in as this user". */
+    public const IMPERSONATION_TOKEN = 'impersonation:';
+
+    /**
+     * The admin behind this request when it is a "log in as" session, else
+     * null. Read off the token's name, so it needs no extra column.
+     */
+    public function impersonatorId(): ?int
+    {
+        $token = $this->currentAccessToken();
+        $name = is_object($token) ? (string) ($token->name ?? '') : '';
+
+        return str_starts_with($name, self::IMPERSONATION_TOKEN)
+            ? (int) substr($name, strlen(self::IMPERSONATION_TOKEN))
+            : null;
+    }
+
     public function isAnalyticsTeam(): bool
     {
         return ($this->is_admin && config('analytics.exclude_admins'))
@@ -217,8 +234,13 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
 
         $this->setAttribute('org_memberships', $memberships);
         // Tells the app to mark this browser as the team's, so neither site
-        // counts it again (see PageViewTracker's setIgnored).
-        $this->setAttribute('analytics_ignore', $this->isAnalyticsTeam());
+        // counts it again (see PageViewTracker's setIgnored). An admin
+        // viewing as this user is the team too.
+        $impersonator = $this->impersonatorId();
+        $this->setAttribute('analytics_ignore', $this->isAnalyticsTeam() || $impersonator !== null);
+        $this->setAttribute('impersonated_by', $impersonator !== null
+            ? User::query()->select(['id', 'name'])->find($impersonator)?->only(['id', 'name'])
+            : null);
 
         return $this;
     }
