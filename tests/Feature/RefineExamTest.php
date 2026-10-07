@@ -172,6 +172,24 @@ class RefineExamTest extends TestCase
         $this->assertSame('Hamısı', $mcqs->last()->answer);
     }
 
+    public function test_options_written_as_bare_latex_are_marked_as_maths(): void
+    {
+        $teacher = User::factory()->create(['credits' => 50]);
+        $set = $this->completedSet($teacher);
+        $set->update(['status' => QuestionSet::STATUS_PROCESSING]);
+        $this->fakeAi([
+            ['type' => 'mcq', 'prompt' => 'Kökləri tapın', 'options' => ['x_{1}=2, x_{2}=5', '\\sqrt{9}', 'Kökü yoxdur', '$x=3$'], 'answer' => 'x_{1}=2, x_{2}=5'],
+            ['type' => 'mcq', 'prompt' => 'Hansı doğrudur?', 'options' => ['a > 0 olduqda', 'x^2 həmişə müsbətdir', 'Heç biri'], 'answer' => 'Heç biri'],
+        ]);
+
+        RefineExamJob::dispatchSync($set->id, 'Again', 2);
+
+        [$roots, $prose] = $set->refresh()->questions()->orderBy('position')->get();
+        $this->assertEqualsCanonicalizing(['$x_{1}=2, x_{2}=5$', '$\\sqrt{9}$', 'Kökü yoxdur', '$x=3$'], $roots->options);
+        $this->assertSame('$x_{1}=2, x_{2}=5$', $roots->answer);
+        $this->assertEqualsCanonicalizing(['a > 0 olduqda', 'x^2 həmişə müsbətdir', 'Heç biri'], $prose->options);
+    }
+
     public function test_a_failed_refine_keeps_the_exam_refunds_and_explains(): void
     {
         $teacher = User::factory()->create(['credits' => 10]);

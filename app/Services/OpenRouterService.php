@@ -1173,6 +1173,29 @@ PROMPT;
     }
 
     /**
+     * A formula the model forgot to put in $…$, as an option like
+     * "x_{1}=2, x_{2}=5", would show its LaTeX source in the editor and the
+     * exports. Wrapped when it is plainly maths — LaTeX markup and no words —
+     * and left alone when it is prose ("Kökü yoxdur") or already marked.
+     */
+    private static function wrapBareMath(string $text): string
+    {
+        $text = trim($text);
+        if ($text === '' || str_contains($text, '$') || str_contains($text, '<')) {
+            return $text;
+        }
+        if (preg_match('/\\\\[a-zA-Z]+|[_^]\{|[A-Za-z0-9)][_^][A-Za-z0-9]/', $text) !== 1) {
+            return $text;
+        }
+        // Words of three letters or more, once commands are gone, mean prose.
+        if (preg_match('/\p{L}{3,}/u', (string) preg_replace('/\\\\[a-zA-Z]+/', '', $text)) === 1) {
+            return $text;
+        }
+
+        return '$'.$text.'$';
+    }
+
+    /**
      * Where each multiple-choice answer goes: dealt evenly over the letters
      * within the exam, in random order, the way a careful teacher lays out a
      * test. Models put the right option first far more often than not — one
@@ -1260,6 +1283,8 @@ PROMPT;
                     if (count($options) < 2) {
                         continue 2;
                     }
+                    $options = array_map(self::wrapBareMath(...), $options);
+                    $answer = self::wrapBareMath($answer);
                     if (! in_array($answer, $options, true)) {
                         $answer = $options[0];
                     }
