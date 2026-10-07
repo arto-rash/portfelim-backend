@@ -230,6 +230,21 @@ class AnalyticsCollectTest extends TestCase
         $this->assertSame(1, AnalyticsEvent::count());
     }
 
+    public function test_meta_ad_crawlers_are_dropped_by_their_network(): void
+    {
+        config(['analytics.secret' => 'shared']);
+        $from = fn (string $ip) => ['X-Analytics-Secret' => 'shared', 'X-Analytics-Ip' => $ip];
+
+        // Meta checking an ad's link, dressed as an Android phone, over v4 and v6.
+        $this->hit(['utm_medium' => 'paid'], $from('173.252.107.4') + ['User-Agent' => self::ANDROID])->assertNoContent();
+        $this->hit(['utm_medium' => 'paid'], $from('2a03:2880:20ff:1::face:b00c'))->assertNoContent();
+        $this->assertSame(0, AnalyticsEvent::count());
+
+        // A person who tapped the ad, on their own connection.
+        $this->hit(['utm_medium' => 'paid'], $from('5.191.20.11') + ['User-Agent' => self::ANDROID])->assertNoContent();
+        $this->assertSame(1, AnalyticsEvent::count());
+    }
+
     public function test_referrer_host_is_normalised_and_own_hosts_are_dropped(): void
     {
         // Landing → app is the one internal referral worth keeping.

@@ -11,7 +11,8 @@ use Illuminate\Support\Str;
 /**
  * Turns one validated hit into an events row — or nothing.
  *
- * Drops bots and the team's own signed-in traffic, resolves the visitor
+ * Drops bots (by agent, and Meta's ad crawlers by network) and the team's
+ * own signed-in traffic, resolves the visitor
  * hash, attaches the hit to the visitor's open session or starts a new one,
  * and normalises everything the browser sent so that the same page is one
  * key in the reports no matter how it was reached.
@@ -34,6 +35,12 @@ final class Ingest
             return null;
         }
 
+        // Ad platforms' link checkers pass for phones; their address doesn't.
+        $client = ClientResolver::resolve($request);
+        if (CrawlerNetworks::isCrawler($client['ip'])) {
+            return null;
+        }
+
         // The collect route is public; the bearer token, when present, is
         // still resolved so logged-in traffic is counted as such.
         $user = $request->user('sanctum');
@@ -43,7 +50,6 @@ final class Ingest
 
         $site = (string) $data['site'];
         $event = (string) ($data['event'] ?? 'pageview');
-        $client = ClientResolver::resolve($request);
         $hash = VisitorHasher::hash($site, $client['ip'], $ua);
         $now = now();
         $agent = UserAgentParser::parse($ua);
