@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Highlight\Highlighter;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -119,6 +120,67 @@ final class CodeMarkup
     public static function without(string $source): string
     {
         return (string) preg_replace("/\x00C\d+\x00/", ' ', self::extract($source, $slots));
+    }
+
+    /**
+     * Names in code made ASCII, the way programmers write them: siyahı ->
+     * siyahi, cəm -> cem, сумма -> summa. Only the code's own names change;
+     * string literals and comments keep any alphabet, and the text around
+     * the code is untouched. The prompt asks for this — this makes it so.
+     */
+    public static function asciiNames(string $source): string
+    {
+        if (! str_contains($source, '`') || ! preg_match('/[^\x00-\x7F]/', $source)) {
+            return $source;
+        }
+
+        $text = self::extract($source, $slots);
+
+        return (string) preg_replace_callback('/\x00C(\d+)\x00/', function (array $m) use ($slots): string {
+            $slot = $slots[(int) $m[1]];
+            $code = self::asciiCode($slot['code']);
+
+            return $code === $slot['code'] ? $slot['raw'] : str_replace($slot['code'], $code, $slot['raw']);
+        }, $text);
+    }
+
+    private static function asciiCode(string $code): string
+    {
+        // Strings and comments are kept whole; everything between them is code.
+        $parts = preg_split(
+            '/("(?:\\\\.|[^"\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\n])*\'|#[^\n]*|\/\/[^\n]*|--[^\n]*)/u',
+            $code, -1, PREG_SPLIT_DELIM_CAPTURE,
+        ) ?: [$code];
+
+        $renamed = [];
+        $rename = function (array $w) use (&$renamed): string {
+            if (! preg_match('/[^\x00-\x7F]/', $w[0])) {
+                return $w[0];
+            }
+
+            return $renamed[$w[0]] = Str::ascii($w[0]);
+        };
+
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $parts[$i] = (string) preg_replace_callback('/[\p{L}_][\p{L}\p{N}_]*/u', $rename, $part);
+            }
+        }
+
+        // An f-string's {name} is code inside the string: it follows the rename.
+        if ($renamed !== []) {
+            foreach ($parts as $i => $part) {
+                if ($i % 2 === 1 && str_contains($part, '{')) {
+                    $parts[$i] = (string) preg_replace_callback('/\{[^{}]*\}/u', fn (array $b): string => (string) preg_replace_callback(
+                        '/[\p{L}_][\p{L}\p{N}_]*/u',
+                        fn (array $w): string => $renamed[$w[0]] ?? $w[0],
+                        $b[0],
+                    ), $part);
+                }
+            }
+        }
+
+        return implode('', $parts);
     }
 
     public static function block(string $code, ?string $lang): string

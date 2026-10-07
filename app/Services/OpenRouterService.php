@@ -28,7 +28,11 @@ class OpenRouterService
         .'php) and real indentation (4 spaces), with line breaks as \n in the JSON string. Short code inside a '
         .'sentence or an option – a name, call or expression like `len(xs)` or `x // 2` – goes in single backticks. '
         .'An option that is a whole line of code is in backticks too, and the "answer" copies it verbatim, backticks '
-        .'included. Never use backticks for anything that is not code, and never in a fill-in-the-blank "answer".';
+        .'included. Never use backticks for anything that is not code, and never in a fill-in-the-blank "answer". '
+        .'Write code the way programmers do: names of variables, functions, parameters and classes use only English '
+        .'letters a-z, digits and _ – English words (total, numbers, greet) or the exam language without its special '
+        .'letters (cem, eded, siyahi – never cəm, ədəd, siyahı). Text inside string literals and comments may be in '
+        .'any language and alphabet (Azerbaijani, Cyrillic…), e.g. print("Salam, " + ad).';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -1298,7 +1302,7 @@ PROMPT;
 
             $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
-            $clean = fn ($v) => CodeMarkup::unwrap((string) $v);
+            $clean = fn ($v) => CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v));
             $cleanList = fn ($arr) => array_values(array_filter(
                 array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
                 fn ($o) => $o !== '',

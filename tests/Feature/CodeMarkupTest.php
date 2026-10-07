@@ -118,6 +118,18 @@ class CodeMarkupTest extends TestCase
         Http::assertSent(fn ($request) => str_contains(json_encode($request->data()), 'fenced block'));
     }
 
+    public function test_names_in_code_are_ascii_while_strings_and_comments_keep_any_alphabet(): void
+    {
+        $source = "Siyahı nədir?\n```python\nsiyahı = ['alma', \"Əli\"]  # meyvə siyahısı\nfor ədəd in siyahı:\n    print(f\"Salam, {ədəd}! сумма\")\n```\nVə `len(siyahı)`?";
+
+        $this->assertSame(
+            "Siyahı nədir?\n```python\nsiyahi = ['alma', \"Əli\"]  # meyvə siyahısı\nfor eded in siyahi:\n    print(f\"Salam, {eded}! сумма\")\n```\nVə `len(siyahi)`?",
+            CodeMarkup::asciiNames($source),
+        );
+        $this->assertSame('`summa = 0`', CodeMarkup::asciiNames('`сумма = 0`'));
+        $this->assertSame('Kod yoxdur, siyahı sözdür.', CodeMarkup::asciiNames('Kod yoxdur, siyahı sözdür.'));
+    }
+
     public function test_a_typed_answer_matches_with_or_without_backticks(): void
     {
         $q = new Question(['type' => 'fill_blank', 'prompt' => '____', 'answer' => '`len`', 'options' => []]);
