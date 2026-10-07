@@ -13,6 +13,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -88,31 +89,40 @@ class GenerateExamJob implements ShouldQueue
             );
         }
 
+        $spec = [
+            'language' => $this->requestedLanguage,
+            'counts' => $counts,
+            'bloom' => $blueprint['bloom'] ?? null,
+            'practice_pct' => $blueprint['practice_pct'] ?? null,
+            'use_passage' => (bool) ($blueprint['use_passage'] ?? false),
+            // Teacher-supplied reading text, and how many of the questions
+            // hang off it. Both absent means the model writes its own.
+            'passage_text' => $blueprint['passage_text'] ?? null,
+            'passage_count' => isset($blueprint['passage_count'])
+                ? min((int) $blueprint['passage_count'], array_sum($counts))
+                : null,
+            'subject' => $set->subject,
+            'grade' => $set->grade,
+            'curriculum' => $set->curriculum,
+            'assessment_type' => $set->assessment_type,
+            'difficulty' => $set->difficulty,
+            'topic' => $set->title,
+            'instructions' => $set->instructions,
+            'curriculum_context' => $curriculumContext,
+            'exemplars' => $exemplars,
+        ];
+
         try {
-            $result = $ai->generateQuestions($set->documents, [
-                'language' => $this->requestedLanguage,
-                'counts' => $counts,
-                'bloom' => $blueprint['bloom'] ?? null,
-                'practice_pct' => $blueprint['practice_pct'] ?? null,
-                'use_passage' => (bool) ($blueprint['use_passage'] ?? false),
-                // Teacher-supplied reading text, and how many of the questions
-                // hang off it. Both absent means the model writes its own.
-                'passage_text' => $blueprint['passage_text'] ?? null,
-                'passage_count' => isset($blueprint['passage_count'])
-                    ? min((int) $blueprint['passage_count'], array_sum($counts))
-                    : null,
-                'subject' => $set->subject,
-                'grade' => $set->grade,
-                'curriculum' => $set->curriculum,
-                'assessment_type' => $set->assessment_type,
-                'difficulty' => $set->difficulty,
-                'topic' => $set->title,
-                'instructions' => $set->instructions,
-                'curriculum_context' => $curriculumContext,
-                'exemplars' => $exemplars,
-            ]);
+            $result = $ai->generateQuestions($set->documents, $spec);
         } catch (Throwable $e) {
             $this->failSet($set, $e->getMessage());
+
+            return;
+        }
+
+        $questions = $this->matchMix($ai, $set, $spec, $result['questions'], $counts);
+        if ($questions === []) {
+            $this->failSet($set, 'The model returned no usable questions.');
 
             return;
         }
@@ -121,8 +131,8 @@ class GenerateExamJob implements ShouldQueue
             ? ($result['language'] ?: 'English')
             : $this->requestedLanguage;
 
-        DB::transaction(function () use ($set, $result, $language) {
-            foreach ($result['questions'] as $i => $q) {
+        DB::transaction(function () use ($set, $result, $language, $questions) {
+            foreach ($questions as $i => $q) {
                 $set->questions()->create([
                     'type' => $q['type'],
                     'position' => $i + 1,
@@ -136,15 +146,104 @@ class GenerateExamJob implements ShouldQueue
                 ]);
             }
 
+            $produced = array_count_values(array_column($questions, 'type'));
             $set->update([
                 'status' => QuestionSet::STATUS_COMPLETED,
                 'language' => $language,
                 'model_used' => $result['model'],
                 'error_message' => null,
+                // What was actually saved, which the editor and admin read.
+                'num_mcq' => $produced['mcq'] ?? 0,
+                'num_open' => $produced['open'] ?? 0,
+                'blueprint' => array_merge($set->blueprint ?? [], ['produced_counts' => $produced]),
             ]);
         });
 
         WarmMathImages::forSet($set);
+    }
+
+    /**
+     * Hold the generated questions to the decided mix. The model can return
+     * more of a type than asked (the extras go, keeping the first ones) or
+     * fewer — including questions normalisation dropped as malformed. A
+     * shortfall gets one top-up call for just the missing ones; if that fails
+     * too, the exam is kept with what there is rather than failed.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array<string, int>  $counts
+     * @return list<array<string, mixed>>
+     */
+    private function matchMix(OpenRouterService $ai, QuestionSet $set, array $spec, array $questions, array $counts): array
+    {
+        $kept = $this->upTo($questions, $counts);
+        $missing = $this->missing($kept, $counts);
+
+        if ($missing !== []) {
+            try {
+                $topUp = $ai->generateQuestions($set->documents, array_merge($spec, [
+                    'counts' => $missing,
+                    'avoid_prompts' => array_column($kept, 'prompt'),
+                    // The reading block, if any, is already in the first pass.
+                    'use_passage' => false,
+                    'passage_text' => null,
+                    'passage_count' => null,
+                ]));
+                $kept = array_merge($kept, $this->upTo($topUp['questions'], $missing));
+                // Deal the answer letters over the whole exam again, not per call.
+                $kept = OpenRouterService::dealAnswerPositions($kept);
+            } catch (Throwable $e) {
+                Log::warning('exam mix: top-up failed', ['set' => $set->id, 'missing' => $missing, 'error' => $e->getMessage()]);
+            }
+
+            $still = $this->missing($kept, $counts);
+            if ($still !== []) {
+                Log::warning('exam mix: kept short', ['set' => $set->id, 'missing' => $still]);
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * At most $counts[type] questions of each type, in their order; types
+     * that were not asked for are left out.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array<string, int>  $counts
+     * @return list<array<string, mixed>>
+     */
+    private function upTo(array $questions, array $counts): array
+    {
+        $taken = [];
+        $out = [];
+        foreach ($questions as $q) {
+            $type = (string) ($q['type'] ?? '');
+            if (($taken[$type] ?? 0) < ($counts[$type] ?? 0)) {
+                $taken[$type] = ($taken[$type] ?? 0) + 1;
+                $out[] = $q;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array<string, int>  $counts
+     * @return array<string, int> type => how many more are needed
+     */
+    private function missing(array $questions, array $counts): array
+    {
+        $have = array_count_values(array_column($questions, 'type'));
+        $need = [];
+        foreach ($counts as $type => $want) {
+            $short = $want - ($have[$type] ?? 0);
+            if ($short > 0) {
+                $need[$type] = $short;
+            }
+        }
+
+        return $need;
     }
 
     public function failed(Throwable $e): void

@@ -9,6 +9,7 @@ use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
+use App\Services\QuestionMixResolver;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
 use Illuminate\Http\JsonResponse;
@@ -110,6 +111,14 @@ class QuestionSetController extends Controller
             ]);
         }
 
+        // The teacher's own words decide the mix when they set one ("25 sual:
+        // 15 qapalı, 10 açıq", "bütün suallar test olsun") — over the form's
+        // automatic or hand-edited balance. Read once, so every variant agrees.
+        $requestedCounts = $counts;
+        $mix = app(QuestionMixResolver::class)->resolve($data['instructions'] ?? null, $counts, $maxQuestions);
+        $counts = $mix['counts'];
+        $total = array_sum($counts);
+
         $bloom = collect($data['bloom'] ?? [])
             ->only(['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'])
             ->map(fn ($n) => (int) $n)
@@ -137,6 +146,8 @@ class QuestionSetController extends Controller
 
         $blueprint = array_filter([
             'counts' => $counts,
+            'counts_source' => $mix['source'] === 'instructions' ? 'instructions' : null,
+            'requested_counts' => $mix['source'] === 'instructions' ? $requestedCounts : null,
             'bloom' => $bloom ?: null,
             // isset(), not truthiness: 0 is a real choice ("fully theoretical")
             // and must survive the filter below.

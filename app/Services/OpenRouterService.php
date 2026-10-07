@@ -833,6 +833,9 @@ PROMPT;
         syllabus, or a PDF) together with their instructions.
 
         Rules:
+        - The teacher's instructions (in the user message) are authoritative: where they conflict with anything
+          else in this brief – difficulty, cognitive levels, topics, style, wording – follow the instructions.
+          The question-type mix below has already been set from them.
         {$langRule}
         {$countRule}
         {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$exemplarRule}
@@ -875,7 +878,13 @@ PROMPT;
         }
 
         if (! empty($spec['instructions'])) {
-            $intro .= "\n\nTeacher's additional instructions:\n".$spec['instructions'];
+            $intro .= "\n\nTeacher's instructions (these take priority over everything else):\n".$spec['instructions'];
+        }
+
+        // A top-up for questions the first pass fell short on: new ones only.
+        if (! empty($spec['avoid_prompts'])) {
+            $intro .= "\n\nThese questions are already in the exam. Write NEW ones – do not repeat, translate or rephrase any of them:\n- "
+                .implode("\n- ", array_map(fn ($p) => mb_substr(strip_tags((string) $p), 0, 300), $spec['avoid_prompts']));
         }
 
         if ($documents->isEmpty() && empty($spec['curriculum_context'])) {

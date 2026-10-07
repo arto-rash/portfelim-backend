@@ -209,10 +209,11 @@ class PassageBlockTest extends TestCase
 
         $seen = null;
         $ai = $this->mock(OpenRouterService::class);
+        // The empty answer triggers the shortfall top-up too; the first call is the one with the passage.
         $ai->shouldReceive('generateQuestions')
-            ->once()
+            ->atLeast()->once()
             ->andReturnUsing(function ($documents, $spec) use (&$seen) {
-                $seen = $spec;
+                $seen ??= $spec;
 
                 return ['model' => 'test-model', 'language' => 'Azerbaijani', 'questions' => []];
             });
