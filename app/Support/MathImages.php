@@ -218,7 +218,60 @@ final class MathImages
         imagepng($im);
         imagedestroy($im);
 
-        return (string) ob_get_clean();
+        $png = (string) ob_get_clean();
+
+        return self::compact($png) ?? $png;
+    }
+
+    /**
+     * The same image as an 8-bit greyscale palette PNG, when it is one.
+     *
+     * The renderer draws black ink with grey antialiasing on white, but sends
+     * it as 24-bit colour: three identical bytes per pixel. When every pixel
+     * really is grey (r = g = b) and opaque, a 256-grey palette holds each
+     * value exactly — the pixels are untouched, the file is about a third.
+     * Anything with colour or transparency is returned as it was (null).
+     */
+    public static function compact(string $png): ?string
+    {
+        $im = @imagecreatefromstring($png);
+        if ($im === false) {
+            return null;
+        }
+        if (! imageistruecolor($im)) {
+            imagedestroy($im);
+
+            return null;
+        }
+
+        $w = imagesx($im);
+        $h = imagesy($im);
+        $grey = imagecreate($w, $h);
+        for ($v = 0; $v < 256; $v++) {
+            imagecolorallocate($grey, $v, $v, $v); // palette index == grey value
+        }
+
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $c = imagecolorat($im, $x, $y);
+                $r = ($c >> 16) & 0xFF;
+                if ($r !== (($c >> 8) & 0xFF) || $r !== ($c & 0xFF) || ($c >> 24) & 0x7F) {
+                    imagedestroy($im);
+                    imagedestroy($grey);
+
+                    return null;
+                }
+                imagesetpixel($grey, $x, $y, $r);
+            }
+        }
+        imagedestroy($im);
+
+        ob_start();
+        imagepng($grey, null, 9);
+        imagedestroy($grey);
+        $out = (string) ob_get_clean();
+
+        return strlen($out) < strlen($png) ? $out : null;
     }
 
     /**

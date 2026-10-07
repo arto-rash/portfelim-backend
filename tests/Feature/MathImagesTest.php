@@ -152,6 +152,57 @@ class MathImagesTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_a_grey_formula_is_stored_compact_with_the_same_pixels(): void
+    {
+        // Ink with many grey levels, like a renderer's antialiased edges.
+        mt_srand(7);
+        $im = imagecreatetruecolor(90, 40);
+        for ($x = 0; $x < 90; $x++) {
+            for ($y = 0; $y < 40; $y++) {
+                $v = mt_rand(0, 255);
+                imagesetpixel($im, $x, $y, imagecolorallocate($im, $v, $v, $v));
+            }
+        }
+        ob_start();
+        imagepng($im);
+        $png = (string) ob_get_clean();
+
+        $small = MathImages::compact($png);
+
+        $this->assertNotNull($small);
+        $this->assertLessThan(strlen($png), strlen($small));
+        $back = imagecreatefromstring($small);
+        $this->assertFalse(imageistruecolor($back));
+        foreach ([[5, 5], [20, 20], [50, 20], [70, 35]] as [$x, $y]) {
+            $want = imagecolorat($im, $x, $y) & 0xFF;
+            $got = imagecolorsforindex($back, imagecolorat($back, $x, $y));
+            $this->assertSame([$want, $want, $want], [$got['red'], $got['green'], $got['blue']]);
+        }
+    }
+
+    public function test_a_coloured_image_is_left_as_it_is(): void
+    {
+        $im = imagecreatetruecolor(20, 20);
+        imagefill($im, 0, 0, imagecolorallocate($im, 255, 255, 255));
+        imagesetpixel($im, 3, 3, imagecolorallocate($im, 200, 30, 30));
+        ob_start();
+        imagepng($im);
+
+        $this->assertNull(MathImages::compact((string) ob_get_clean()));
+    }
+
+    public function test_exports_embed_only_the_glyphs_they_use(): void
+    {
+        $this->fakeRenderer();
+        $set = $this->set([['prompt' => 'Ədədin kökü: $\sqrt{25}$', 'options' => ['$5$', 'Şəkildəki çoxluq']]]);
+
+        $pdf = app(ExamExport::class)->pdf($set, false);
+
+        // Three whole DejaVu fonts made a one-question exam about a megabyte.
+        $this->assertStringStartsWith('%PDF', $pdf);
+        $this->assertLessThan(200 * 1024, strlen($pdf));
+    }
+
     public function test_saving_an_exam_queues_a_warm_up_that_fills_the_cache(): void
     {
         Queue::fake();

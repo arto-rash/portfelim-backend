@@ -23,7 +23,10 @@ class MaterialExport
         return Pdf::loadView('pdf.material', [
             'material' => $material,
             'html' => ExamMarkup::markdownToHtml((string) $material->content, mathAsImages: true),
-        ])->setOption('isRemoteEnabled', false)->output();
+        ])->setOption('isRemoteEnabled', false)
+            // Only the glyphs the document uses: the three full DejaVu fonts were two thirds of every file.
+            ->setOption('isFontSubsettingEnabled', true)
+            ->output();
     }
 
     public function docx(Material $material): string

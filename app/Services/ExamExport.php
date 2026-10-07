@@ -30,7 +30,10 @@ class ExamExport
 
         // Every image is embedded as a data URI (formulas, brand mark), so the
         // PDF never needs the network — and must not wait on it.
-        return Pdf::loadView($view, $data)->setOption('isRemoteEnabled', false)->output();
+        return Pdf::loadView($view, $data)->setOption('isRemoteEnabled', false)
+            // Only the glyphs the document uses: the three full DejaVu fonts were two thirds of every file.
+            ->setOption('isFontSubsettingEnabled', true)
+            ->output();
     }
 
     public function docx(QuestionSet $set, bool $answers): string
