@@ -14,4 +14,8 @@ php artisan config:cache
 # Apply database migrations on every boot (safe & idempotent).
 php artisan migrate --force || echo ">> Migration failed — check DB_URL / DB_* env vars."
 
+# storage/ is a volume: anything a root process wrote there (one-off artisan
+# commands run via `docker compose exec`) goes back to the web user.
+chown -R www-data:www-data storage
+
 exec supervisord -c /etc/supervisor/conf.d/app.conf -n
