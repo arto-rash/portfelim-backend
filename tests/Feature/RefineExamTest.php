@@ -142,6 +142,33 @@ class RefineExamTest extends TestCase
         });
     }
 
+    public function test_the_right_option_is_not_left_where_the_model_put_it(): void
+    {
+        $teacher = User::factory()->create(['credits' => 50]);
+        $set = $this->completedSet($teacher);
+        $set->update(['status' => QuestionSet::STATUS_PROCESSING]);
+
+        // A model that always writes the answer first, as it tends to.
+        $questions = [];
+        for ($i = 1; $i <= 40; $i++) {
+            $questions[] = ['type' => 'mcq', 'prompt' => "Q{$i}", 'options' => ["right {$i}", 'w1', 'w2', 'w3'], 'answer' => "right {$i}"];
+        }
+        $questions[] = ['type' => 'mcq', 'prompt' => 'Catch-all', 'options' => ['Hamısı', 'p', 'q', 'r'], 'answer' => 'Hamısı'];
+        $this->fakeAi($questions);
+
+        RefineExamJob::dispatchSync($set->id, 'Again', 2);
+
+        $mcqs = $set->refresh()->questions()->orderBy('position')->get();
+        $positions = $mcqs->take(40)->map(fn ($q) => array_search($q->answer, $q->options, true));
+        // Still a valid key everywhere, and spread over the letters, not all A.
+        $this->assertNotContains(false, $positions->all());
+        $this->assertGreaterThanOrEqual(3, $positions->unique()->count());
+        $this->assertLessThan(25, $positions->filter(fn ($p) => $p === 0)->count());
+        // "All of the above" stays last, where it reads.
+        $this->assertSame('Hamısı', $mcqs->last()->options[3]);
+        $this->assertSame('Hamısı', $mcqs->last()->answer);
+    }
+
     public function test_a_failed_refine_keeps_the_exam_refunds_and_explains(): void
     {
         $teacher = User::factory()->create(['credits' => 10]);

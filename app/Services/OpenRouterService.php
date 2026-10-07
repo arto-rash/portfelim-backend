@@ -1173,6 +1173,27 @@ PROMPT;
     }
 
     /**
+     * Options in random order, except "all/none of the above", which only
+     * read right as the last ones.
+     *
+     * @param  list<string>  $options
+     * @return list<string>
+     */
+    private static function shuffleOptions(array $options): array
+    {
+        $isCatchAll = fn (string $o) => preg_match(
+            '/^\s*(hamısı|heç biri|yuxarıdakıların hamısı|all of the above|none of the above|все (перечисленные|ответы)|ни один)/iu',
+            strip_tags($o),
+        ) === 1;
+
+        $rest = array_values(array_filter($options, fn ($o) => ! $isCatchAll($o)));
+        $last = array_values(array_filter($options, $isCatchAll));
+        shuffle($rest);
+
+        return [...$rest, ...$last];
+    }
+
+    /**
      * @param  array<int, mixed>  $questions
      * @return array<int, array<string, mixed>>
      */
@@ -1207,6 +1228,10 @@ PROMPT;
                     if (! in_array($answer, $options, true)) {
                         $answer = $options[0];
                     }
+                    // Models write the right option first far more often than
+                    // not — one exam had it as A in all 36 questions, which a
+                    // teacher spotted at once — so the order is dealt here.
+                    $options = self::shuffleOptions($options);
                     break;
                 case 'true_false':
                     if (count($options) !== 2) {
