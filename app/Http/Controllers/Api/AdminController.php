@@ -13,6 +13,7 @@ use App\Models\Quiz;
 use App\Models\QuestionSet;
 use App\Models\TeacherProfile;
 use App\Models\User;
+use App\Support\ContentStats;
 use Illuminate\Support\Carbon;
 use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
@@ -64,8 +65,9 @@ class AdminController extends Controller
                 'total' => Organization::count(),
                 'active_plans' => Organization::where('plan_until', '>', now())->count(),
             ],
-            'content' => [
-                'exams' => QuestionSet::count(),
+            // Exams are groups of variants; see ContentStats.
+            'content' => ContentStats::for() + [
+                'exams_7d' => ContentStats::examsSince(now()->subDays(7)),
                 'quizzes' => Quiz::count(),
                 'public_profiles' => TeacherProfile::where('is_public', true)->count(),
                 'global_resources' => Document::where('is_global', true)->count(),
@@ -165,6 +167,7 @@ class AdminController extends Controller
         }
 
         $page = $query->latest()->paginate(20);
+        $exams = ContentStats::examsByUser($page->getCollection()->pluck('id')->all());
 
         $page->getCollection()->transform(fn (User $u) => [
             'id' => $u->id,
@@ -174,7 +177,9 @@ class AdminController extends Controller
             'is_admin' => $u->is_admin,
             'deactivated_at' => $u->deactivated_at?->toIso8601String(),
             'credits' => $u->credits,
-            'exams_count' => $u->question_sets_count,
+            // Exams, not variant rows: one exam in 5 variants is 1 here.
+            'exams_count' => $exams[$u->id]['exams'] ?? 0,
+            'variants_count' => $exams[$u->id]['variants'] ?? 0,
             'jobs_count' => $u->job_posts_count,
             'created_at' => $u->created_at->toIso8601String(),
         ]);
@@ -237,7 +242,8 @@ class AdminController extends Controller
                 'last_ip' => $user->last_ip,
                 'last_user_agent' => $user->last_user_agent,
             ],
-            'counts' => [
+            // ContentStats: exams are variant groups; the rest kept for older clients.
+            'counts' => ContentStats::for($user->id) + [
                 'exams' => $user->question_sets_count,
                 'quizzes' => $user->quizzes_count,
                 'materials' => $user->materials_count,
