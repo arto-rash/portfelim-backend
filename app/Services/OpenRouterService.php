@@ -1173,24 +1173,59 @@ PROMPT;
     }
 
     /**
-     * Options in random order, except "all/none of the above", which only
-     * read right as the last ones.
+     * Where each multiple-choice answer goes: dealt evenly over the letters
+     * within the exam, in random order, the way a careful teacher lays out a
+     * test. Models put the right option first far more often than not — one
+     * exam had it as A in all 36 questions, which a teacher spotted at once —
+     * and a coin toss per question still bunches (five A's out of nine).
+     * "All/none of the above" stays last, where it reads.
      *
-     * @param  list<string>  $options
-     * @return list<string>
+     * @param  list<array<string, mixed>>  $questions  each with type, options, answer
+     * @return list<array<string, mixed>>
      */
-    private static function shuffleOptions(array $options): array
+    public static function dealAnswerPositions(array $questions): array
     {
-        $isCatchAll = fn (string $o) => preg_match(
+        $isCatchAll = fn ($o) => is_string($o) && preg_match(
             '/^\s*(hamısı|heç biri|yuxarıdakıların hamısı|all of the above|none of the above|все (перечисленные|ответы)|ни один)/iu',
             strip_tags($o),
         ) === 1;
 
-        $rest = array_values(array_filter($options, fn ($o) => ! $isCatchAll($o)));
-        $last = array_values(array_filter($options, $isCatchAll));
-        shuffle($rest);
+        $mcq = array_keys(array_filter(
+            $questions,
+            fn ($q) => ($q['type'] ?? '') === 'mcq' && is_array($q['options'] ?? null) && count($q['options']) >= 2,
+        ));
 
-        return [...$rest, ...$last];
+        // Whole rounds of A–D, plus a random few for the remainder: no letter
+        // is the answer more than once more often than any other.
+        $slots = [];
+        for ($r = 0; $r < intdiv(count($mcq), 4); $r++) {
+            array_push($slots, 0, 1, 2, 3);
+        }
+        $extra = [0, 1, 2, 3];
+        shuffle($extra);
+        $slots = [...$slots, ...array_slice($extra, 0, count($mcq) % 4)];
+        shuffle($slots);
+
+        foreach ($mcq as $i => $k) {
+            $options = $questions[$k]['options'];
+            $answer = $questions[$k]['answer'] ?? null;
+            $last = array_values(array_filter($options, $isCatchAll));
+            $free = array_values(array_filter($options, fn ($o) => ! $isCatchAll($o)));
+
+            if (! in_array($answer, $free, true)) {
+                shuffle($free);
+                $questions[$k]['options'] = [...$free, ...$last];
+
+                continue;
+            }
+
+            $others = array_values(array_filter($free, fn ($o) => $o !== $answer));
+            shuffle($others);
+            array_splice($others, $slots[$i] % count($free), 0, [$answer]);
+            $questions[$k]['options'] = [...$others, ...$last];
+        }
+
+        return $questions;
     }
 
     /**
@@ -1228,10 +1263,6 @@ PROMPT;
                     if (! in_array($answer, $options, true)) {
                         $answer = $options[0];
                     }
-                    // Models write the right option first far more often than
-                    // not — one exam had it as A in all 36 questions, which a
-                    // teacher spotted at once — so the order is dealt here.
-                    $options = self::shuffleOptions($options);
                     break;
                 case 'true_false':
                     if (count($options) !== 2) {
@@ -1305,6 +1336,6 @@ PROMPT;
             ];
         }
 
-        return $normalized;
+        return self::dealAnswerPositions($normalized);
     }
 }

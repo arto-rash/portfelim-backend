@@ -160,10 +160,13 @@ class RefineExamTest extends TestCase
 
         $mcqs = $set->refresh()->questions()->orderBy('position')->get();
         $positions = $mcqs->take(40)->map(fn ($q) => array_search($q->answer, $q->options, true));
-        // Still a valid key everywhere, and spread over the letters, not all A.
+        // Still a valid key everywhere, and dealt evenly over A–D: 41 answers
+        // (40 here + the catch-all's slot) make 10 or 11 of each letter.
         $this->assertNotContains(false, $positions->all());
-        $this->assertGreaterThanOrEqual(3, $positions->unique()->count());
-        $this->assertLessThan(25, $positions->filter(fn ($p) => $p === 0)->count());
+        $counts = $positions->countBy();
+        $this->assertCount(4, $counts);
+        $this->assertGreaterThanOrEqual(9, $counts->min());
+        $this->assertLessThanOrEqual(11, $counts->max());
         // "All of the above" stays last, where it reads.
         $this->assertSame('Hamısı', $mcqs->last()->options[3]);
         $this->assertSame('Hamısı', $mcqs->last()->answer);
