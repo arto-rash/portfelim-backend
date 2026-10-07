@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * The admin "Analytics" section: one report per date range, plus a paged
- * drill-down for any breakdown.
+ * drill-down for any breakdown and the list of UTM-tagged visits.
  */
 class AdminAnalyticsController extends Controller
 {
@@ -55,6 +55,23 @@ class AdminAnalyticsController extends Controller
             $data['site'] ?? 'all',
             (int) ($data['page'] ?? 1),
         ));
+    }
+
+    /** Visits that arrived with a UTM tag, one row each, newest first. */
+    public function utmVisits(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $data = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'site' => ['nullable', 'string', 'in:all,landing,app'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        [$from, $to] = $this->range($data);
+
+        return response()->json(Reporter::utmVisits($from, $to, $data['site'] ?? 'all', (int) ($data['page'] ?? 1)));
     }
 
     /**

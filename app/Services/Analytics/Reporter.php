@@ -68,6 +68,7 @@ final class Reporter
             'previous' => self::summary($previousFrom, $previousTo, $site),
             'series' => self::series($from, $to, $site),
             'breakdowns' => $breakdowns,
+            'utm_visits' => self::utmVisitRows(self::utmVisitQuery($from, $to, $site)->limit(10)->get(), $from, $to, $site)->all(),
             'events' => [
                 'contact_reveal' => self::base($from, $to, $site, 'contact_reveal')->count(),
             ],
@@ -81,6 +82,65 @@ final class Reporter
         $paginator->setCollection(self::decorate($dimension, $paginator->getCollection(), $from, $to, $site));
 
         return $paginator;
+    }
+
+    /** Every visit that arrived with a UTM tag, 25 a page, newest first. */
+    public static function utmVisits(string $from, string $to, string $site, int $page): LengthAwarePaginator
+    {
+        $paginator = self::utmVisitQuery($from, $to, $site)->paginate(25, ['*'], 'page', $page);
+        $paginator->setCollection(self::utmVisitRows($paginator->getCollection(), $from, $to, $site));
+
+        return $paginator;
+    }
+
+    /**
+     * The first tagged view of each session — when the visit came in, from
+     * which source and where it landed.
+     */
+    private static function utmVisitQuery(string $from, string $to, string $site): Builder
+    {
+        $firstTagged = self::base($from, $to, $site)
+            ->whereNotNull('utm_source')
+            ->selectRaw('min(id)')
+            ->groupBy('session_id')
+            ->toBase();
+
+        return AnalyticsEvent::query()
+            ->whereIn('id', $firstTagged)
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Tagged views → list rows, with how far each visit went: its page
+     * views in the window and whether the visitor was signed in.
+     *
+     * @param  Collection<int, AnalyticsEvent>  $rows
+     * @return Collection<int, array<string, mixed>>
+     */
+    private static function utmVisitRows(Collection $rows, string $from, string $to, string $site): Collection
+    {
+        $sessions = $rows->pluck('session_id')->all();
+        $stats = $sessions === [] ? collect() : self::base($from, $to, $site)
+            ->whereIn('session_id', $sessions)
+            ->selectRaw('session_id, count(*) as views, max(user_id) as user_id')
+            ->groupBy('session_id')
+            ->get()
+            ->keyBy('session_id');
+
+        return $rows->map(fn (AnalyticsEvent $row) => [
+            'at' => $row->occurred_at->toIso8601String(),
+            'source' => $row->utm_source,
+            'medium' => $row->utm_medium,
+            'campaign' => $row->utm_campaign,
+            'site' => $row->site,
+            'landing' => $row->path,
+            'views' => (int) ($stats[$row->session_id]->views ?? 1),
+            'signed_in' => ($stats[$row->session_id]->user_id ?? null) !== null,
+            'device' => $row->device,
+            'country' => $row->country,
+            'city' => $row->city,
+        ])->values();
     }
 
     private static function base(string $from, string $to, string $site, string $event = 'pageview'): Builder

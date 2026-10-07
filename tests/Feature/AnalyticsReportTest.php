@@ -252,6 +252,53 @@ class AnalyticsReportTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_utm_visits_list_each_tagged_visit_with_when_and_how_far_it_went(): void
+    {
+        $member = $this->user();
+        // An Instagram visit that read two pages and signed in.
+        $this->event('2026-09-10 16:05:00', ['session_id' => 'ig1', 'path' => '/', 'utm_source' => 'ig', 'utm_medium' => 'social', 'city' => 'Baku', 'country' => 'AZ', 'device' => 'mobile']);
+        $this->event('2026-09-10 16:06:00', ['session_id' => 'ig1', 'path' => '/qiymetler', 'user_id' => $member->id]);
+        // A later ChatGPT visit, and an untagged one that isn't listed.
+        $this->event('2026-09-11 08:00:00', ['session_id' => 'gpt', 'visitor_hash' => 'v2', 'path' => '/blog/x', 'utm_source' => 'chatgpt.com']);
+        $this->event('2026-09-11 09:00:00', ['session_id' => 'plain', 'visitor_hash' => 'v3']);
+
+        $visits = $this->report('from=2026-09-10&to=2026-09-11')->json('utm_visits');
+
+        $this->assertCount(2, $visits);
+        $this->assertSame('chatgpt.com', $visits[0]['source']);
+        $this->assertSame([
+            'at' => '2026-09-10T16:05:00+00:00',
+            'source' => 'ig',
+            'medium' => 'social',
+            'campaign' => null,
+            'site' => 'landing',
+            'landing' => '/',
+            'views' => 2,
+            'signed_in' => true,
+            'device' => 'mobile',
+            'country' => 'AZ',
+            'city' => 'Baku',
+        ], $visits[1]);
+        $this->assertFalse($visits[0]['signed_in']);
+
+        for ($i = 1; $i <= 26; $i++) {
+            $this->event('2026-09-12 10:00:00', ['session_id' => "t{$i}", 'visitor_hash' => "t{$i}", 'utm_source' => 'ig']);
+        }
+        $admin = $this->admin();
+        $page = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/analytics/utm-visits?from=2026-09-10&to=2026-09-12')
+            ->assertOk();
+        $this->assertSame(28, $page->json('total'));
+        $this->assertCount(25, $page->json('data'));
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/analytics/utm-visits?from=2026-09-10&to=2026-09-12&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.2.source', 'ig')
+            ->assertJsonPath('data.2.landing', '/');
+
+        $this->actingAs($member, 'sanctum')->getJson('/api/admin/analytics/utm-visits')->assertForbidden();
+    }
+
     public function test_report_says_from_when_the_numbers_are_exact(): void
     {
         $this->report()->assertOk()->assertJsonPath('accurate_since', null);
