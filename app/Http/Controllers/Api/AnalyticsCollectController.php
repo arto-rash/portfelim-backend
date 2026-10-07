@@ -31,6 +31,8 @@ class AnalyticsCollectController extends Controller
             'utm_source' => ['nullable', 'string', 'max:100'],
             'utm_medium' => ['nullable', 'string', 'max:100'],
             'utm_campaign' => ['nullable', 'string', 'max:100'],
+            // The consenting browser's random ID (jb_vid); never stored as is.
+            'vid' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{16,64}$/'],
             'props' => ['nullable', 'array', 'max:10'],
             'props.*' => ['nullable', function (string $attribute, mixed $value, Closure $fail) {
                 if (! is_scalar($value)) {

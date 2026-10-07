@@ -66,7 +66,9 @@ final class Reporter
             'accurate_since' => config('analytics.accurate_since') ?: null,
             'summary' => self::summary($from, $to, $site) + ['live_visitors' => self::liveVisitors($site)],
             'previous' => self::summary($previousFrom, $previousTo, $site),
-            'series' => self::series($from, $to, $site),
+            // One day is shown hour by hour; longer ranges day by day.
+            'granularity' => $from === $to ? 'hour' : 'day',
+            'series' => $from === $to ? self::hourlySeries($from, $site) : self::series($from, $to, $site),
             'breakdowns' => $breakdowns,
             'utm_visits' => self::utmVisitRows(self::utmVisitQuery($from, $to, $site)->limit(10)->get(), $from, $to, $site)->all(),
             'events' => [
@@ -232,6 +234,44 @@ final class Reporter
                 'visitors' => (int) ($row->visitors ?? 0),
                 'users' => (int) ($row->users ?? 0),
                 'signups' => (int) ($signups[$day] ?? 0),
+            ];
+        }
+
+        return $series;
+    }
+
+    /**
+     * One reporting-zone day in 24 hourly rows, zero-filled, each with the
+     * day too so the chart reads them like daily rows. Bucketed in PHP — a
+     * day's events are few, and it keeps the SQL portable.
+     *
+     * @return list<array<string, int|string>>
+     */
+    private static function hourlySeries(string $day, string $site): array
+    {
+        $tz = config('analytics.timezone');
+        $hourOf = fn (Carbon $at) => (int) $at->copy()->setTimezone($tz)->format('G');
+
+        $byHour = self::base($day, $day, $site)
+            ->get(['occurred_at', 'visitor_hash', 'session_id', 'user_id'])
+            ->groupBy(fn (AnalyticsEvent $e) => $hourOf($e->occurred_at));
+
+        [$start, $end] = self::utcBounds($day, $day);
+        $signups = User::whereBetween('created_at', [$start, $end])
+            ->pluck('created_at')
+            ->countBy(fn (Carbon $at) => $hourOf($at));
+
+        $series = [];
+        for ($h = 0; $h < 24; $h++) {
+            $events = $byHour->get($h, collect());
+            $series[] = [
+                'day' => $day,
+                'hour' => sprintf('%02d:00', $h),
+                'pageviews' => $events->count(),
+                'visits' => $events->pluck('session_id')->unique()->count(),
+                'visitors' => $events->pluck('visitor_hash')->unique()->count(),
+                'users' => $events->pluck('user_id')->filter()->unique()->count(),
+                'signups' => (int) ($signups[$h] ?? 0),
             ];
         }
 

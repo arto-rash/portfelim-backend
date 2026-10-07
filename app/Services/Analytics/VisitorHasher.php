@@ -7,19 +7,46 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * The cookieless visitor identity: sha256(salt | site | ip | user agent).
+ * Who a visitor is, as a salted one-way hash.
  *
- * Nothing is stored in the browser and the raw IP never reaches the events
- * table. The salt is random per period and deleted once the period is over
- * (see analytics:prune), so a hash cannot be recomputed later even by
- * someone holding the inputs. Monthly rotation means one person is one
- * visitor for a whole month; daily is the stricter option.
+ * With consent, the browser carries a random ID in a cookie shared by
+ * jabish.az and app.jabish.az (`jb_vid`), and the visitor is that ID: one
+ * phone stays one visitor across both sites and across the IPv4/IPv6
+ * address churn of mobile networks. Without it, the cookieless fallback is
+ * the network and browser signature — the same device on both sites still
+ * counts once, and an IPv6 address counts by its /64 network, since phones
+ * rotate the rest of it.
+ *
+ * Neither the ID nor the raw IP reaches the events table. The salt is
+ * random per period and deleted once the period is over (see
+ * analytics:prune), so a hash cannot be recomputed later even by someone
+ * holding the inputs. Monthly rotation means one person is one visitor for
+ * a whole month; daily is the stricter option.
  */
 final class VisitorHasher
 {
-    public static function hash(string $site, string $ip, string $ua): string
+    /** The cookieless fallback: network + browser signature. */
+    public static function hash(string $ip, string $ua): string
     {
-        return hash('sha256', self::salt().'|'.$site.'|'.$ip.'|'.$ua);
+        return hash('sha256', self::salt().'|net|'.self::network($ip).'|'.$ua);
+    }
+
+    /** A consenting browser's random ID. */
+    public static function hashId(string $visitorId): string
+    {
+        return hash('sha256', self::salt().'|vid|'.$visitorId);
+    }
+
+    /** IPv4 as is; IPv6 cut to its /64, the part a phone keeps. */
+    private static function network(string $ip): string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return $ip;
+        }
+
+        $packed = inet_pton($ip);
+
+        return inet_ntop(substr($packed, 0, 8).str_repeat("\0", 8)).'/64';
     }
 
     /** `2026-09` for monthly rotation, `2026-09-04` for daily — in the reporting zone. */

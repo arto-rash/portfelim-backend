@@ -50,7 +50,19 @@ final class Ingest
 
         $site = (string) $data['site'];
         $event = (string) ($data['event'] ?? 'pageview');
-        $hash = VisitorHasher::hash($site, $client['ip'], $ua);
+        $vid = $data['vid'] ?? null;
+        $fallback = VisitorHasher::hash($client['ip'], $ua);
+        $hash = $fallback;
+        if (is_string($vid) && $vid !== '') {
+            $hash = VisitorHasher::hashId($vid);
+            // The page views before the cookie banner was accepted went in
+            // under the cookieless identity: hand them to the ID, so the
+            // visitor (and their open visit) is counted once.
+            AnalyticsEvent::query()
+                ->where('visitor_hash', $fallback)
+                ->where('occurred_at', '>=', now()->subMinutes((int) config('analytics.session_minutes')))
+                ->update(['visitor_hash' => $hash]);
+        }
         $now = now();
         $agent = UserAgentParser::parse($ua);
 

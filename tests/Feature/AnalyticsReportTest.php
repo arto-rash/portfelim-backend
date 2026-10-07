@@ -299,6 +299,29 @@ class AnalyticsReportTest extends TestCase
         $this->actingAs($member, 'sanctum')->getJson('/api/admin/analytics/utm-visits')->assertForbidden();
     }
 
+    public function test_a_single_day_is_charted_hour_by_hour_in_baku_time(): void
+    {
+        // 06:10 UTC is 10:10 in Baku; two views by one visitor, one by another.
+        $this->event('2026-09-10 06:10:00');
+        $this->event('2026-09-10 06:40:00');
+        $this->event('2026-09-10 06:50:00', ['visitor_hash' => 'v2', 'session_id' => 's2']);
+        $this->event('2026-09-10 19:30:00'); // 23:30 in Baku
+        $this->user(['created_at' => '2026-09-10 06:15:00']);
+
+        $report = $this->report('from=2026-09-10&to=2026-09-10');
+
+        $this->assertSame('hour', $report->json('granularity'));
+        $this->assertCount(24, $report->json('series'));
+        $this->assertSame(
+            ['day' => '2026-09-10', 'hour' => '10:00', 'pageviews' => 3, 'visits' => 2, 'visitors' => 2, 'users' => 0, 'signups' => 1],
+            $report->json('series.10'),
+        );
+        $this->assertSame(1, $report->json('series.23.pageviews'));
+        $this->assertSame(0, $report->json('series.11.pageviews'));
+
+        $this->assertSame('day', $this->report('from=2026-09-09&to=2026-09-10')->json('granularity'));
+    }
+
     public function test_report_says_from_when_the_numbers_are_exact(): void
     {
         $this->report()->assertOk()->assertJsonPath('accurate_since', null);

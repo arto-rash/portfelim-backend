@@ -98,9 +98,9 @@ class AnalyticsCollectTest extends TestCase
         $this->hit();
         $this->assertSame($first, $this->lastHash());
 
-        // Same person on the other site is a different visitor.
+        // Same device on the other site is the same visitor.
         $this->hit(['site' => 'app']);
-        $this->assertNotSame($first, $this->lastHash());
+        $this->assertSame($first, $this->lastHash());
 
         // Later in the same month: same salt.
         Carbon::setTestNow('2026-09-25 10:00:00');
@@ -112,6 +112,38 @@ class AnalyticsCollectTest extends TestCase
         $this->hit();
         $october = $this->lastHash();
         $this->assertNotSame($first, $october);
+    }
+
+    public function test_a_consenting_browser_is_one_visitor_across_addresses_and_sites(): void
+    {
+        config(['analytics.secret' => 'shared']);
+        $from = fn (string $ip) => ['X-Analytics-Secret' => 'shared', 'X-Analytics-Ip' => $ip];
+        $vid = ['vid' => 'k3J9xQ2mT7vB1nZ8wR4p'];
+
+        // A phone flipping between IPv4 and IPv6, on the site and then the app.
+        $this->hit($vid, $from('5.191.20.11'))->assertNoContent();
+        $this->hit($vid + ['site' => 'app'], $from('2a02:2788:1000:ab::1'))->assertNoContent();
+        $this->assertSame(1, AnalyticsEvent::distinct()->count('visitor_hash'));
+
+        // Without consent, IPv6 counts by its /64: a rotated suffix is the same visitor.
+        $this->hit([], $from('2a02:2788:1000:ab::1'));
+        $sixA = $this->lastHash();
+        $this->hit([], $from('2a02:2788:1000:ab:dead:beef:1:2'));
+        $this->assertSame($sixA, $this->lastHash());
+        $this->hit([], $from('2a02:2788:1000:ac::1'));
+        $this->assertNotSame($sixA, $this->lastHash());
+
+        // Views from before the banner was accepted join the ID's visit.
+        $this->hit([], $from('5.191.20.99'));
+        $this->hit(['path' => '/qiymetler', 'vid' => 'Zz9xQ2mT7vB1nZ8wR4pq'], $from('5.191.20.99'));
+        $before = AnalyticsEvent::orderBy('id')->get()->slice(-2)->values();
+        $this->assertSame($before[0]->visitor_hash, $before[1]->visitor_hash);
+        $this->assertSame($before[0]->session_id, $before[1]->session_id);
+
+        // The ID is never stored, and a malformed one is refused.
+        $this->assertDatabaseMissing('analytics_events', ['visitor_hash' => $vid['vid']]);
+        $this->hit(['vid' => 'short'])->assertStatus(422);
+        $this->hit(['vid' => str_repeat('a', 20).'<script>'])->assertStatus(422);
     }
 
     public function test_daily_rotation_changes_the_hash_every_day(): void
