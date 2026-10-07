@@ -73,7 +73,8 @@ class QuestionGrading
     /** Case/whitespace-insensitive text equality for fill-in-the-blank. */
     public static function normalizeText(string $s): string
     {
-        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $s) ?? $s));
+        // Backticks are how code is marked up, never part of a typed answer.
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', str_replace('`', '', $s)) ?? $s));
     }
 
     /**
@@ -117,6 +118,7 @@ class QuestionGrading
                     $fields['student_list'] = array_map(
                         function ($display) use ($pairs, $shuffle) {
                             $canonical = is_numeric($display) ? ($shuffle[(int) $display] ?? null) : null;
+
                             return $canonical !== null ? ($pairs[$canonical]['r'] ?? '') : null;
                         },
                         array_values($answer),
@@ -132,6 +134,7 @@ class QuestionGrading
                     $fields['student_list'] = array_map(
                         function ($display) use ($items, $shuffle) {
                             $canonical = is_numeric($display) ? ($shuffle[(int) $display] ?? null) : null;
+
                             return $canonical !== null ? ($items[$canonical] ?? '') : null;
                         },
                         array_values($answer),

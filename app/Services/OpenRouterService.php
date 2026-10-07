@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Document;
+use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
@@ -12,6 +13,21 @@ use RuntimeException;
 
 class OpenRouterService
 {
+    /**
+     * How code is written, for exams on programming (or SQL, HTML, a shell).
+     * The renderers highlight fenced blocks by their language and set inline
+     * code in monospace, and keep both out of the maths handling.
+     */
+    private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): write it '
+        .'exactly as it would be typed, never as LaTeX and never inside $...$. Code the student must read – more than '
+        .'one line, or any program, function or query – goes in a fenced block inside the string, on its own lines, '
+        .'with the language right after the opening fence: "Nə çap olunacaq?\n```python\nfor i in range(3):\n    '
+        .'print(i)\n```". Use the real language name (python, javascript, java, cpp, csharp, sql, html, css, bash, '
+        .'php) and real indentation (4 spaces), with line breaks as \n in the JSON string. Short code inside a '
+        .'sentence or an option – a name, call or expression like `len(xs)` or `x // 2` – goes in single backticks. '
+        .'An option that is a whole line of code is in backticks too, and the "answer" copies it verbatim, backticks '
+        .'included. Never use backticks for anything that is not code, and never in a fill-in-the-blank "answer".';
+
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
      *
@@ -204,6 +220,7 @@ class OpenRouterService
 
 Mathematics and formulas: write them the way the exam already does — inline LaTeX between single dollar signs, e.g. $x^2 + 3x - 4 = 0$. Never invent a different notation for a question you are leaving alone.
 MATH;
+        $mathRule .= "\n\n".self::CODE_RULE;
 
         return <<<PROMPT
 You are an expert exam author revising an assessment a teacher has already generated.
@@ -706,7 +723,9 @@ PROMPT;
             .'$\bar{y} = \frac{1}{n}\sum_{i=1}^{n} y_i$, $s = \sqrt{\frac{\sum_{i=1}^{n}(y_i - \bar{y})^2}{n-1}}$, '
             .'$z = \frac{y - \mu}{\sigma}$. Never write an index or power as plain text (write $y_i$ not '
             .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ – do NOT mix plain text with LaTeX '
-            .'inside it, and never use \[ \], \( \), $$ $$, backticks, HTML or markdown.';
+            .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
+
+        $codeRule = self::CODE_RULE;
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
         $typeNames = [
@@ -853,6 +872,7 @@ PROMPT;
           ^{...} superscript and _{...} subscript – e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
           it – never leave an index/power as plain text.
         - {$mathRule}
+        - {$codeRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
         PROMPT;
@@ -1190,7 +1210,7 @@ PROMPT;
     private static function wrapBareMath(string $text): string
     {
         $text = trim($text);
-        if ($text === '' || str_contains($text, '$') || str_contains($text, '<')) {
+        if ($text === '' || str_contains($text, '$') || str_contains($text, '<') || str_contains($text, '`')) {
             return $text;
         }
         if (preg_match('/\\\\[a-zA-Z]+|[_^]\{|[A-Za-z0-9)][_^][A-Za-z0-9]/', $text) !== 1) {
@@ -1276,7 +1296,7 @@ PROMPT;
 
             $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
-            $clean = fn ($v) => ExamMarkup::stripCodeFences((string) $v);
+            $clean = fn ($v) => CodeMarkup::unwrap((string) $v);
             $cleanList = fn ($arr) => array_values(array_filter(
                 array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
                 fn ($o) => $o !== '',
@@ -1307,6 +1327,8 @@ PROMPT;
                     }
                     break;
                 case 'fill_blank':
+                    // Typed by a student and compared as text: no code marks.
+                    $answer = trim(str_replace('`', '', $answer));
                     if ($answer === '') {
                         continue 2;
                     }
@@ -1355,7 +1377,7 @@ PROMPT;
                 'bloom' => in_array($q['bloom'] ?? '', ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'], true) ? $q['bloom'] : null,
                 'difficulty' => in_array($q['difficulty'] ?? '', ['easy', 'medium', 'hard', 'olympiad'], true) ? $q['difficulty'] : null,
                 'skill' => isset($q['skill']) && trim((string) $q['skill']) !== '' ? mb_substr(trim($clean($q['skill'])), 0, 100) : null,
-                'accept' => $type === 'fill_blank' ? ($cleanList($q['accept'] ?? []) ?: null) : null,
+                'accept' => $type === 'fill_blank' ? (array_map(fn ($a) => trim(str_replace('`', '', $a)), $cleanList($q['accept'] ?? [])) ?: null) : null,
             ], fn ($v) => $v !== null);
 
             $normalized[] = [

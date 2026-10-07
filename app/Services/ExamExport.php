@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\QuestionSet;
+use App\Support\CodeMarkup;
 use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
 use App\Support\MathImages;
@@ -272,7 +273,7 @@ class ExamExport
     private function addHtml(Section $section, string $html): void
     {
         try {
-            Html::addHtml($section, $html, false, false);
+            Html::addHtml($section, CodeMarkup::forWord($html), false, false);
         } catch (Throwable $e) {
             $section->addText(trim(html_entity_decode(strip_tags($html))));
         }

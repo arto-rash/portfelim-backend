@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Material;
+use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\MathImages;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -43,7 +44,7 @@ class MaterialExport
         $html = ExamMarkup::markdownToHtml((string) $material->content, mathAsImages: true);
 
         try {
-            Html::addHtml($section, $html, false, false);
+            Html::addHtml($section, CodeMarkup::forWord($html), false, false);
         } catch (Throwable) {
             $section->addText(trim(html_entity_decode(strip_tags($html))));
         }

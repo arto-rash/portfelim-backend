@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Str;
 
 /**
  * Renders the lightweight exam markup teachers type (and the AI emits) into HTML.
@@ -10,6 +11,7 @@ namespace App\Support;
  *   ^{...}   superscript   e.g.  x^{2}        -> x<sup>2</sup>
  *   _{...}   subscript     e.g.  H_{2}O       -> H<sub>2</sub>O
  *   $...$    LaTeX math     e.g.  $\frac12$    -> <img src="<renderer>">
+ *   ```python … ```, `code`   code, highlighted (CodeMarkup) and untouched by the rest
  *
  * Sup/sub render fully offline. Only $...$ equations become images, through
  * MathImages (cached, prefetched in parallel by the exports).
@@ -24,6 +26,8 @@ class ExamMarkup
             return '';
         }
 
+        // 0) Code first: nothing below may read inside it.
+        $source = CodeMarkup::extract(CodeMarkup::unwrap($source), $code);
         $source = self::normalizeMarkup($source);
 
         // 1) Pull out $...$ math first so its raw LaTeX is never escaped or
@@ -53,20 +57,32 @@ class ExamMarkup
             $text,
         ) ?? $text;
 
-        return $text;
+        // A block is on its own lines already; the breaks around it would be blank lines.
+        $text = CodeMarkup::restore($text, $code);
+
+        return preg_replace(['#<br />\s*(?=<pre class="code")#', '#(</code></pre>)<br />\s*#'], ['', '$1'], $text) ?? $text;
     }
 
     public static function hasMath(string $source): bool
     {
-        return (bool) preg_match('/\$(.+?)\$/s', self::normalizeMarkup($source));
+        return (bool) preg_match('/\$(.+?)\$/s', self::normalizeMarkup(CodeMarkup::without($source)));
     }
 
-    /** Remove markdown code fences (```lang … ```) the model occasionally wraps content in. */
-    public static function stripCodeFences(string $source): string
+    /**
+     * Applies $fix to the text around any code, leaving the code byte for byte.
+     *
+     * @param  callable(string): string  $fix
+     */
+    private static function outsideCode(string $s, callable $fix): string
     {
-        $source = preg_replace('/```[a-zA-Z0-9]*\n?/', '', $source) ?? $source;
+        $text = CodeMarkup::extract($s, $code);
+        $text = $fix($text);
 
-        return trim(str_replace('```', '', $source));
+        return $code === [] ? $text : (preg_replace_callback(
+            '/\x00C(\d+)\x00/',
+            fn (array $m): string => $code[(int) $m[1]]['raw'] ?? '',
+            $text,
+        ) ?? $text);
     }
 
     /**
@@ -81,6 +97,11 @@ class ExamMarkup
      */
     public static function fixMathControlChars(string $s): string
     {
+        return self::outsideCode($s, self::fixControlChars(...));
+    }
+
+    private static function fixControlChars(string $s): string
+    {
         $s = strtr($s, ["\x0C" => '\\f', "\x08" => '\\b']);
 
         if (! str_contains($s, '$')) {
@@ -94,13 +115,16 @@ class ExamMarkup
 
     /**
      * Normalize the many ways the model writes math into our canonical $...$ form:
-     * strips code fences + stray backticks and rewrites \[ \], \( \) and $$ $$ to $ $.
+     * rewrites \[ \], \( \) and $$ $$ to $ $. Code is left exactly as written.
      */
     public static function normalizeMarkup(string $source): string
     {
-        $source = self::fixMathControlChars($source);
-        $source = self::stripCodeFences($source);
-        $source = str_replace('`', '', $source);
+        return self::outsideCode($source, self::normalizeMath(...));
+    }
+
+    private static function normalizeMath(string $source): string
+    {
+        $source = self::fixControlChars($source);
 
         $toDollar = fn (array $m): string => '$'.$m[1].'$';
         $source = preg_replace_callback('/\$\$(.+?)\$\$/s', $toDollar, $source) ?? $source;
@@ -130,7 +154,11 @@ class ExamMarkup
      */
     public static function markdownToHtml(string $markdown, bool $mathAsImages = false): string
     {
-        $markdown = self::normalizeMarkup(self::stripCodeFences($markdown));
+        // Code is cut out first (its $ and _ are not maths) and rendered by
+        // CodeMarkup, so it is highlighted here exactly as in exams.
+        $markdown = CodeMarkup::extract(CodeMarkup::unwrap($markdown), $code);
+        $markdown = self::normalizeMarkup($markdown);
+        $markdown = preg_replace('/\x00C(\d+)\x00/', '%%CODE$1%%', $markdown) ?? $markdown;
 
         $math = [];
         $markdown = preg_replace_callback('/\$([^$\n]+)\$/', function (array $m) use (&$math): string {
@@ -140,7 +168,7 @@ class ExamMarkup
             return $token;
         }, $markdown) ?? $markdown;
 
-        $html = (string) \Illuminate\Support\Str::markdown($markdown, [
+        $html = (string) Str::markdown($markdown, [
             'html_input' => 'strip', // AI output only — raw HTML never passes through
             'allow_unsafe_links' => false,
         ]);
@@ -152,18 +180,44 @@ class ExamMarkup
             $html = str_replace($token, $replacement, $html);
         }
 
+        // A block on its own line came back as a paragraph; a <pre> may not sit in one.
+        $html = preg_replace_callback('#<p>%%CODE(\d+)%%</p>|%%CODE(\d+)%%#', function (array $m) use ($code): string {
+            $slot = $code[(int) ($m[1] !== '' ? $m[1] : $m[2])] ?? null;
+
+            return $slot === null ? '' : ($slot['block'] ? CodeMarkup::block($slot['code'], $slot['lang']) : CodeMarkup::inline($slot['code']));
+        }, $html) ?? $html;
+
         return $html;
     }
 
+    /**
+     * Editor HTML, as opposed to markup. Code is set aside first: a question
+     * about HTML has "<p>" in its code and is still markup.
+     */
     private static function looksLikeHtml(string $content): bool
     {
-        return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p)\b/i', $content);
+        return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p|pre|code)\b/i', CodeMarkup::without($content));
     }
 
     /** Turn editor HTML into export HTML: equation nodes -> images, safe inline tags only. */
     private static function htmlToExport(string $html): string
     {
-        $html = self::stripCodeFences($html);
+        // The editor's code: <pre><code class="language-python"> blocks and
+        // inline <code>, both holding escaped text. Set aside as placeholders,
+        // rendered after the tags are filtered.
+        $code = [];
+        $html = preg_replace_callback(
+            '#<pre[^>]*>\s*(?:<code([^>]*)>)?(.*?)(?:</code>)?\s*</pre>|<code[^>]*>(.*?)</code>#s',
+            function (array $m) use (&$code): string {
+                $block = ! array_key_exists(3, $m);
+                $raw = html_entity_decode(strip_tags(preg_replace('#<br\s*/?>#i', "\n", $block ? $m[2] : $m[3]) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                preg_match('/language-([A-Za-z0-9_+#-]+)/', $m[1] ?? '', $lang);
+                $code[] = $block ? CodeMarkup::block($raw, $lang[1] ?? null) : CodeMarkup::inline($raw);
+
+                return '%%CODE'.(count($code) - 1).'%%';
+            },
+            $html,
+        ) ?? $html;
 
         $html = preg_replace_callback(
             '/<span[^>]*\bdata-latex="([^"]*)"[^>]*>.*?<\/span>/s',
@@ -177,11 +231,13 @@ class ExamMarkup
         $html = preg_replace('#</p>\s*<p[^>]*>#i', '<br>', $html) ?? $html;
         $html = preg_replace('#</?p[^>]*>#i', '', $html) ?? $html;
 
-        return strip_tags(
+        $html = strip_tags(
             $html,
-            '<strong><b><em><i><u><s><strike><code><pre><sup><sub><br><img>'
+            '<strong><b><em><i><u><s><strike><sup><sub><br><img>'
                 .'<ul><ol><li><blockquote><a><table><thead><tbody><tr><td><th><hr>',
         );
+
+        return preg_replace_callback('/%%CODE(\d+)%%/', fn (array $m): string => $code[(int) $m[1]] ?? '', $html) ?? $html;
     }
 
     /** One formula as an export image (or readable text) — see MathImages. */
@@ -203,11 +259,11 @@ class ExamMarkup
             return [];
         }
         if (self::looksLikeHtml($content)) {
-            preg_match_all('/<span[^>]*\bdata-latex="([^"]*)"[^>]*>/s', self::stripCodeFences($content), $m);
+            preg_match_all('/<span[^>]*\bdata-latex="([^"]*)"[^>]*>/s', $content, $m);
 
             return array_map(fn (string $l) => html_entity_decode($l, ENT_QUOTES, 'UTF-8'), $m[1]);
         }
-        preg_match_all('/\$(.+?)\$/s', self::normalizeMarkup($content), $m);
+        preg_match_all('/\$(.+?)\$/s', self::normalizeMarkup(CodeMarkup::without(CodeMarkup::unwrap($content))), $m);
 
         return $m[1];
     }
@@ -219,7 +275,7 @@ class ExamMarkup
      */
     public static function latexInMarkdown(?string $markdown): array
     {
-        preg_match_all('/\$([^$\n]+)\$/', self::normalizeMarkup(self::stripCodeFences((string) $markdown)), $m);
+        preg_match_all('/\$([^$\n]+)\$/', self::normalizeMarkup(CodeMarkup::without(CodeMarkup::unwrap((string) $markdown))), $m);
 
         return $m[1];
     }

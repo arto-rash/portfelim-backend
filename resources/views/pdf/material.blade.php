@@ -13,7 +13,7 @@
         ul { list-style: disc; padding-left: 18px; margin: 3px 0; }
         ol { list-style: decimal; padding-left: 18px; margin: 3px 0; }
         blockquote { border-left: 3px solid #999; padding-left: 8px; color: #555; margin: 4px 0; }
-        code { background: #f1f1f1; padding: 0 2px; font-family: monospace; }
+        code { background: #f1f1f1; padding: 0 2px; font-family: 'DejaVu Sans Mono', monospace; }
         pre { background: #f1f1f1; padding: 6px; }
         table { border-collapse: collapse; margin: 4px 0; }
         td, th { border: 1px solid #888; padding: 2px 6px; }
