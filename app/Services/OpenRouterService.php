@@ -18,7 +18,9 @@ class OpenRouterService
      * The renderers highlight fenced blocks by their language and set inline
      * code in monospace, and keep both out of the maths handling.
      */
-    private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): write it '
+    private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): a question '
+        .'that asks about code ("what does this code print?", "find the error", "what is x after…") MUST contain that '
+        .'code in its own "prompt" – the student sees nothing else. Write code '
         .'exactly as it would be typed, never as LaTeX and never inside $...$. Code the student must read – more than '
         .'one line, or any program, function or query – goes in a fenced block inside the string, on its own lines, '
         .'with the language right after the opening fence: "Nə çap olunacaq?\n```python\nfor i in range(3):\n    '
@@ -235,7 +237,7 @@ Rules:
 - Every question you do rewrite must still obey its type's shape: multiple choice needs 2-6 options with the answer copied verbatim from them; true/false needs exactly two options; a fill-in-the-blank prompt contains ____ and a non-empty answer; matching needs 3-6 pairs with distinct right-hand sides; ordering lists its items already in the correct order; an open question carries model-answer guidance in its answer field.
 - {$langRule}{$contextRule}{$mathRule}
 
-Return ONLY the JSON object described by the schema. No prose, no markdown fences.
+Return ONLY the JSON object described by the schema. No prose, and no fences around the JSON itself (code fences inside a string, as described for code, are expected).
 PROMPT;
     }
 
@@ -874,7 +876,7 @@ PROMPT;
         - {$mathRule}
         - {$codeRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
-        - Return ONLY the JSON object described by the schema. No prose, no markdown fences.
+        - Return ONLY the JSON object described by the schema. No prose, and no fences around the JSON itself (code fences inside a string, as described for code, are expected).
         PROMPT;
     }
 
