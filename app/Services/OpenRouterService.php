@@ -129,7 +129,7 @@ class OpenRouterService
         .'trapezoid (bases a and b, height h), regular polygon (n sides of length a) – use kind "shape" with those real '
         .'measurements in "dims" (0 for unused), corner names in "vertices" ("A", "B", "C"…), labels by index in "sides" '
         .'(side i runs from vertex i to the next; one extra last entry names a drawn height or diagonal) and "angles" '
-        .'(at vertex i), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
+        .'(at vertex i; a number there, like "60°", builds the figure with that angle), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
         .'chord. For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
         .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for an '

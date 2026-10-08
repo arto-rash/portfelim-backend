@@ -40,7 +40,7 @@ final class FigureSpec
     private const MAX_BYTES = 8192;
 
     /** An expression: numbers, x, operators, brackets and function names — nothing that could be code. */
-    private const EXPR = '/^[0-9a-z+\-*\/^().,\s]{1,120}$/';
+    private const EXPR = '/^[0-9a-z+\-*\/^().,|\s]{1,120}$/';
 
     private const FUNCS = ['sin', 'cos', 'tan', 'cot', 'sqrt', 'cbrt', 'abs', 'ln', 'log', 'exp', 'pi', 'e', 'x'];
 
@@ -314,6 +314,15 @@ final class FigureSpec
         if (($figure['kind'] ?? null) !== 'shape' || empty($figure['sides']) || ! empty($figure['points'])) {
             return $figure;
         }
+        // Written angles shape the figure (the renderer builds it from them);
+        // the lengths below do not model that, so such figures are left as they are.
+        // (A right triangle's "90°" only says where the right angle is.)
+        foreach ($figure['angles'] ?? [] as $angle) {
+            $marksRightAngle = $figure['shape'] === 'right_triangle' && str_contains((string) $angle, '90');
+            if (preg_match('/\d/', (string) $angle) && ! $marksRightAngle) {
+                return $figure;
+            }
+        }
         $lengths = self::sideLengths($figure);
         if ($lengths === null) {
             return $figure;
@@ -418,7 +427,7 @@ final class FigureSpec
         if (! is_string($value)) {
             return null;
         }
-        $expr = strtolower(trim(str_replace(['−', '·', '×', 'π'], ['-', '*', '*', 'pi'], $value)));
+        $expr = strtolower(trim(str_replace(['−', '·', '×', '⋅', 'π'], ['-', '*', '*', '*', 'pi'], $value)));
         if (preg_match(self::EXPR, $expr) !== 1) {
             return null;
         }
