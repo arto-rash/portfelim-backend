@@ -86,6 +86,7 @@ class QuestionGrading
         $auto = self::isAutoGraded($q);
         $fields = [
             'passage' => $q->passage,
+            'figure' => $q->figure,
             'meta' => $q->meta,
             'left' => [],
             'student_list' => null,

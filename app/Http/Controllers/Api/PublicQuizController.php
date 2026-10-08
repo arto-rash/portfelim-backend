@@ -234,6 +234,7 @@ class PublicQuizController extends Controller
                 'type' => $q->type,
                 'prompt' => $q->prompt,
                 'passage' => $q->passage,
+                'figure' => $q->figure,
                 'options' => $q->options ?? [],
                 'left' => [],
                 'points' => $q->points,

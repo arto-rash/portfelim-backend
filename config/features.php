@@ -25,4 +25,12 @@ return [
 
     'premium' => (bool) env('FEATURE_PREMIUM', false),
 
+    /*
+    | Figures in questions — graphs, 3D solids (App\Support\FigureSpec).
+    | Off until it ships: the model is not asked for figures and the editor
+    | shows no figure controls. Mirrors FEATURES.figures in the frontend.
+    */
+
+    'figures' => (bool) env('FEATURE_FIGURES', false),
+
 ];

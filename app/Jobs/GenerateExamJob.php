@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\FigureSpec;
 use App\Models\QuestionSet;
 use App\Services\CurriculumGrounding;
 use App\Services\ExemplarBank;
@@ -138,6 +139,7 @@ class GenerateExamJob implements ShouldQueue
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
                     'passage' => $q['passage'] ?? null,
+                    'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $q['options'],
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],

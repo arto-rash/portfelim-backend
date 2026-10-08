@@ -6,6 +6,7 @@ use App\Models\QuestionSet;
 use App\Support\CodeMarkup;
 use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
+use App\Support\FigureImages;
 use App\Support\MathImages;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
@@ -61,6 +62,17 @@ class ExamExport
     public function prefetchMath(iterable $sets): void
     {
         MathImages::prefetch(self::latexIn($sets));
+        // Figures too, in the same pass: both are fetched before any document is built.
+        $figures = [];
+        foreach ($sets as $set) {
+            $set->loadMissing('questions');
+            foreach ($set->questions as $q) {
+                if ($q->figure) {
+                    $figures[] = $q->figure;
+                }
+            }
+        }
+        FigureImages::prefetch($figures);
     }
 
     /**
@@ -267,7 +279,10 @@ class ExamExport
     {
         $points = $withAnswers ? '' : ' ('.$q->points.' '.$t['points_short'].')';
 
-        return '<p><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt).$points.'</p>';
+        $figure = $q->figure ? FigureImages::html($q->figure) : '';
+
+        return '<p><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt).$points.'</p>'
+            .($figure !== '' ? '<p>'.$figure.'</p>' : '');
     }
 
     private function addHtml(Section $section, string $html): void

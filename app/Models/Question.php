@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'position',
     'prompt',
     'passage',
+    'figure',
     'options',
     'answer',
     'explanation',
@@ -42,6 +43,7 @@ class Question extends Model
         return [
             'options' => 'array',
             'meta' => 'array',
+            'figure' => 'array',
             'position' => 'integer',
             'points' => 'integer',
         ];

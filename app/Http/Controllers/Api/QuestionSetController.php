@@ -8,6 +8,7 @@ use App\Jobs\RefineExamJob;
 use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
+use App\Support\FigureSpec;
 use App\Models\QuestionSet;
 use App\Services\QuestionMixResolver;
 use App\Services\ResourceExtractor;
@@ -371,6 +372,7 @@ class QuestionSetController extends Controller
             'position' => $q->position,
             'prompt' => $q->prompt,
             'passage' => $q->passage,
+            'figure' => $q->figure,
             'options' => $q->options,
             'answer' => $q->answer,
             'explanation' => $q->explanation,
@@ -435,6 +437,7 @@ class QuestionSetController extends Controller
                     'position' => $i + 1,
                     'prompt' => $q['prompt'] ?? '',
                     'passage' => $q['passage'] ?? null,
+                    'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $q['options'] ?? [],
                     'answer' => $q['answer'] ?? '',
                     'explanation' => $q['explanation'] ?? null,
@@ -479,6 +482,9 @@ class QuestionSetController extends Controller
             'questions.*.type' => ['required', 'in:'.implode(',', Question::TYPES)],
             'questions.*.prompt' => ['required', 'string'],
             'questions.*.passage' => ['nullable', 'string', 'max:10000'],
+            // Shape-checked by FigureSpec below, not here: it drops what it
+            // does not know instead of failing the whole save.
+            'questions.*.figure' => ['nullable', 'array'],
             // Strings for mcq/true_false/ordering; {l, r} objects for matching.
             'questions.*.options' => ['nullable', 'array'],
             'questions.*.answer' => ['nullable', 'string'],
@@ -539,6 +545,7 @@ class QuestionSetController extends Controller
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
                     'passage' => isset($q['passage']) && trim((string) $q['passage']) !== '' ? $q['passage'] : null,
+                    'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $options,
                     'answer' => $q['answer'] ?? '',
                     'explanation' => $q['explanation'] ?? null,

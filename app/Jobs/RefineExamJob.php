@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\FigureSpec;
 use App\Models\QuestionSet;
 use App\Services\OpenRouterService;
 use Illuminate\Bus\Queueable;
@@ -52,6 +53,7 @@ class RefineExamJob implements ShouldQueue
             'type' => $q->type,
             'prompt' => $q->prompt,
             'passage' => $q->passage ?? '',
+            'figure' => $q->figure,
             'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
             'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
             'answer' => $q->answer ?? '',
@@ -87,7 +89,13 @@ class RefineExamJob implements ShouldQueue
         // Only now is the old exam replaced. Question ids change, which reshuffles
         // the id-seeded display order of matching/ordering items — acceptable,
         // because every one of those questions may have just been rewritten.
-        DB::transaction(function () use ($set, $result) {
+        // A figure the model did not return is carried over from the question
+        // in the same place — only when the rewrite kept the count, so a
+        // figure can never land under a different question.
+        $before = $set->questions->values();
+        $sameCount = count($result['questions']) === $before->count();
+
+        DB::transaction(function () use ($set, $result, $before, $sameCount) {
             $set->questions()->delete();
 
             foreach ($result['questions'] as $i => $q) {
@@ -96,6 +104,7 @@ class RefineExamJob implements ShouldQueue
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
                     'passage' => $q['passage'] ?? null,
+                    'figure' => FigureSpec::clean($q['figure'] ?? null) ?? ($sameCount ? $before[$i]->figure : null),
                     'options' => $q['options'],
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],

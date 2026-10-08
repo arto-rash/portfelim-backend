@@ -79,6 +79,14 @@ return [
         'enabled' => (bool) env('MATH_RENDER_ENABLED', true),
     ],
 
+    // Figures (graphs, solids) as PNGs for PDF and Word: the app's own
+    // renderer (frontend app/api/figure), so paper matches the screen.
+    // Empty url or secret: exports leave figures out, nothing is called.
+    'figures' => [
+        'render_url' => env('FIGURE_RENDER_URL'),
+        'secret' => env('FIGURE_RENDER_SECRET'),
+    ],
+
     'openrouter' => [
         'key' => env('OPENROUTER_API_KEY'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
