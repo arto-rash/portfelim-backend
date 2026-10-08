@@ -44,7 +44,7 @@ class OpenRouterService
         'type' => 'object',
         'additionalProperties' => false,
         'properties' => [
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape']],
             'functions' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => ['expr' => ['type' => 'string'], 'label' => ['type' => 'string']],
@@ -77,9 +77,29 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'dims', 'labels'],
             ],
+            'shape' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'shape' => ['type' => 'string', 'enum' => ['none', 'triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon']],
+                    'dims' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['a' => ['type' => 'number'], 'b' => ['type' => 'number'], 'c' => ['type' => 'number'], 'r' => ['type' => 'number'], 'h' => ['type' => 'number'], 'n' => ['type' => 'number'], 'angle' => ['type' => 'number']],
+                        'required' => ['a', 'b', 'c', 'r', 'h', 'n', 'angle'],
+                    ],
+                    'vertices' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'sides' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'angles' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'show' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['height' => ['type' => 'boolean'], 'diagonal' => ['type' => 'boolean'], 'radius' => ['type' => 'boolean'], 'chord' => ['type' => 'boolean']],
+                        'required' => ['height', 'diagonal', 'radius', 'chord'],
+                    ],
+                ],
+                'required' => ['shape', 'dims', 'vertices', 'sides', 'angles', 'show'],
+            ],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['kind', 'functions', 'points', 'lines', 'solid', 'alt'],
+        'required' => ['kind', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -98,9 +118,16 @@ class OpenRouterService
         .'dimensions as numbers in "dims" (a, b, c: edges/length, width, height of a box; r: radius; r2: the top radius '
         .'of a frustum; h: height; 0 for the ones the shape does not have), and in "labels" what is written on the '
         .'figure: the given values with units ("5 sm", "r = 3"), a plain letter ("h", "r") for what the student must '
-        .'find, "" for nothing (d: a box\'s diagonal, l: a cone\'s slant height). Leave the unused parts of "figure" '
-        .'empty: no functions for a solid, shape "none" for a graph. "alt" describes the figure in one sentence in the '
-        .'exam language; labels too.';
+        .'find, "" for nothing (d: a box\'s diagonal, l: a cone\'s slant height). For plane geometry – a triangle '
+        .'(by three sides a = BC, b = CA, c = AB; or by b, c and the angle at A in degrees), a right triangle (put '
+        .'"90°" in "angles" at the right-angle corner; a is the leg ending at that corner, b the leg leaving it), circle '
+        .'(r), rectangle (a, b), square (a), parallelogram (a, b and an angle, or a, h and an angle), '
+        .'trapezoid (bases a and b, height h), regular polygon (n sides of length a) – use kind "shape" with those real '
+        .'measurements in "dims" (0 for unused), corner names in "vertices" ("A", "B", "C"…), labels by index in "sides" '
+        .'(side i runs from vertex i to the next; one extra last entry names a drawn height or diagonal) and "angles" '
+        .'(at vertex i), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
+        .'chord. Leave the unused parts of "figure" empty: no functions for a solid or shape, shape "none" where not '
+        .'used. "alt" describes the figure in one sentence in the exam language; labels too.';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -1323,6 +1350,16 @@ PROMPT;
                 'labels' => array_filter((array) ($figure['solid']['labels'] ?? []), fn ($v) => is_string($v) && trim($v) !== ''),
                 'alt' => $figure['alt'] ?? null,
             ]),
+            'shape' => FigureSpec::reconcileSideLabels(FigureSpec::clean([
+                'kind' => 'shape',
+                'shape' => $figure['shape']['shape'] ?? null,
+                'dims' => array_filter((array) ($figure['shape']['dims'] ?? []), fn ($v) => is_numeric($v) && $v > 0),
+                'vertices' => $figure['shape']['vertices'] ?? [],
+                'sides' => $figure['shape']['sides'] ?? [],
+                'angles' => $figure['shape']['angles'] ?? [],
+                'show' => array_filter((array) ($figure['shape']['show'] ?? []), fn ($v) => $v === true),
+                'alt' => $figure['alt'] ?? null,
+            ])),
             default => null,
         };
     }

@@ -17,7 +17,9 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid'];
+    public const KINDS = ['graph', 'solid', 'shape'];
+
+    public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
     public const SOLIDS = ['cube', 'cuboid', 'cylinder', 'cone', 'sphere', 'hemisphere', 'pyramid4', 'pyramid3', 'prism3', 'frustum'];
 
@@ -50,6 +52,7 @@ final class FigureSpec
         $clean = match ($figure['kind']) {
             'graph' => self::graph($figure),
             'solid' => self::solid($figure),
+            'shape' => self::shape($figure),
         };
         if ($clean === null) {
             return null;
@@ -176,6 +179,189 @@ final class FigureSpec
             'show' => $show,
             'view' => $view,
         ], fn ($v) => $v !== null && $v !== []);
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function shape(array $f): ?array
+    {
+        $shape = $f['shape'] ?? null;
+        if (! in_array($shape, self::SHAPES, true)) {
+            return null;
+        }
+
+        $dims = [];
+        foreach (['a', 'b', 'c', 'r', 'h'] as $key) {
+            $n = self::number($f['dims'][$key] ?? null);
+            if ($n !== null && $n > 0 && $n <= 1000) {
+                $dims[$key] = $n;
+            }
+        }
+        $n = self::number($f['dims']['n'] ?? null);
+        if ($n !== null && $n >= 3 && $n <= 12) {
+            $dims['n'] = (int) round($n);
+        }
+        $angle = self::number($f['dims']['angle'] ?? null);
+        if ($angle !== null && $angle > 0 && $angle < 180) {
+            $dims['angle'] = $angle;
+        }
+
+        // Corners a teacher dragged: 3 to 12 points, each a finite pair.
+        $points = [];
+        foreach (array_slice(self::list($f['points'] ?? []), 0, 12) as $p) {
+            $x = is_array($p) ? self::number($p[0] ?? null) : null;
+            $y = is_array($p) ? self::number($p[1] ?? null) : null;
+            if ($x === null || $y === null) {
+                $points = [];
+                break;
+            }
+            $points[] = [$x, $y];
+        }
+        if (count($points) < 3 || $shape === 'circle') {
+            $points = [];
+        }
+
+        $texts = fn (string $key, int $max) => array_map(
+            fn ($t) => self::text($t, 20) ?? '',
+            array_slice(self::list($f[$key] ?? []), 0, $max),
+        );
+        $trim = fn (array $list) => array_reverse(array_values(array_reduce(
+            array_reverse($list),
+            fn (array $carry, string $t) => $carry === [] && $t === '' ? [] : [...$carry, $t],
+            [],
+        )));
+
+        $show = [];
+        foreach (['diagonal', 'radius', 'diameter', 'height', 'chord'] as $key) {
+            if (is_bool($f['show'][$key] ?? null)) {
+                $show[$key] = $f['show'][$key];
+            }
+        }
+
+        return array_filter([
+            'shape' => $shape,
+            'dims' => $dims,
+            'points' => $points,
+            'vertices' => $trim($texts('vertices', 12)),
+            'sides' => $trim($texts('sides', 13)),
+            'angles' => $trim($texts('angles', 12)),
+            'show' => $show,
+        ], fn ($v) => $v !== null && $v !== []);
+    }
+
+    /**
+     * Side labels that agree with the drawing. A model sometimes writes the
+     * right numbers on the wrong sides ("8 sm" on a hypotenuse of 10). When
+     * every number on the figure fits exactly the side of that length, the
+     * labels are moved there (the unnumbered ones, like "?", fill the sides
+     * left, in order); when the numbers cannot be placed, the figure is
+     * dropped: a figure that contradicts its question is worse than none.
+     *
+     * For generated figures only — a teacher may draw one not to scale.
+     *
+     * @param  array<string, mixed>|null  $figure  a cleaned figure
+     * @return array<string, mixed>|null
+     */
+    public static function reconcileSideLabels(?array $figure): ?array
+    {
+        if (($figure['kind'] ?? null) !== 'shape' || empty($figure['sides']) || ! empty($figure['points'])) {
+            return $figure;
+        }
+        $lengths = self::sideLengths($figure);
+        if ($lengths === null) {
+            return $figure;
+        }
+        $n = count($lengths);
+        $labels = array_pad(array_slice($figure['sides'], 0, $n), $n, '');
+        $extra = array_slice($figure['sides'], $n);
+        $number = function (string $label): ?float {
+            return preg_match('/\d+(?:[.,]\d+)?/', $label, $m) ? (float) str_replace(',', '.', $m[0]) : null;
+        };
+        $fits = fn (?float $v, float $len) => $v !== null && abs($v - $len) <= max(0.02 * $len, 0.01);
+
+        $numbered = array_filter($labels, fn ($l) => $number($l) !== null);
+        $ok = true;
+        foreach ($numbered as $i => $l) {
+            $ok = $ok && $fits($number($l), $lengths[$i]);
+        }
+        if ($ok) {
+            return $figure;
+        }
+
+        // Place each number on a free side of its length; then the rest, in order.
+        $placed = array_fill(0, $n, null);
+        foreach ($numbered as $l) {
+            $slot = null;
+            foreach ($lengths as $i => $len) {
+                if ($placed[$i] === null && $fits($number($l), $len)) {
+                    $slot = $i;
+                    break;
+                }
+            }
+            if ($slot === null) {
+                return null;
+            }
+            $placed[$slot] = $l;
+        }
+        $rest = array_values(array_diff_key($labels, $numbered));
+        foreach ($placed as $i => $l) {
+            if ($l === null) {
+                $placed[$i] = array_shift($rest) ?? '';
+            }
+        }
+        $figure['sides'] = [...$placed, ...$extra];
+
+        return $figure;
+    }
+
+    /** @return list<float>|null each side's length, side i from vertex i to i+1 */
+    private static function sideLengths(array $f): ?array
+    {
+        $d = $f['dims'] ?? [];
+        $a = $d['a'] ?? null;
+        $b = $d['b'] ?? null;
+        $c = $d['c'] ?? null;
+
+        switch ($f['shape']) {
+            case 'triangle':
+                if ($b && $c && ! $a && ! empty($d['angle'])) {
+                    $a = sqrt($b * $b + $c * $c - 2 * $b * $c * cos(deg2rad($d['angle'])));
+                }
+
+                return $a && $b && $c ? [$c, $a, $b] : null;
+            case 'right_triangle':
+                if (! $a || ! $b) {
+                    return null;
+                }
+                $k = 2;
+                foreach ($f['angles'] ?? [] as $i => $t) {
+                    if ($i < 3 && str_contains((string) $t, '90')) {
+                        $k = $i;
+                        break;
+                    }
+                }
+                $lengths = [];
+                $lengths[($k + 2) % 3] = $a;
+                $lengths[$k] = $b;
+                $lengths[($k + 1) % 3] = sqrt($a * $a + $b * $b);
+                ksort($lengths);
+
+                return array_values($lengths);
+            case 'rectangle':
+            case 'parallelogram':
+                return $a && $b ? [$a, $b, $a, $b] : null;
+            case 'square':
+                return $a ? [$a, $a, $a, $a] : null;
+            case 'trapezoid':
+                $h = $d['h'] ?? null;
+                if (! $a || ! $b || ! $h) {
+                    return null;
+                }
+                $leg = sqrt($h * $h + (($a - $b) / 2) ** 2);
+
+                return [$a, $leg, $b, $leg];
+            default:
+                return null;
+        }
     }
 
     /** An expression in x the parser understands, lowercased, or null. */

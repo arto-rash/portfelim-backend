@@ -175,6 +175,39 @@ class FigureTest extends TestCase
         Http::assertSent(fn ($r) => str_contains((string) ($r['messages'][0]['content'] ?? ''), 'kind "solid"'));
     }
 
+    public function test_a_plane_shape_is_kept_with_its_labels_and_trimmed(): void
+    {
+        $clean = FigureSpec::clean(['kind' => 'shape', 'shape' => 'triangle', 'dims' => ['a' => 6, 'b' => 5, 'c' => 7, 'n' => 99],
+            'vertices' => ['A', 'B', '<b>C</b>'], 'sides' => ['7 sm', '', '5 sm', '', ''], 'angles' => ['α'], 'points' => [[0, 0], [1, 'x'], [2, 2]]]);
+
+        $this->assertSame(['a' => 6, 'b' => 5, 'c' => 7], $clean['dims']);
+        $this->assertSame(['A', 'B', 'C'], $clean['vertices']);
+        $this->assertSame(['7 sm', '', '5 sm'], $clean['sides']);
+        $this->assertArrayNotHasKey('points', $clean);
+    }
+
+    /** @return array<string, array{0: array<string, mixed>, 1: list<string>|null}> */
+    public static function sideLabels(): array
+    {
+        $rt = ['kind' => 'shape', 'shape' => 'right_triangle', 'dims' => ['a' => 6, 'b' => 8], 'angles' => ['', '90°']];
+        $tri = ['kind' => 'shape', 'shape' => 'triangle', 'dims' => ['a' => 12, 'b' => 5, 'c' => 13]];
+
+        return [
+            'numbers moved to their sides, "?" to the one left' => [$rt + ['sides' => ['6 sm', '?', '8 sm']], ['6 sm', '8 sm', '?']],
+            'a swapped pair put back' => [$tri + ['sides' => ['12 sm', '13 sm', '5 sm']], ['13 sm', '12 sm', '5 sm']],
+            'already right stays' => [$tri + ['sides' => ['13', '12', 'x']], ['13', '12', 'x']],
+            'a number no side has drops the figure' => [$tri + ['sides' => ['20 sm']], null],
+        ];
+    }
+
+    #[DataProvider('sideLabels')]
+    public function test_generated_side_labels_agree_with_the_drawing(array $figure, ?array $sides): void
+    {
+        $result = FigureSpec::reconcileSideLabels(FigureSpec::clean($figure));
+
+        $this->assertSame($sides, $result['sides'] ?? null);
+    }
+
     private function png(int $w, int $h): string
     {
         $im = imagecreatetruecolor($w, $h);
