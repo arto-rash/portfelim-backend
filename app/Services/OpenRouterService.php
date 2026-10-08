@@ -43,13 +43,23 @@ class OpenRouterService
      * schemas have no optional fields), kind "none" when there is none.
      * FigureSpec turns it into the stored shape.
      */
+    private const CIRCUIT_PART = [
+        'type' => 'object', 'additionalProperties' => false,
+        'properties' => [
+            'type' => ['type' => 'string', 'enum' => ['battery', 'resistor', 'rheostat', 'lamp', 'switch', 'ammeter', 'capacitor']],
+            'label' => ['type' => 'string'],
+            'open' => ['type' => 'boolean'],
+        ],
+        'required' => ['type', 'label', 'open'],
+    ];
+
     private const FIGURE_SCHEMA = [
         'type' => 'object',
         'additionalProperties' => false,
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -142,6 +152,24 @@ class OpenRouterService
                 ],
                 'required' => ['type', 'categories', 'series'],
             ],
+            // An electric circuit by its parts; the renderer lays it out.
+            'circuit' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'main' => ['type' => 'array', 'items' => self::CIRCUIT_PART],
+                    'branches' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['parts' => ['type' => 'array', 'items' => self::CIRCUIT_PART]],
+                        'required' => ['parts'],
+                    ]],
+                    'meters' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['across' => ['type' => 'string'], 'label' => ['type' => 'string']],
+                        'required' => ['across', 'label'],
+                    ]],
+                ],
+                'required' => ['main', 'branches', 'meters'],
+            ],
             // A physics scene by what it shows; PhysicsScene draws it.
             'physics' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -172,7 +200,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -237,7 +265,12 @@ class OpenRouterService
         .'coordinates whose legs are perpendicular, like C(0, 0), A(0, 4), B(5, 0)), the sides of every named triangle '
         .'or polygon – but never what the student must find '
         .'or prove: no right_mark, ticks or angle_mark for a perpendicularity, equality or angle that is the answer, '
-        .'no label with a sought length. A usual physics drawing is kind "physics", described, not '
+        .'no label with a sought length. An electric circuit is kind "circuit": "main" the parts in series with the '
+        .'source, in order, the source (a battery) among them; "branches" the parallel branches, each its parts in '
+        .'series ([] when nothing is in parallel); "meters" the voltmeters, each "across" the label of the part it is '
+        .'connected across ("" for the source). Parts: battery, resistor, rheostat, lamp, switch ("open" true when '
+        .'open), ammeter, capacitor; labelled as in the problem (R_1, L, K, ε), with no value the student must find. '
+        .'A usual physics drawing is kind "physics", described, not '
         .'placed: "scene" "incline" (a body on a slope of "angle" degrees, "angle_label" "30°" or "α" or ""), "floor" '
         .'(a body on a horizontal surface) or "hanging" (a body on a thread), with "forces" on the body – each a '
         .'"label" ("mg", "N", "F_tr", "T", "F"), a "direction" (down, up, left, right; on a slope also normal – '
@@ -1840,7 +1873,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -1862,6 +1895,11 @@ PROMPT;
             ], $figure['objects'] ?? []) : [],
             'xlabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['xlabel'] ?? '') : '',
             'ylabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['ylabel'] ?? '') : '',
+            'circuit' => [
+                'main' => $kind === 'circuit' ? array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $figure['main'] ?? []) : [],
+                'branches' => $kind === 'circuit' ? array_map(fn ($b) => ['parts' => array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $b)], $figure['branches'] ?? []) : [],
+                'meters' => $kind === 'circuit' ? array_map(fn ($m) => ['across' => $m['across'], 'label' => $m['label'] ?? ''], $figure['meters'] ?? []) : [],
+            ],
             'chart' => [
                 'type' => $kind === 'chart' ? $figure['chart'] : 'none',
                 'categories' => $kind === 'chart' ? $figure['categories'] : [],
@@ -1920,6 +1958,7 @@ PROMPT;
                 ] : null, (array) ($figure['objects'] ?? [])),
                 'alt' => $figure['alt'] ?? null,
             ]),
+            'circuit' => self::circuitFrom($figure),
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',
@@ -1953,6 +1992,34 @@ PROMPT;
                 : null,
             default => null,
         };
+    }
+
+    /**
+     * The model's circuit, stored. A "meter" it labels A is an ammeter it
+     * meant in series; a voltmeter labelled V needs no label.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function circuitFrom(array $figure): ?array
+    {
+        $main = (array) ($figure['circuit']['main'] ?? []);
+        $meters = [];
+        foreach ((array) ($figure['circuit']['meters'] ?? []) as $m) {
+            $label = is_array($m) ? trim((string) ($m['label'] ?? '')) : '';
+            if ($label === 'A') {
+                $main[] = ['type' => 'ammeter', 'label' => ''];
+            } elseif (is_array($m)) {
+                $meters[] = ['across' => $m['across'] ?? '', 'label' => $label === 'V' ? '' : $label];
+            }
+        }
+
+        return FigureSpec::clean([
+            'kind' => 'circuit',
+            'main' => $main,
+            'branches' => array_map(fn ($b) => is_array($b) ? ($b['parts'] ?? []) : [], (array) ($figure['circuit']['branches'] ?? [])),
+            'meters' => $meters,
+            'alt' => $figure['alt'] ?? null,
+        ]);
     }
 
     /**

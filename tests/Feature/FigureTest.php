@@ -483,6 +483,47 @@ class FigureTest extends TestCase
         $this->assertNull(PhysicsScene::build(['scene' => 'teleporter']));
     }
 
+    public function test_a_circuit_is_its_parts(): void
+    {
+        $part = fn ($type, $label = '', $open = false) => compact('type', 'label', 'open');
+        $model = ['kind' => 'circuit', 'alt' => '', 'circuit' => [
+            'main' => [$part('battery', 'ε'), $part('switch', 'K', true), $part('ammeter'), $part('teleporter')],
+            'branches' => [['parts' => [$part('resistor', 'R_1')]], ['parts' => [$part('lamp', 'L', true)]], ['parts' => []]],
+            'meters' => [['across' => 'R_1', 'label' => '']],
+        ]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame([['type' => 'battery', 'label' => 'ε'], ['type' => 'switch', 'label' => 'K', 'open' => true], ['type' => 'ammeter']], $stored['main']);
+        $this->assertSame([[['type' => 'resistor', 'label' => 'R_1']], [['type' => 'lamp', 'label' => 'L']]], $stored['branches']);   // only a switch is open
+        $this->assertSame([['across' => 'R_1']], $stored['meters']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+
+        // TeX in labels becomes its characters before any limit; an "A" meter is an ammeter in series.
+        $tex = OpenRouterService::figureFrom(['kind' => 'circuit', 'alt' => '', 'circuit' => [
+            'main' => [$part('battery', 'U'), $part('resistor', 'R_1 = 2\\ \\Omega')], 'branches' => [],
+            'meters' => [['across' => '', 'label' => 'A'], ['across' => 'R_1 = 2 Ω', 'label' => 'V']],
+        ]]);
+        $this->assertSame('R_1 = 2 Ω', $tex['main'][1]['label']);
+        $this->assertSame('ammeter', $tex['main'][2]['type']);
+        $this->assertSame([['across' => 'R_1 = 2 Ω']], $tex['meters']);
+    }
+
+    public function test_a_graph_may_have_parameters_students_slide(): void
+    {
+        $clean = FigureSpec::clean(['kind' => 'graph', 'explore' => true,
+            'functions' => [['expr' => 'a(x-b)^2+c'], ['expr' => 'kx']],
+            'params' => [['name' => 'a', 'value' => 9, 'min' => -3, 'max' => 3], ['name' => 'b', 'value' => 1, 'min' => -5, 'max' => 5], ['name' => 'c', 'value' => 0, 'min' => 0, 'max' => 2], ['name' => 'z', 'value' => 1, 'min' => 0, 'max' => 2]]]);
+
+        $this->assertSame(['a(x-b)^2+c'], array_column($clean['functions'], 'expr'));   // k is no parameter here
+        $this->assertSame(['a', 'b', 'c'], array_column($clean['params'], 'name'));      // z is no parameter letter
+        $this->assertSame(3, $clean['params'][0]['value']);                              // kept in its range
+        $this->assertTrue($clean['explore']);
+        $this->assertArrayNotHasKey('explore', FigureSpec::clean(['kind' => 'graph', 'explore' => true, 'functions' => [['expr' => 'x^2']]]));
+        $this->assertSame(['sinx'], array_column(FigureSpec::clean(['kind' => 'graph', 'functions' => [['expr' => 'sinx']]])['functions'], 'expr'));
+        $this->assertTrue(FigureSpec::clean(['kind' => 'solid', 'shape' => 'cube', 'explore' => true])['explore']);
+    }
+
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void
     {
         $clean = FigureSpec::clean(['kind' => 'construction', 'objects' => [

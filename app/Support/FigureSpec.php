@@ -19,7 +19,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit'];
 
     public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
@@ -68,6 +68,9 @@ final class FigureSpec
 
     private const FUNCS = ['sin', 'cos', 'tan', 'cot', 'sqrt', 'cbrt', 'abs', 'ln', 'log', 'exp', 'pi', 'e', 'x'];
 
+    /** Letters a teacher may make parameters (lib/figures/expr.ts PARAM_NAMES). */
+    private const PARAM_NAMES = ['a', 'b', 'c', 'd', 'k', 'm', 'n', 'p', 'q'];
+
     /** @return array<string, mixed>|null */
     public static function clean(mixed $figure): ?array
     {
@@ -82,6 +85,7 @@ final class FigureSpec
             'image' => self::image($figure),
             'construction' => self::construction($figure),
             'chart' => self::chart($figure),
+            'circuit' => self::circuit($figure),
         };
         if ($clean === null) {
             return null;
@@ -112,9 +116,21 @@ final class FigureSpec
     /** @return array<string, mixed>|null */
     private static function graph(array $f): ?array
     {
+        // Letters standing for numbers ("a(x-b)^2+c"), each with a value and a range to slide in.
+        $params = [];
+        foreach (array_slice(self::list($f['params'] ?? []), 0, 4) as $p) {
+            $name = is_array($p) ? ($p['name'] ?? null) : null;
+            $min = is_array($p) ? self::number($p['min'] ?? null) : null;
+            $max = is_array($p) ? self::number($p['max'] ?? null) : null;
+            $value = is_array($p) ? self::number($p['value'] ?? null) : null;
+            if (in_array($name, self::PARAM_NAMES, true) && ! isset($params[$name]) && $min !== null && $max !== null && $min < $max && $value !== null) {
+                $params[$name] = ['name' => $name, 'value' => max($min, min($max, $value)), 'min' => $min, 'max' => $max];
+            }
+        }
+
         $functions = [];
         foreach (self::list($f['functions'] ?? []) as $fn) {
-            $expr = is_array($fn) ? self::expression($fn['expr'] ?? null) : null;
+            $expr = is_array($fn) ? self::expression($fn['expr'] ?? null, array_keys($params)) : null;
             if ($expr === null) {
                 continue;
             }
@@ -208,6 +224,8 @@ final class FigureSpec
             'lines' => $lines,
             'view' => $view,
             'grid' => is_bool($f['grid'] ?? null) ? $f['grid'] : null,
+            'params' => $params !== [] ? array_values($params) : null,
+            'explore' => $params !== [] && ($f['explore'] ?? false) === true ? true : null,
             'xlabel' => self::text($f['xlabel'] ?? null, 10),
             'ylabel' => self::text($f['ylabel'] ?? null, 10),
         ], fn ($v) => $v !== null && $v !== []);
@@ -326,6 +344,40 @@ final class FigureSpec
         ], fn ($v) => $v !== null);
     }
 
+    public const CIRCUIT_PARTS = ['battery', 'resistor', 'rheostat', 'lamp', 'switch', 'ammeter', 'voltmeter', 'capacitor'];
+
+    /**
+     * A circuit by its parts: in series with the source, a group of
+     * parallel branches, voltmeters across labelled parts ("" the source).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function circuit(array $f): ?array
+    {
+        $parts = fn (mixed $list, int $max) => array_slice(array_values(array_filter(array_map(
+            fn ($p) => is_array($p) && in_array($p['type'] ?? null, self::CIRCUIT_PARTS, true) ? array_filter([
+                'type' => $p['type'],
+                'label' => self::text($p['label'] ?? null, 20),
+                'open' => $p['type'] === 'switch' && ($p['open'] ?? false) === true ? true : null,
+            ], fn ($v) => $v !== null) : null,
+            self::list($list),
+        ))), 0, $max);
+
+        $main = $parts($f['main'] ?? [], 8);
+        $branches = array_slice(array_values(array_filter(array_map(fn ($b) => $parts($b, 4), self::list($f['branches'] ?? [])))), 0, 4);
+        if ($main === [] && $branches === []) {
+            return null;
+        }
+        $meters = [];
+        foreach (array_slice(self::list($f['meters'] ?? []), 0, 3) as $m) {
+            if (is_array($m) && is_string($m['across'] ?? null)) {
+                $meters[] = array_filter(['across' => self::text($m['across'], 12) ?? '', 'label' => self::text($m['label'] ?? null, 12)], fn ($v) => $v !== null);
+            }
+        }
+
+        return array_filter(['main' => $main, 'branches' => $branches, 'meters' => $meters], fn ($v) => $v !== []);
+    }
+
     /** @return array<string, mixed>|null */
     private static function solid(array $f): ?array
     {
@@ -370,6 +422,7 @@ final class FigureSpec
             'labels' => $labels,
             'show' => $show,
             'view' => $view,
+            'explore' => ($f['explore'] ?? false) === true ? true : null,
         ], fn ($v) => $v !== null && $v !== []);
     }
 
@@ -595,7 +648,8 @@ final class FigureSpec
     }
 
     /** An expression in x the parser understands, lowercased, or null. */
-    private static function expression(mixed $value): ?string
+    /** @param  list<string>  $params  letters declared as parameters */
+    private static function expression(mixed $value, array $params = []): ?string
     {
         if (! is_string($value)) {
             return null;
@@ -604,11 +658,24 @@ final class FigureSpec
         if (preg_match(self::EXPR, $expr) !== 1) {
             return null;
         }
-        // Every word must be a known function or constant.
+        // Every word must read as known names — functions, constants, x, the parameters —
+        // longest first, as the renderer reads "sinx" or "ax": sin x, a x.
+        $names = [...self::FUNCS, ...$params];
+        usort($names, fn ($a, $b) => strlen($b) <=> strlen($a));
         preg_match_all('/[a-z]+/', $expr, $words);
         foreach ($words[0] as $word) {
-            if (! in_array($word, self::FUNCS, true)) {
-                return null;
+            while ($word !== '') {
+                $name = null;
+                foreach ($names as $n) {
+                    if (str_starts_with($word, $n)) {
+                        $name = $n;
+                        break;
+                    }
+                }
+                if ($name === null) {
+                    return null;
+                }
+                $word = substr($word, strlen($name));
             }
         }
 
@@ -648,9 +715,25 @@ final class FigureSpec
         }
         // Labels are drawn as text, not typeset: "$x_1=1$" is written x_1=1
         // (the renderer subscripts it), never with its dollar signs.
-        $text = trim(preg_replace('/\s+/u', ' ', str_replace('$', '', strip_tags($value))) ?? '');
+        $text = trim(preg_replace('/\s+/u', ' ', str_replace('$', '', strip_tags(self::untex($value)))) ?? '');
 
         return $text === '' ? null : mb_substr($text, 0, $max);
+    }
+
+    /**
+     * The TeX models put in labels, as the characters it stands for — before
+     * a length limit can cut "\Omega" in half: "R_1 = 2\ \Omega" → "R_1 = 2 Ω".
+     */
+    private static function untex(string $text): string
+    {
+        $text = (string) preg_replace('/\\\\(?:text|mathrm)\{([^}]*)\}/', '$1', $text);
+        $text = (string) preg_replace('/\^\{?\\\\circ\}?/', '°', $text);
+
+        return strtr($text, [
+            '\\ ' => ' ', '\\,' => ' ', '\\;' => ' ', '\\Omega' => 'Ω', '\\omega' => 'ω', '\\varepsilon' => 'ε', '\\epsilon' => 'ε',
+            '\\alpha' => 'α', '\\beta' => 'β', '\\gamma' => 'γ', '\\Delta' => 'Δ', '\\pi' => 'π', '\\varphi' => 'φ', '\\phi' => 'φ',
+            '\\lambda' => 'λ', '\\mu' => 'μ', '\\rho' => 'ρ', '\\cdot' => '·', '\\angle' => '∠', '\\circ' => '°',
+        ]);
     }
 
     /** @return list<mixed> */
