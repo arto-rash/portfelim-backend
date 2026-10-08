@@ -226,8 +226,8 @@ final class FigureSpec
             'grid' => is_bool($f['grid'] ?? null) ? $f['grid'] : null,
             'params' => $params !== [] ? array_values($params) : null,
             'explore' => $params !== [] && ($f['explore'] ?? false) === true ? true : null,
-            'xlabel' => self::text($f['xlabel'] ?? null, 10),
-            'ylabel' => self::text($f['ylabel'] ?? null, 10),
+            'xlabel' => self::text($f['xlabel'] ?? null, 30),
+            'ylabel' => self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null && $v !== []);
     }
 
