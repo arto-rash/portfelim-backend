@@ -130,36 +130,20 @@ class GenerateExamJob implements ShouldQueue
             return;
         }
 
-        // Pictures the model asked for are found now. A question that talks
-        // about its picture and got none is dropped, and the mix topped up
-        // again — never a question pointing at a picture that is not there.
+        // Figures are made ready now: pictures found, constructions completed,
+        // everything the renderer cannot draw dropped. A question that points
+        // at a figure it does not have ("Şəkildə…", "qrafikə əsasən") is then
+        // dropped and the mix topped up once — never a question pointing at
+        // nothing.
         $before = count($questions);
-        $questions = $this->withPictures($questions, $ai, $set);
+        $questions = $this->withoutOrphans($this->withFigures($questions, $ai, $set), $set);
         if (count($questions) < $before) {
-            $questions = $this->withPictures($this->matchMix($ai, $set, $spec, $questions, $counts), $ai, $set);
+            $questions = $this->withoutOrphans($this->withFigures($this->matchMix($ai, $set, $spec, $questions, $counts), $ai, $set), $set);
         }
         if ($questions === []) {
             $this->failSet($set, 'The model returned no usable questions.');
 
             return;
-        }
-
-        // A figure the renderer cannot draw is dropped, not saved broken; the
-        // ones it draws are cached on the way, ready for the PDF.
-        foreach ($questions as $i => $q) {
-            if (($q['figure']['kind'] ?? null) === 'construction') {
-                $q['figure'] = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $q['figure']));
-            }
-            if (! empty($q['figure'])) {
-                $why = null;
-                $questions[$i]['figure'] = FigureImages::validated($q['figure'], $why);
-                if ($why !== null) {
-                    Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
-                }
-            }
-            if (! empty($q['answer_figure'])) {
-                $questions[$i]['answer_figure'] = FigureImages::validated($q['answer_figure']);
-            }
         }
 
         $language = strtolower(trim($this->requestedLanguage)) === 'auto'
@@ -212,37 +196,81 @@ class GenerateExamJob implements ShouldQueue
      * @return list<array<string, mixed>>
      */
     /**
-     * Find each requested picture (FigurePictures::find: openly licensed,
-     * picked by the model, never one that shows the answer, copied to our
-     * storage). Without one, a question that refers to a picture is dropped;
-     * one that merely had it as an extra keeps its text.
+     * Each question's figures made ready: a requested picture found
+     * (FigurePictures::find: openly licensed, picked by the model, never one
+     * that shows the answer, copied to our storage); a construction missing
+     * what its problem names completed; whatever the renderer cannot draw
+     * dropped, the rest cached for the PDF on the way. Safe to run again on
+     * questions already done.
      *
      * @param  list<array<string, mixed>>  $questions
      * @return list<array<string, mixed>>
      */
-    private function withPictures(array $questions, OpenRouterService $ai, QuestionSet $set): array
+    private function withFigures(array $questions, OpenRouterService $ai, QuestionSet $set): array
     {
-        $kept = [];
-        foreach ($questions as $q) {
+        foreach ($questions as $i => $q) {
             if (($q['figure']['kind'] ?? null) === 'image_query') {
                 $q['figure'] = FigurePictures::find($q['figure']['query'], $q['figure']['alt'], $ai, strip_tags((string) $q['answer']));
                 if ($q['figure'] === null) {
                     Log::info('generation: no suitable picture', ['set' => $set->id]);
-                    if (self::refersToPicture((string) $q['prompt'])) {
-                        continue;
-                    }
                 }
             }
-            $kept[] = $q;
+            if (($q['figure']['kind'] ?? null) === 'construction') {
+                $q['figure'] = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $q['figure']));
+            }
+            if (! empty($q['figure'])) {
+                $why = null;
+                $q['figure'] = FigureImages::validated($q['figure'], $why);
+                if ($why !== null) {
+                    Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
+                }
+            }
+            if (! empty($q['answer_figure'])) {
+                $q['answer_figure'] = FigureImages::validated($q['answer_figure']);
+            }
+            $questions[$i] = $q;
         }
 
-        return $kept;
+        return $questions;
     }
 
-    /** "Şəkildə…", "На рисунке…", "In the picture…" — a question that cannot stand without its picture. */
-    private static function refersToPicture(string $prompt): bool
+    /**
+     * Questions that point at a figure they do not have, dropped.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @return list<array<string, mixed>>
+     */
+    private function withoutOrphans(array $questions, QuestionSet $set): array
     {
-        return preg_match('/şəkil|təsvir|rəsm|рисун|изображ|картин|picture|image|figure|diagram|shown/iu', $prompt) === 1;
+        return array_values(array_filter($questions, function ($q) use ($set) {
+            $has = ! empty($q['figure']) || array_filter($q['option_figures'] ?? []) !== [];
+            if (! $has && self::refersToFigure((string) $q['prompt'])) {
+                Log::info('generation: dropped a question about a figure it does not have', ['set' => $set->id]);
+
+                return false;
+            }
+
+            return true;
+        }));
+    }
+
+    /**
+     * "Şəkildə…", "qrafikə əsasən", "На рисунке…", "In the graph…", "Hansı
+     * qrafik…" — a question that cannot stand without its figure. Not "bu
+     * şəkildə" (in this way), nor a table, which a prompt can hold as text.
+     */
+    public static function refersToFigure(string $prompt): bool
+    {
+        return preg_match(
+            '/(?<!bu |belə |həmin |eyni |aşağıdakı |düzgün |bu cür )\bşəkil(də|dəki|ə|də göstər|də veril|də təsvir)'
+            // Vowel harmony: qrafikdə, diaqramda, çertyojdakı; qrafikə / diaqrama əsasən.
+            .'|(qrafik|diaqram|çertyoj)(d[əa]|[əa] əsasən)'
+            .'|veril(ən|miş) (şəkil|qrafik|diaqram|çertyoj)|aşağıdakı (qrafik|diaqram|çertyoj)|təsvir olun(an|muşdur)|hansı (qrafik|diaqram)'
+            .'|на (рисунке|графике|диаграмме|чертеже)|по (графику|диаграмме|рисунку)|изображ[её]н|как(ой|ая) (из )?(график|диаграмм)'
+            .'|in the (figure|graph|chart|diagram|picture|drawing)|shown (in|below|above)|according to the (graph|chart|diagram|figure)|which (graph|chart|diagram)'
+            .'/iu',
+            $prompt,
+        ) === 1;
     }
 
     private function matchMix(OpenRouterService $ai, QuestionSet $set, array $spec, array $questions, array $counts): array

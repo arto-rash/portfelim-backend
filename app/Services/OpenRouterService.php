@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureSpec;
+use App\Support\PhysicsScene;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -48,20 +49,20 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => [
                     'id' => ['type' => 'string'],
-                    'type' => ['type' => 'string', 'enum' => ['point', 'glider', 'midpoint', 'intersection', 'foot', 'centroid', 'circumcenter', 'incenter', 'orthocenter', 'reflection', 'tangent_point', 'segment', 'line', 'ray', 'perpendicular', 'parallel', 'bisector', 'perp_bisector', 'tangent', 'circle', 'circle_r', 'circumcircle', 'incircle', 'polygon', 'ticks', 'angle_mark', 'right_mark']],
+                    'type' => ['type' => 'string', 'enum' => ['point', 'glider', 'midpoint', 'intersection', 'foot', 'centroid', 'circumcenter', 'incenter', 'orthocenter', 'reflection', 'tangent_point', 'segment', 'line', 'ray', 'perpendicular', 'parallel', 'bisector', 'perp_bisector', 'tangent', 'circle', 'circle_r', 'circumcircle', 'incircle', 'polygon', 'ticks', 'angle_mark', 'right_mark', 'vector', 'body', 'ball', 'incline', 'ground', 'lens', 'focus', 'mirror']],
                     'refs' => ['type' => 'array', 'items' => ['type' => 'string']],
                     'x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'value' => ['type' => 'number'],
                     'label' => ['type' => 'string'],
-                    'dashed' => ['type' => 'boolean'], 'hidden' => ['type' => 'boolean'],
+                    'dashed' => ['type' => 'boolean'], 'hidden' => ['type' => 'boolean'], 'arrow' => ['type' => 'boolean'],
                 ],
-                'required' => ['id', 'type', 'refs', 'x', 'y', 'value', 'label', 'dashed', 'hidden'],
+                'required' => ['id', 'type', 'refs', 'x', 'y', 'value', 'label', 'dashed', 'hidden', 'arrow'],
             ]],
             'functions' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -72,6 +73,19 @@ class OpenRouterService
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'label' => ['type' => 'string']],
                 'required' => ['x', 'y', 'label'],
+            ]],
+            // Broken lines through given points: v–t and s–t graphs, data.
+            'segments' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'points' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number']],
+                        'required' => ['x', 'y'],
+                    ]],
+                    'label' => ['type' => 'string'],
+                ],
+                'required' => ['points', 'label'],
             ]],
             'lines' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -115,11 +129,50 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'dims', 'vertices', 'sides', 'angles', 'show'],
             ],
+            'chart' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'type' => ['type' => 'string', 'enum' => ['none', 'bar', 'line']],
+                    'categories' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'series' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['label' => ['type' => 'string'], 'values' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                        'required' => ['label', 'values'],
+                    ]],
+                ],
+                'required' => ['type', 'categories', 'series'],
+            ],
+            // A physics scene by what it shows; PhysicsScene draws it.
+            'physics' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'scene' => ['type' => 'string', 'enum' => ['none', 'incline', 'floor', 'hanging', 'lens', 'mirror']],
+                    'angle' => ['type' => 'number'],
+                    'angle_label' => ['type' => 'string'],
+                    'body_label' => ['type' => 'string'],
+                    'forces' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => [
+                            'label' => ['type' => 'string'],
+                            'direction' => ['type' => 'string', 'enum' => ['down', 'up', 'left', 'right', 'normal', 'along_up', 'along_down']],
+                            'size' => ['type' => 'number'],
+                        ],
+                        'required' => ['label', 'direction', 'size'],
+                    ]],
+                    'lens' => ['type' => 'string', 'enum' => ['none', 'converging', 'diverging']],
+                    'focal' => ['type' => 'number'],
+                    'distance' => ['type' => 'number'],
+                    'height' => ['type' => 'number'],
+                    'rays' => ['type' => 'boolean'],
+                    'show_image' => ['type' => 'boolean'],
+                ],
+                'required' => ['scene', 'angle', 'angle_label', 'body_label', 'forces', 'lens', 'focal', 'distance', 'height', 'rays', 'show_image'],
+            ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -129,15 +182,21 @@ class OpenRouterService
         .'"slot": "question" for the one figure under the prompt, "option_1"… for the figure that is that answer choice, '
         .'"answer" for one shown only in the answer key. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
         .'reading a function\'s graph; when graphs are asked for, give one to the questions where a graph makes sense, '
-        .'not to every question. A graph lists its functions as plain expressions in x – ^ for powers, sin cos tan sqrt '
+        .'not to every question – and questions "about graphs" (qrafiklər üzrə, по графикам) are mostly ones where the '
+        .'student reads values off a drawn graph, not ones that only describe a graph in words. A graph lists its functions as plain expressions in x – ^ for powers, sin cos tan sqrt '
         .'abs ln log exp, pi – e.g. "x^2-4x+3", "-(x-2)^2+3", "2sin(x)", "1/(x-1)+2", each with a short label: its '
         .'equation ("y=x^2-4x+3") when the student is given it, "y=f(x)" when the student must find it, never a '
         .'description like "parabola"; named points with their exact coordinates; asymptotes as lines (axis "x" with '
         .'"at" the x value of a vertical one, axis "y" for a horizontal one); name the axes in "xlabel" and "ylabel" '
-        .'("t, s", "v, m/s"; "" for plain x and y) – never draw an axis as a line. The figure must be exactly right for the '
+        .'("t, s", "v, m/s"; "" for plain x and y) – never draw an axis as a line. A graph of motion (v–t, s–t, a–t) or '
+        .'of other data made of straight pieces is "segments" instead of functions: each a broken line through its '
+        .'corner points in order ({x, y}: e.g. speed 0 → 12 m/s in 4 s, constant until 10 s, stopping at 14 s is '
+        .'(0, 0), (4, 12), (10, 12), (14, 0)), labelled "I", "II" when there are several bodies, "" for one. The figure must be exactly right for the '
         .'question, and it must never give the answer away: do not mark or label the point, root, value or '
         .'intersection the student is asked to find. When a question has a figure, its prompt refers to it ("Şəkildə '
-        .'... qrafiki verilib"). For a question about a solid – cube, cuboid (rectangular box), cylinder, cone, sphere, '
+        .'... qrafiki verilib"); a prompt that refers to a figure, graph, diagram or chart ("qrafikə əsasən", "verilən '
+        .'diaqram", "Hansı qrafik…") always has it in "figures" – as the question\'s figure, or one per option – and a '
+        .'question whose figure you cannot give is not asked. For a question about a solid – cube, cuboid (rectangular box), cylinder, cone, sphere, '
         .'hemisphere, square or triangular pyramid, triangular prism, frustum – use kind "solid": the shape, its real '
         .'dimensions as numbers in "dims" (a, b, c: edges/length, width, height of a box; r: radius; r2: the top radius '
         .'of a frustum; h: height; 0 for the ones the shape does not have), and in "labels" what is written on the '
@@ -178,7 +237,28 @@ class OpenRouterService
         .'coordinates whose legs are perpendicular, like C(0, 0), A(0, 4), B(5, 0)), the sides of every named triangle '
         .'or polygon – but never what the student must find '
         .'or prove: no right_mark, ticks or angle_mark for a perpendicularity, equality or angle that is the answer, '
-        .'no label with a sought length. A plain triangle with given sides and angles stays kind "shape". For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
+        .'no label with a sought length. A usual physics drawing is kind "physics", described, not '
+        .'placed: "scene" "incline" (a body on a slope of "angle" degrees, "angle_label" "30°" or "α" or ""), "floor" '
+        .'(a body on a horizontal surface) or "hanging" (a body on a thread), with "forces" on the body – each a '
+        .'"label" ("mg", "N", "F_tr", "T", "F"), a "direction" (down, up, left, right; on a slope also normal – '
+        .'perpendicular out of the surface –, along_up, along_down) and a relative "size" (0 for the usual) – and '
+        .'"body_label" ("m"); "lens" (a "converging" or "diverging" lens of focal length "focal", an object arrow at '
+        .'"distance" with "height", the usual "rays" or not, and "show_image" only when the image is not what the '
+        .'student must find); "mirror" (a plane mirror, an object at "distance" with "height", "rays", "show_image"). '
+        .'Unused fields are 0, "" or false, scene "none" for other kinds. Only a physics drawing none of these scenes '
+        .'can show is a construction, with these objects: vector (a force or velocity from a point: refs [from] with its '
+        .'components in x, y, or refs [from, to]; label "F", "mg", "N", "F_tr", "v"), body (a box, refs [point] or '
+        .'[point, surface] to rest on a line or slope; "value" its size, label "m"), ball (the same, round), incline '
+        .'(refs [foot, base end], "value" the angle in degrees, label "30°" or "α"; it is a line bodies can rest on), '
+        .'ground (refs [a segment]: a hatched surface), lens (refs [centre, principal axis], "value" the focal length, '
+        .'negative for a diverging lens), focus (refs [lens], value 0 or 1: its two focal points, named F), mirror '
+        .'(refs [two points]: a plane mirror, hatched behind); rays of light are segments or rays with "arrow" true. '
+        .'Forces start at the body\'s centre (a hidden point) and point the way they act, longer for larger forces. A plain triangle with given sides and angles stays kind "shape". A question about a table of data – values by group, '
+        .'month, place or condition, as in biology, geography or physics experiments – shows it as kind "chart": '
+        .'"chart.type" "bar" for groups or categories, "line" for change over time; "categories" the group names in '
+        .'order, one series per measured set with its "label" ("" when only one) and one value per category; name '
+        .'the value axis in "ylabel" with its unit ("Ağciyər həcmi, l") and the categories in "xlabel" when useful. '
+        .'For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
         .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for an '
         .'openly licensed photo or diagram ("human heart diagram", "volcano eruption"); the picture is found for you, '
@@ -240,35 +320,46 @@ class OpenRouterService
             ]];
         }
 
-        try {
-            $response = Http::withHeaders([
-                'Authorization' => 'Bearer '.$apiKey,
-                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
-                'X-Title' => (string) config('services.openrouter.app_name'),
-            ])
-                ->connectTimeout(15) // fail fast on DNS/connection problems
-                ->timeout((int) config('services.openrouter.timeout', 240))
-                ->acceptJson()
-                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
-        } catch (ConnectionException $e) {
-            throw new RuntimeException(
-                'The AI service took too long to respond. Large PDFs are slow to read – try a smaller or '
-                .'lower-resolution file, fewer questions, or fewer variants.',
-            );
+        // A reply cut off mid-way (the provider drops it now and then) is asked for once more.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $response = Http::withHeaders([
+                    'Authorization' => 'Bearer '.$apiKey,
+                    'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                    'X-Title' => (string) config('services.openrouter.app_name'),
+                ])
+                    ->connectTimeout(15) // fail fast on DNS/connection problems
+                    ->timeout((int) config('services.openrouter.timeout', 240))
+                    ->acceptJson()
+                    ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+            } catch (ConnectionException $e) {
+                throw new RuntimeException(
+                    'The AI service took too long to respond. Large PDFs are slow to read – try a smaller or '
+                    .'lower-resolution file, fewer questions, or fewer variants.',
+                );
+            }
+
+            if ($response->failed()) {
+                $message = $response->json('error.message') ?? $response->body();
+                throw new RuntimeException('OpenRouter request failed: '.$message);
+            }
+
+            $content = $response->json('choices.0.message.content');
+
+            if (! is_string($content) || $content === '') {
+                throw new RuntimeException('OpenRouter returned an empty response.');
+            }
+
+            try {
+                $parsed = $this->decodeJson($content);
+                break;
+            } catch (RuntimeException $e) {
+                Log::warning('generation: unparseable reply', ['attempt' => $attempt, 'finish' => $response->json('choices.0.finish_reason'), 'native_finish' => $response->json('choices.0.native_finish_reason')]);
+                if ($attempt >= 2 || $response->json('choices.0.finish_reason') === 'length') {
+                    throw $e;
+                }
+            }
         }
-
-        if ($response->failed()) {
-            $message = $response->json('error.message') ?? $response->body();
-            throw new RuntimeException('OpenRouter request failed: '.$message);
-        }
-
-        $content = $response->json('choices.0.message.content');
-
-        if (! is_string($content) || $content === '') {
-            throw new RuntimeException('OpenRouter returned an empty response.');
-        }
-
-        $parsed = $this->decodeJson($content);
         $questions = $parsed['questions'] ?? null;
 
         if (! is_array($questions) || $questions === []) {
@@ -996,6 +1087,22 @@ PROMPT;
     }
 
     /**
+     * Whether a teacher's words are about figures: graphs, drawings,
+     * pictures, charts. Stems, not words — Azerbaijani drops a vowel (şəkil,
+     * şəkli) and endings vary.
+     */
+    public static function mentionsFigures(string $text): bool
+    {
+        return preg_match('/qrafik|şəkil|şəkl|fiqur|çertyo|təsvir|rəsm|diaqram|график|рисун|картин|изображ|чертёж|чертеж|диаграм|graph|figure|picture|image|diagram|drawing|chart/iu', $text) === 1;
+    }
+
+    /** A construction drawing physics — forces, bodies, slopes, lenses — rather than geometry. */
+    private static function isPhysics(array $figure): bool
+    {
+        return array_intersect(array_column($figure['objects'] ?? [], 'type'), ['vector', 'body', 'ball', 'incline', 'ground', 'lens', 'focus', 'mirror']) !== [];
+    }
+
+    /**
      * A construction's starting triangle moved out of the symmetric position
      * models favour — A straight above the middle of BC — where an altitude
      * is also a median and a bisector, and a problem about the general case
@@ -1006,7 +1113,7 @@ PROMPT;
      */
     public static function scaleneConstruction(string $prompt, array $figure): array
     {
-        if (preg_match('/bərabəryanl|bərabərtərəfli|düzbucaqlı|равнобедр|равносторон|прямоуг|isosceles|equilateral|right[- ]angled|right triangle|90\s*°|90\^/iu', $prompt)) {
+        if (self::isPhysics($figure) || preg_match('/bərabəryanl|bərabərtərəfli|düzbucaqlı|равнобедр|равносторон|прямоуг|isosceles|equilateral|right[- ]angled|right triangle|90\s*°|90\^/iu', $prompt)) {
             return $figure;
         }
         $free = array_keys(array_filter($figure['objects'] ?? [], fn ($o) => $o['type'] === 'point'));
@@ -1040,7 +1147,8 @@ PROMPT;
      */
     public function completedConstruction(string $prompt, array $figure): array
     {
-        $missing = self::missingPoints($prompt, $figure);
+        // Geometry only: in physics "10 N" is a unit and F a force, not points to draw.
+        $missing = self::isPhysics($figure) ? [] : self::missingPoints($prompt, $figure);
         $apiKey = config('services.openrouter.key');
         if ($missing === [] || empty($apiKey)) {
             return $figure;
@@ -1331,6 +1439,12 @@ PROMPT;
 
         if (! empty($spec['instructions'])) {
             $intro .= "\n\nTeacher's instructions (these take priority over everything else):\n".$spec['instructions'];
+        }
+        // Asked for drawings in so many words, the model still tends to write about them instead.
+        if (config('features.figures') && self::mentionsFigures((string) ($spec['instructions'] ?? ''))) {
+            $intro .= "\n\nThe teacher asks for figures: every question that is about something drawn – a graph, a "
+                .'force diagram, rays through a lens, a geometric construction, a chart, a solid, a picture – comes with '
+                .'that figure in "figures", and its prompt refers to it.';
         }
 
         // A top-up for questions the first pass fell short on: new ones only.
@@ -1726,7 +1840,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -1744,11 +1858,18 @@ PROMPT;
                 'label' => (string) ($o['label'] ?? ''),
                 'dashed' => ! empty($o['style']['dashed']),
                 'hidden' => ! empty($o['style']['hidden']),
+                'arrow' => ! empty($o['style']['arrow']),
             ], $figure['objects'] ?? []) : [],
-            'xlabel' => $kind === 'graph' ? (string) ($figure['xlabel'] ?? '') : '',
-            'ylabel' => $kind === 'graph' ? (string) ($figure['ylabel'] ?? '') : '',
+            'xlabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['xlabel'] ?? '') : '',
+            'ylabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['ylabel'] ?? '') : '',
+            'chart' => [
+                'type' => $kind === 'chart' ? $figure['chart'] : 'none',
+                'categories' => $kind === 'chart' ? $figure['categories'] : [],
+                'series' => $kind === 'chart' ? array_map(fn ($sr) => ['label' => $sr['label'] ?? '', 'values' => $sr['values']], $figure['series']) : [],
+            ],
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
             'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
+            'segments' => $kind === 'graph' ? array_map(fn ($sg) => ['points' => array_map(fn ($p) => ['x' => $p[0], 'y' => $p[1]], $sg['points']), 'label' => $sg['label'] ?? ''], $figure['segments'] ?? []) : [],
             'lines' => $kind === 'graph' ? array_map(fn ($l) => ['axis' => $l['axis'], 'at' => $l['at'], 'label' => $l['label'] ?? ''], $figure['lines'] ?? []) : [],
             'solid' => [
                 'shape' => $kind === 'solid' ? $figure['shape'] : 'none',
@@ -1791,12 +1912,22 @@ PROMPT;
                     'x' => $o['x'] ?? null,
                     'y' => $o['y'] ?? null,
                     // 0 is how the model says "unused"; for a glider and a choice of two it is a real value.
-                    'value' => ($o['value'] ?? 0) == 0 && ! in_array($o['type'] ?? null, ['glider', 'intersection', 'tangent_point', 'tangent'], true) ? null : ($o['value'] ?? null),
+                    'value' => ($o['value'] ?? 0) == 0 && ! in_array($o['type'] ?? null, ['glider', 'intersection', 'tangent_point', 'tangent', 'focus'], true) ? null : ($o['value'] ?? null),
                     // A point given an id like "foot_D" is named D.
                     'label' => ($o['label'] ?? '') !== '' ? $o['label']
                         : (is_string($o['id'] ?? null) && ! preg_match("/^[A-Z][0-9']*$/", $o['id']) && preg_match("/^[a-z]\\w*_([A-Z][0-9']*)$/", $o['id'], $nm) ? $nm[1] : null),
-                    'style' => ['dashed' => ($o['dashed'] ?? false) === true, 'hidden' => ($o['hidden'] ?? false) === true],
+                    'style' => ['dashed' => ($o['dashed'] ?? false) === true, 'hidden' => ($o['hidden'] ?? false) === true, 'arrow' => ($o['arrow'] ?? false) === true],
                 ] : null, (array) ($figure['objects'] ?? [])),
+                'alt' => $figure['alt'] ?? null,
+            ]),
+            'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
+            'chart' => FigureSpec::clean([
+                'kind' => 'chart',
+                'chart' => $figure['chart']['type'] ?? null,
+                'categories' => $figure['chart']['categories'] ?? [],
+                'series' => $figure['chart']['series'] ?? [],
+                'xlabel' => $figure['xlabel'] ?? null,
+                'ylabel' => $figure['ylabel'] ?? null,
                 'alt' => $figure['alt'] ?? null,
             ]),
             'solid' => FigureSpec::clean([
@@ -2027,7 +2158,8 @@ PROMPT;
                 'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
                 'figure' => self::figureFrom($slots['question'] ?? null),
-                'option_figures' => in_array($type, ['mcq', 'true_false'], true) && array_filter($optionFigures) !== [] && count($optionFigures) === count($options)
+                // Figures as choices are all or none: a model giving two of four drew something else.
+                'option_figures' => in_array($type, ['mcq', 'true_false'], true) && $options !== [] && count(array_filter($optionFigures)) === count($options)
                     ? $optionFigures
                     : null,
                 'answer_figure' => self::figureFrom($slots['answer'] ?? null),

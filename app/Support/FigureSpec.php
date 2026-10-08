@@ -19,7 +19,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart'];
 
     public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
@@ -42,6 +42,8 @@ final class FigureSpec
         'bisector' => [3, 3], 'perp_bisector' => [2, 2], 'tangent' => [2, 2],
         'circle' => [2, 2], 'circle_r' => [1, 1], 'circumcircle' => [3, 3], 'incircle' => [3, 3], 'polygon' => [3, 12],
         'ticks' => [1, 2], 'angle_mark' => [3, 3], 'right_mark' => [3, 3],
+        'vector' => [1, 2], 'body' => [1, 2], 'ball' => [1, 2], 'incline' => [2, 2], 'ground' => [1, 1],
+        'lens' => [1, 2], 'focus' => [1, 1], 'mirror' => [2, 2],
     ];
 
     private const MARKS = ['ticks', 'angle_mark', 'right_mark'];
@@ -51,6 +53,8 @@ final class FigureSpec
     private const MAX_MARKS = 30;
 
     private const MAX_FUNCTIONS = 5;
+
+    private const MAX_SEGMENT_POINTS = 20;
 
     private const MAX_POINTS = 30;
 
@@ -77,6 +81,7 @@ final class FigureSpec
             'shape' => self::shape($figure),
             'image' => self::image($figure),
             'construction' => self::construction($figure),
+            'chart' => self::chart($figure),
         };
         if ($clean === null) {
             return null;
@@ -152,7 +157,40 @@ final class FigureSpec
             $lines[] = array_filter(['axis' => $axis, 'at' => $at, 'label' => self::text($l['label'] ?? null, 20)], fn ($v) => $v !== null);
         }
 
-        if ($functions === [] && $points === []) {
+        // Broken lines through given points: motion graphs, data. Points as [x, y] or {x, y}.
+        $segments = [];
+        foreach (self::list($f['segments'] ?? []) as $seg) {
+            $pts = [];
+            foreach (self::list(is_array($seg) ? ($seg['points'] ?? []) : []) as $p) {
+                $x = is_array($p) ? self::number($p['x'] ?? $p[0] ?? null) : null;
+                $y = is_array($p) ? self::number($p['y'] ?? $p[1] ?? null) : null;
+                if ($x !== null && $y !== null && count($pts) < self::MAX_SEGMENT_POINTS) {
+                    $pts[] = [$x, $y];
+                }
+            }
+            if (count($pts) < 2) {
+                continue;
+            }
+            // A broken line given piece by piece — (0,0)→(2,4), then (2,4)→(5,4) — is one line, one colour.
+            $last = count($segments) - 1;
+            if ($last >= 0 && end($segments[$last]['points']) == $pts[0]
+                && ($segments[$last]['label'] ?? null) === self::text($seg['label'] ?? null, 40)
+                && count($segments[$last]['points']) + count($pts) - 1 <= self::MAX_SEGMENT_POINTS) {
+                array_push($segments[$last]['points'], ...array_slice($pts, 1));
+
+                continue;
+            }
+            if (count($segments) === self::MAX_FUNCTIONS) {
+                break;
+            }
+            $segments[] = array_filter([
+                'points' => $pts,
+                'label' => self::text($seg['label'] ?? null, 40),
+                'dashed' => ($seg['dashed'] ?? false) === true ? true : null,
+            ], fn ($v) => $v !== null);
+        }
+
+        if ($functions === [] && $points === [] && $segments === []) {
             return null;
         }
 
@@ -165,6 +203,7 @@ final class FigureSpec
 
         return array_filter([
             'functions' => $functions,
+            'segments' => $segments,
             'points' => $points,
             'lines' => $lines,
             'view' => $view,
@@ -210,6 +249,10 @@ final class FigureSpec
             if ($type === 'point' && ($x === null || $y === null)) {
                 continue;
             }
+            // A vector from one point is given by its components.
+            if ($type === 'vector' && count($refs) === 1 && ($x === null || $y === null || ($x == 0 && $y == 0))) {
+                continue;
+            }
             $value = self::number($o['value'] ?? null);
             if ($type === 'circle_r' && ($value === null || $value <= 0)) {
                 continue;
@@ -218,6 +261,7 @@ final class FigureSpec
                 'dashed' => ($o['style']['dashed'] ?? false) === true ? true : null,
                 'bold' => ($o['style']['bold'] ?? false) === true ? true : null,
                 'hidden' => ($o['style']['hidden'] ?? false) === true ? true : null,
+                'arrow' => ($o['style']['arrow'] ?? false) === true ? true : null,
             ]) : [];
 
             $ids[$id] = true;
@@ -226,8 +270,8 @@ final class FigureSpec
                 'id' => $id,
                 'type' => $type,
                 'refs' => $refs,
-                'x' => $type === 'point' ? $x : null,
-                'y' => $type === 'point' ? $y : null,
+                'x' => $type === 'point' || ($type === 'vector' && count($refs) === 1) ? $x : null,
+                'y' => $type === 'point' || ($type === 'vector' && count($refs) === 1) ? $y : null,
                 'value' => $value,
                 'label' => array_key_exists('label', $o) && $o['label'] === '' ? '' : self::text($o['label'] ?? null, 20),
                 'style' => $style,
@@ -247,6 +291,39 @@ final class FigureSpec
         }
 
         return array_filter(['objects' => $objects, 'view' => $view], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A data table as bars or lines: up to 12 categories, up to 4 series of
+     * one value per category (a missing value stays a gap).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function chart(array $f): ?array
+    {
+        $categories = array_slice(array_values(array_filter(array_map(fn ($c) => self::text($c, 30), self::list($f['categories'] ?? [])), fn ($c) => $c !== null)), 0, 12);
+        if ($categories === []) {
+            return null;
+        }
+        $series = [];
+        foreach (array_slice(self::list($f['series'] ?? []), 0, 4) as $sr) {
+            $values = array_map(fn ($i) => self::number(is_array($sr) ? ($sr['values'][$i] ?? null) : null), array_keys($categories));
+            if (array_filter($values, fn ($v) => $v !== null) === []) {
+                continue;
+            }
+            $series[] = array_filter(['label' => self::text($sr['label'] ?? null, 30), 'values' => $values], fn ($v) => $v !== null);
+        }
+        if ($series === []) {
+            return null;
+        }
+
+        return array_filter([
+            'chart' => ($f['chart'] ?? null) === 'line' ? 'line' : 'bar',
+            'categories' => $categories,
+            'series' => $series,
+            'xlabel' => self::text($f['xlabel'] ?? null, 30),
+            'ylabel' => self::text($f['ylabel'] ?? null, 30),
+        ], fn ($v) => $v !== null);
     }
 
     /** @return array<string, mixed>|null */

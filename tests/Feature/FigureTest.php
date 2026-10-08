@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateExamJob;
 use App\Jobs\RefineExamJob;
 use App\Models\Question;
 use App\Models\QuestionSet;
@@ -11,6 +12,7 @@ use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Support\FigureImages;
 use App\Support\FigureSpec;
+use App\Support\PhysicsScene;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -178,6 +180,20 @@ class FigureTest extends TestCase
         $this->assertSame(['v' => 1, 'kind' => 'solid', 'shape' => 'cylinder', 'dims' => ['r' => 3, 'h' => 8], 'labels' => ['r' => 'r = 3 sm', 'h' => 'h = 8 sm'], 'alt' => 'Silindr'], $questions[0]['figure']);
         $this->assertNull($questions[1]['figure']);
         Http::assertSent(fn ($r) => str_contains((string) ($r['messages'][0]['content'] ?? ''), 'kind "solid"'));
+    }
+
+    public function test_a_reply_cut_off_mid_way_is_asked_for_once_more(): void
+    {
+        config(['services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
+        $q = ['type' => 'open', 'prompt' => 'Sual?', 'passage' => '', 'options' => [], 'pairs' => [], 'answer' => 'Cavab', 'accept' => [], 'explanation' => '', 'bloom' => 'remember', 'difficulty' => 'easy', 'skill' => 's', 'points' => 1];
+        Http::fakeSequence()
+            ->push(['choices' => [['message' => ['content' => '{"language": "Azerbaijani", "questions": [{"type": "open", "prompt":'], 'finish_reason' => 'stop']]])
+            ->push(['choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'questions' => [$q]])]]]]);
+
+        $questions = app(OpenRouterService::class)->generateQuestions(collect(), ['language' => 'Azerbaijani', 'counts' => ['open' => 1]])['questions'];
+
+        $this->assertSame('Sual?', $questions[0]['prompt']);
+        Http::assertSentCount(2);
     }
 
     public function test_a_plane_shape_is_kept_with_its_labels_and_trimmed(): void
@@ -363,6 +379,108 @@ class FigureTest extends TestCase
 
         $this->assertEquals(1.6, OpenRouterService::scaleneConstruction('$ABC$ üçbucağında $AH$ hündürlükdür.', $fig)['objects'][0]['x']);
         $this->assertSame($fig, OpenRouterService::scaleneConstruction('Bərabəryanlı $ABC$ üçbucağında', $fig));
+    }
+
+    public function test_a_motion_graph_is_broken_lines_through_its_corners(): void
+    {
+        $model = ['kind' => 'graph', 'functions' => [], 'points' => [], 'lines' => [], 'xlabel' => 't, s', 'ylabel' => 'v, m/s', 'alt' => '',
+            'segments' => [['points' => [['x' => 0, 'y' => 0], ['x' => 4, 'y' => 12], ['x' => 10, 'y' => 12], ['x' => 14, 'y' => 0]], 'label' => '']]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame([[0, 0], [4, 12], [10, 12], [14, 0]], $stored['segments'][0]['points']);
+        $this->assertSame('v, m/s', $stored['ylabel']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+        $this->assertNull(FigureSpec::clean(['kind' => 'graph', 'segments' => [['points' => [[1, 1]]]]]));
+        // Given piece by piece, it is still one line.
+        $pieces = FigureSpec::clean(['kind' => 'graph', 'segments' => [['points' => [[0, 0], [2, 4]]], ['points' => [[2, 4], [5, 4]]], ['points' => [[5, 4], [7, 0]], 'label' => 'II']]]);
+        $this->assertSame([[0, 0], [2, 4], [5, 4]], $pieces['segments'][0]['points']);
+        $this->assertCount(2, $pieces['segments']);
+    }
+
+    public function test_a_data_table_is_a_chart(): void
+    {
+        $model = ['kind' => 'chart', 'xlabel' => '', 'ylabel' => 'Ağciyər həcmi, l', 'alt' => 'Qruplar üzrə ağciyər həcmi',
+            'chart' => ['type' => 'bar', 'categories' => ['Siqaret çəkməyənlər', 'Siqaret çəkənlər'], 'series' => [
+                ['label' => 'Kişilər', 'values' => [4.8, 3.5]],
+                ['label' => 'Qadınlar', 'values' => [3.6]],
+            ]]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame('bar', $stored['chart']);
+        $this->assertSame([3.6, null], $stored['series'][1]['values']);   // a gap, not a shifted value
+        $this->assertArrayNotHasKey('xlabel', $stored);
+        $again = OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']);
+        $this->assertSame($stored, $again);
+        $this->assertNull(FigureSpec::clean(['kind' => 'chart', 'categories' => ['a'], 'series' => [['values' => ['x']]]]));
+    }
+
+    #[DataProvider('figureReferences')]
+    public function test_a_question_pointing_at_a_figure_is_recognised(string $prompt, bool $refers): void
+    {
+        $this->assertSame($refers, GenerateExamJob::refersToFigure($prompt));
+    }
+
+    public static function figureReferences(): array
+    {
+        return [
+            ['Şəkildə ABC üçbucağı verilib.', true],
+            ['Verilən diaqrama əsasən, hansı il artım ən sürətlidir?', true],
+            ['Qrafikə əsasən cismin sürətini tapın.', true],
+            ['Diaqramda bitki populyasiyasının böyüməsi göstərilmişdir.', true],
+            ['Çertyojdakı bucağı tapın.', true],
+            ['Hansı qrafik bərabərsürətli hərəkəti təsvir edir?', true],
+            ['На графике показана зависимость скорости от времени.', true],
+            ['Which graph shows y = x^2?', true],
+            ['Cavabı bu şəkildə yazın: 3 sm.', false],
+            ['Sürət-zaman qrafiki düz xətt olarsa, hərəkət hansı tipə aiddir?', false],
+            ['Cədvəldə verilmiş məlumatlara əsasən: 2010 – 5, 2020 – 8.', false],
+        ];
+    }
+
+    public function test_a_force_diagram_is_a_construction(): void
+    {
+        $o = fn ($id, $type, $refs = [], $x = 0, $y = 0, $value = 0, $label = '', $hidden = false, $arrow = false) => compact('id', 'type', 'refs', 'x', 'y', 'value', 'label', 'hidden', 'arrow') + ['dashed' => false];
+        $stored = OpenRouterService::figureFrom(['kind' => 'construction', 'alt' => '', 'objects' => [
+            $o('A', 'point', [], 0, 0), $o('B', 'point', [], 8, 0),
+            $o('s', 'incline', ['A', 'B'], 0, 0, 30, '30°'),
+            $o('P', 'glider', ['s'], 0, 0, 0.5, '', true),
+            $o('m', 'body', ['P', 's'], 0, 0, 1.2, 'm'),
+            $o('g', 'vector', ['P'], 0, -2.5, 0, 'mg'),
+            $o('z', 'vector', ['P'], 0, 0, 0, 'nothing'),                    // no components: dropped
+            $o('O', 'point', [], 10, 0), $o('L', 'lens', ['O'], 0, 0, -2), $o('F', 'focus', ['L'], 0, 0, 0),
+            $o('r', 'ray', ['B', 'O'], 0, 0, 0, '', false, true),
+        ]]);
+
+        $this->assertSame(['A', 'B', 's', 'P', 'm', 'g', 'O', 'L', 'F', 'r'], array_column($stored['objects'], 'id'));
+        $this->assertSame([0, -2.5], [$stored['objects'][5]['x'], $stored['objects'][5]['y']]);
+        $this->assertSame(0, $stored['objects'][8]['value']);                // which focus, not "unused"
+        $this->assertSame(-2, $stored['objects'][7]['value']);
+        $this->assertSame(['arrow' => true], $stored['objects'][9]['style']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+    }
+
+    public function test_a_physics_scene_is_built_into_a_construction(): void
+    {
+        $slope = PhysicsScene::build(['scene' => 'incline', 'angle' => 30, 'angle_label' => 'α', 'body_label' => 'm', 'forces' => [
+            ['label' => 'mg', 'direction' => 'down', 'size' => 0],
+            ['label' => 'N', 'direction' => 'normal', 'size' => 2],
+            ['label' => 'x', 'direction' => 'sideways', 'size' => 1],
+        ]]);
+        $this->assertSame('construction', $slope['kind']);
+        $forces = array_values(array_filter($slope['objects'], fn ($o) => $o['type'] === 'vector'));
+        $this->assertSame(['mg', 'N'], array_column($forces, 'label'));
+        $this->assertEqualsWithDelta(-1, $forces[1]['x'], 0.001);             // perpendicular to a 30° slope: (−sin, cos)·2
+        $this->assertEqualsWithDelta(1.732, $forces[1]['y'], 0.001);
+
+        // A converging lens, f = 2, object at 5: the image at 10/3, inverted, shown only when asked.
+        $lens = fn (bool $show) => PhysicsScene::build(['scene' => 'lens', 'lens' => 'converging', 'focal' => 2, 'distance' => 5, 'height' => 1.5, 'rays' => true, 'show_image' => $show]);
+        $image = collect($lens(true)['objects'])->keyBy('id');
+        $this->assertEqualsWithDelta(3.333, $image["B'"]['x'], 0.001);
+        $this->assertEqualsWithDelta(-1.0, $image["B'"]['y'], 0.001);
+        $this->assertFalse(collect($lens(false)['objects'])->contains('id', "B'"));
+        $this->assertNull(PhysicsScene::build(['scene' => 'teleporter']));
     }
 
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void

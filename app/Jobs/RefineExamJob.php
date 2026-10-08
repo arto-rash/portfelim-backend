@@ -51,7 +51,7 @@ class RefineExamJob implements ShouldQueue
      */
     private static function mentionsFigures(string $instruction): bool
     {
-        return preg_match('/qrafik|şəkil|şəkl|fiqur|çertyo|təsvir|rəsm|график|рисун|картин|изображ|чертёж|чертеж|graph|figure|picture|image|diagram|drawing/iu', $instruction) === 1;
+        return OpenRouterService::mentionsFigures($instruction);
     }
 
     public function handle(OpenRouterService $ai): void
