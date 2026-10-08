@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -101,14 +102,20 @@ final class FigurePictures
             return [];
         }
         try {
-            $response = Http::acceptJson()->connectTimeout(4)->timeout(10)
-                ->withHeaders(['User-Agent' => self::userAgent()])
+            $search = fn (bool $signed) => Http::acceptJson()->connectTimeout(4)->timeout(10)
+                ->withHeaders(self::headers(self::SEARCH_URL, $signed))
                 ->get(self::SEARCH_URL, [
                     'q' => $query,
                     'license' => implode(',', self::LICENSES),
                     'page_size' => min(20, $limit),
                     'mature' => 'false',
                 ]);
+            $response = $search(true);
+            // A token Openverse no longer takes: forgotten, and the search asked again without it.
+            if ($response->status() === 401) {
+                Cache::forget(self::TOKEN_CACHE);
+                $response = $search(false);
+            }
         } catch (Throwable $e) {
             Log::warning('pictures: search failed', ['error' => $e->getMessage()]);
 
@@ -147,7 +154,7 @@ final class FigurePictures
         foreach (self::rasterSources($result) as $url) {
             try {
                 $response = Http::connectTimeout(4)->timeout(15)
-                    ->withHeaders(['User-Agent' => self::userAgent()])
+                    ->withHeaders(self::headers($url))
                     ->withOptions(['allow_redirects' => ['max' => 3, 'protocols' => ['https']]])
                     ->get($url);
             } catch (Throwable) {
@@ -256,6 +263,63 @@ final class FigurePictures
     }
 
     /** Wikimedia asks every client to say who it is and how to reach them. */
+    private const TOKEN_URL = 'https://api.openverse.org/v1/auth_tokens/token/';
+
+    private const TOKEN_CACHE = 'openverse:token';
+
+    /**
+     * Headers for a request: who we are, and — to Openverse's own API, when
+     * we have a registered key — its bearer token, which lifts the anonymous
+     * rate limit.
+     *
+     * @return array<string, string>
+     */
+    private static function headers(string $url, bool $signed = true): array
+    {
+        $headers = ['User-Agent' => self::userAgent()];
+        if ($signed && str_starts_with($url, 'https://api.openverse.org/') && ($token = self::token()) !== null) {
+            $headers['Authorization'] = 'Bearer '.$token;
+        }
+
+        return $headers;
+    }
+
+    /**
+     * Openverse's access token for our registered key (client credentials),
+     * kept until shortly before it expires. Null without a key, or while
+     * Openverse refuses it (an unverified key): searches then go anonymous,
+     * and the refusal is remembered for a few minutes, not asked every time.
+     */
+    public static function token(): ?string
+    {
+        $id = (string) config('services.openverse.client_id');
+        $secret = (string) config('services.openverse.client_secret');
+        if ($id === '' || $secret === '') {
+            return null;
+        }
+        $cached = Cache::get(self::TOKEN_CACHE);
+        if (is_string($cached)) {
+            return $cached === '' ? null : $cached;
+        }
+        try {
+            $response = Http::asForm()->acceptJson()->connectTimeout(4)->timeout(10)
+                ->withHeaders(['User-Agent' => self::userAgent()])
+                ->post(self::TOKEN_URL, ['grant_type' => 'client_credentials', 'client_id' => $id, 'client_secret' => $secret]);
+        } catch (Throwable) {
+            return null;
+        }
+        $token = $response->successful() ? $response->json('access_token') : null;
+        if (! is_string($token) || $token === '') {
+            Log::warning('pictures: Openverse refused our key', ['status' => $response->status()]);
+            Cache::put(self::TOKEN_CACHE, '', now()->addMinutes(5));
+
+            return null;
+        }
+        Cache::put(self::TOKEN_CACHE, $token, now()->addSeconds(max(60, (int) $response->json('expires_in', 3600) - 120)));
+
+        return $token;
+    }
+
     private static function userAgent(): string
     {
         return 'JabishBot/1.0 (https://jabish.az; artoghrul@jabish.az)';

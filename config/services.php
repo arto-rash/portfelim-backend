@@ -82,6 +82,12 @@ return [
     // Figures (graphs, solids) as PNGs for PDF and Word: the app's own
     // renderer (frontend app/api/figure), so paper matches the screen.
     // Empty url or secret: exports leave figures out, nothing is called.
+    // Openverse picture search (FigurePictures): a registered key lifts the anonymous rate limit.
+    'openverse' => [
+        'client_id' => env('OPENVERSE_CLIENT_ID'),
+        'client_secret' => env('OPENVERSE_CLIENT_SECRET'),
+    ],
+
     'figures' => [
         'render_url' => env('FIGURE_RENDER_URL'),
         'secret' => env('FIGURE_RENDER_SECRET'),
@@ -113,7 +119,6 @@ return [
         // Azerbaijani spell correction (SymSpell) is served by the same sidecar.
         'spell' => env('EMBED_SPELL', true),
     ],
-
 
     /*
     | Google Identity Services. Only the client id is needed: the browser gets

@@ -129,4 +129,29 @@ class FigurePictureTest extends TestCase
         $this->assertStringContainsString('data:image/jpeg;base64,', $html);
         $this->assertStringContainsString('NASA · CC BY 2.0', $html);
     }
+
+    public function test_a_registered_key_signs_searches(): void
+    {
+        config(['services.openverse.client_id' => 'id', 'services.openverse.client_secret' => 'sec']);
+        Http::fake([
+            'api.openverse.org/v1/auth_tokens/token/' => Http::response(['access_token' => 'tok', 'expires_in' => 43200]),
+            'api.openverse.org/v1/images/*' => Http::response(['results' => []]),
+        ]);
+
+        FigurePictures::search('human heart');
+        FigurePictures::search('volcano');
+
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/v1/images/') && $r->header('Authorization') === ['Bearer tok']);
+        Http::assertSentCount(3);                                         // one token, two searches
+    }
+
+    public function test_a_key_openverse_refuses_leaves_searches_anonymous(): void
+    {
+        config(['services.openverse.client_id' => 'id', 'services.openverse.client_secret' => 'sec']);
+        Http::fake(['api.openverse.org/v1/auth_tokens/token/' => Http::response(['detail' => 'unverified'], 401), 'api.openverse.org/v1/images/*' => Http::response(['results' => []])]);
+        FigurePictures::search('lung');
+        FigurePictures::search('kidney');
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/v1/images/') && $r->header('Authorization') === []);
+        Http::assertSentCount(3);                                         // the refusal is remembered: one token request
+    }
 }
