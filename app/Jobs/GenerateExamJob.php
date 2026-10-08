@@ -7,6 +7,7 @@ use App\Services\CurriculumGrounding;
 use App\Services\ExemplarBank;
 use App\Services\OpenRouterService;
 use App\Services\SpellCorrector;
+use App\Support\FigureImages;
 use App\Support\FigureSpec;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -126,6 +127,15 @@ class GenerateExamJob implements ShouldQueue
             $this->failSet($set, 'The model returned no usable questions.');
 
             return;
+        }
+
+        // A figure the renderer cannot draw is dropped, not saved broken; the
+        // ones it draws are cached on the way, ready for the PDF.
+        foreach ($questions as $i => $q) {
+            if (! empty($q['figure']) && ($why = FigureImages::invalid($q['figure'])) !== null) {
+                Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
+                $questions[$i]['figure'] = null;
+            }
         }
 
         $language = strtolower(trim($this->requestedLanguage)) === 'auto'

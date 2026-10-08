@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Document;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
+use App\Support\FigureSpec;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -33,6 +34,49 @@ class OpenRouterService
         .'letters a-z, digits and _ – English words (total, numbers, greet) or the exam language without its special '
         .'letters (cem, eded, siyahi – never cəm, ədəd, siyahı). Text inside string literals and comments may be in '
         .'any language and alphabet (Azerbaijani, Cyrillic…), e.g. print("Salam, " + ad).';
+
+    /**
+     * A question's figure, as the model writes it: always present (strict
+     * schemas have no optional fields), kind "none" when there is none.
+     * FigureSpec turns it into the stored shape.
+     */
+    private const FIGURE_SCHEMA = [
+        'type' => 'object',
+        'additionalProperties' => false,
+        'properties' => [
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph']],
+            'functions' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => ['expr' => ['type' => 'string'], 'label' => ['type' => 'string']],
+                'required' => ['expr', 'label'],
+            ]],
+            'points' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'label' => ['type' => 'string']],
+                'required' => ['x', 'y', 'label'],
+            ]],
+            'lines' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => ['axis' => ['type' => 'string', 'enum' => ['x', 'y']], 'at' => ['type' => 'number'], 'label' => ['type' => 'string']],
+                'required' => ['axis', 'at', 'label'],
+            ]],
+            'alt' => ['type' => 'string'],
+        ],
+        'required' => ['kind', 'functions', 'points', 'lines', 'alt'],
+    ];
+
+    /** How to draw, and when — only sent while features.figures is on. */
+    private const FIGURE_RULE = 'Figures: a question may carry ONE figure in "figure"; otherwise set kind "none" with '
+        .'empty lists. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
+        .'reading a function\'s graph; when graphs are asked for, give one to the questions where a graph makes sense, '
+        .'not to every question. A graph lists its functions as plain expressions in x – ^ for powers, sin cos tan sqrt '
+        .'abs ln log exp, pi – e.g. "x^2-4x+3", "-(x-2)^2+3", "2sin(x)", "1/(x-1)+2", each with a short label: its '
+        .'equation ("y=x^2-4x+3") when the student is given it, "y=f(x)" when the student must find it, never a '
+        .'description like "parabola"; named points with their exact coordinates; asymptotes as lines (axis "x" with '
+        .'"at" the x value of a vertical one, axis "y" for a horizontal one). The figure must be exactly right for the '
+        .'question, and it must never give the answer away: do not mark or label the point, root, value or '
+        .'intersection the student is asked to find. When a question has a figure, its prompt refers to it ("Şəkildə '
+        .'... qrafiki verilib"). "alt" describes the figure in one sentence in the exam language; labels too.';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -732,6 +776,7 @@ PROMPT;
             .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
 
         $codeRule = self::CODE_RULE;
+        $figureRule = config('features.figures') ? "\n        - ".self::FIGURE_RULE : '';
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
         $typeNames = [
@@ -878,7 +923,7 @@ PROMPT;
           ^{...} superscript and _{...} subscript – e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
           it – never leave an index/power as plain text.
         - {$mathRule}
-        - {$codeRule}
+        - {$codeRule}{$figureRule}
         - Set "language" to the English name of the language you wrote in (e.g. "Azerbaijani", "Russian", "English").
         - Return ONLY the JSON object described by the schema. No prose, and no fences around the JSON itself (code fences inside a string, as described for code, are expected).
         PROMPT;
@@ -1058,6 +1103,8 @@ PROMPT;
 
     private function responseFormat(): array
     {
+        $figures = (bool) config('features.figures');
+
         return [
             'type' => 'json_schema',
             'json_schema' => [
@@ -1097,8 +1144,8 @@ PROMPT;
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
                                     'skill' => ['type' => 'string'],
                                     'points' => ['type' => 'integer'],
-                                ],
-                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points'],
+                                ] + ($figures ? ['figure' => self::FIGURE_SCHEMA] : []),
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figure'] : [])],
                             ],
                         ],
                     ],
@@ -1395,6 +1442,9 @@ PROMPT;
                 'explanation' => $explanation !== '' ? $explanation : null,
                 'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
+                'figure' => is_array($q['figure'] ?? null) && ($q['figure']['kind'] ?? 'none') !== 'none'
+                    ? FigureSpec::clean($q['figure'])
+                    : null,
             ];
         }
 

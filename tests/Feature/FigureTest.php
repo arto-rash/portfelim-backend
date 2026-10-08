@@ -124,7 +124,7 @@ class FigureTest extends TestCase
         $html = FigureImages::html($figure);
 
         $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($png).'"', $html);
-        $this->assertStringContainsString('width="360"', $html);
+        $this->assertStringContainsString('width="400"', $html);
         Http::assertSent(fn ($r) => $r->hasHeader('X-Figure-Secret', 's3cret') && $r['figure']['kind'] === 'graph');
 
         // Second time from the disk cache, no request.

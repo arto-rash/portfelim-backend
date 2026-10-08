@@ -30,8 +30,8 @@ final class FigureImages
 
     private const DIR = 'figure-cache';
 
-    /** Width on the page: about 9.5 cm, leaving room for the question beside nothing. */
-    private const DISPLAY_WIDTH = 360;
+    /** Width on the page: about 10.5 cm, readable ticks without crowding the questions. */
+    private const DISPLAY_WIDTH = 400;
 
     /** @var array<string, array{0: string, 1: int, 2: int}|false> */
     private static array $memory = [];
