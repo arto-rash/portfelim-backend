@@ -278,7 +278,7 @@ class FigureTest extends TestCase
     }
 
     /** A refine where the model returns question 1 with the given figures. */
-    private function refineWith(string $instruction, array $modelFigures): Question
+    private function refineWith(string $instruction, array $modelFigures, ?array $figure = null): Question
     {
         Storage::fake('local');
         config(['features.figures' => true, 'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
@@ -286,7 +286,7 @@ class FigureTest extends TestCase
         $set = QuestionSet::create(['user_id' => $teacher->id, 'title' => 'T', 'language' => 'Azerbaijani', 'num_mcq' => 0, 'num_open' => 1, 'status' => 'processing', 'credits_spent' => 0]);
         $picture = FigurePictures::store($this->png(40, 30));
         $set->questions()->create(['type' => 'open', 'position' => 1, 'prompt' => 'Ürək nədir?', 'options' => [], 'answer' => 'Orqan', 'points' => 1,
-            'figure' => FigureSpec::clean(['kind' => 'image'] + $picture + ['credit' => ['author' => 'A', 'license' => 'CC0']])]);
+            'figure' => $figure ?? FigureSpec::clean(['kind' => 'image'] + $picture + ['credit' => ['author' => 'A', 'license' => 'CC0']])]);
         $q = ['type' => 'open', 'prompt' => 'Ürək nədir?', 'passage' => '', 'options' => [], 'pairs' => [], 'answer' => 'Orqan', 'accept' => [], 'explanation' => '', 'bloom' => 'remember', 'difficulty' => 'easy', 'skill' => 's', 'points' => 1,
             'figures' => array_map(fn ($f) => $f === 'KEEP' ? ['slot' => 'question'] + OpenRouterService::figureForModel($set->questions->first()->figure) : $f, $modelFigures)];
         Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'questions' => [$q]])]]]])]);
@@ -294,6 +294,17 @@ class FigureTest extends TestCase
         (new RefineExamJob($set->id, $instruction))->handle(app(OpenRouterService::class));
 
         return $set->fresh()->questions->first();
+    }
+
+    public function test_a_refine_returning_a_figure_unchanged_keeps_its_colours_and_sliders(): void
+    {
+        $graph = FigureSpec::clean(['kind' => 'graph', 'explore' => true, 'functions' => [['expr' => 'x^2'], ['expr' => 'a(x-b)^2']],
+            'params' => [['name' => 'a', 'value' => 1, 'min' => -3, 'max' => 3], ['name' => 'b', 'value' => 0, 'min' => -2, 'max' => 2]],
+            'areas' => [['fn' => 0, 'from' => 0, 'to' => 1, 'fill' => 'yellow']]]);
+
+        $q = $this->refineWith('Sualı daha aydın yaz.', ['KEEP'], $graph);
+
+        $this->assertSame($graph, $q->figure);
     }
 
     public function test_a_refine_keeps_a_picture_the_model_echoes_without_searching_again(): void
@@ -522,6 +533,20 @@ class FigureTest extends TestCase
         $this->assertArrayNotHasKey('explore', FigureSpec::clean(['kind' => 'graph', 'explore' => true, 'functions' => [['expr' => 'x^2']]]));
         $this->assertSame(['sinx'], array_column(FigureSpec::clean(['kind' => 'graph', 'functions' => [['expr' => 'sinx']]])['functions'], 'expr'));
         $this->assertTrue(FigureSpec::clean(['kind' => 'solid', 'shape' => 'cube', 'explore' => true])['explore']);
+    }
+
+    public function test_colours_and_shaded_areas_are_kept(): void
+    {
+        $graph = FigureSpec::clean(['kind' => 'graph', 'functions' => [['expr' => 'x+2'], ['expr' => 'x^2']],
+            'areas' => [['fn' => 0, 'other' => 1, 'from' => -1, 'to' => 2, 'fill' => 'green'], ['fn' => 5, 'from' => 0, 'to' => 1], ['fn' => 0, 'from' => 3, 'to' => 1]]]);
+        $this->assertSame([['fn' => 0, 'other' => 1, 'from' => -1, 'to' => 2, 'fill' => 'green']], $graph['areas']);
+        $this->assertSame('none', FigureSpec::clean(['kind' => 'solid', 'shape' => 'cone', 'fill' => 'none'])['fill']);
+        $this->assertArrayNotHasKey('fill', FigureSpec::clean(['kind' => 'shape', 'shape' => 'square', 'fill' => 'chartreuse']));
+
+        // The model's areas: 1-based curves, 0 for the x-axis.
+        $model = ['kind' => 'graph', 'functions' => [['expr' => 'x^2', 'label' => '']], 'points' => [], 'lines' => [], 'segments' => [], 'xlabel' => '', 'ylabel' => '', 'alt' => '',
+            'areas' => [['function' => 1, 'other' => 0, 'from' => 0, 'to' => 2]]];
+        $this->assertSame([['fn' => 0, 'from' => 0, 'to' => 2]], OpenRouterService::figureFrom($model)['areas']);
     }
 
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void

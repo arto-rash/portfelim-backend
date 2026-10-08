@@ -126,6 +126,11 @@ class RefineExamJob implements ShouldQueue
             $answer = strip_tags((string) $q['answer']);
             // A figure the model drew anew is checked as at generation; one it returned unchanged is the teacher's.
             $checked = function (?array $figure, ?array $was) use ($ai, $q) {
+                // Returned as the model was shown it: the teacher's figure stays exactly as it was —
+                // its colours, parameters and view, which the model never sees.
+                if ($was !== null && ($was['kind'] ?? null) !== 'image' && $figure == OpenRouterService::figureFrom(OpenRouterService::figureForModel($was) + ['slot' => 'question'])) {
+                    return $was;
+                }
                 if ($figure === null || $figure == $was) {
                     return $figure;
                 }

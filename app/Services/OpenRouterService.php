@@ -84,6 +84,12 @@ class OpenRouterService
                 'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'label' => ['type' => 'string']],
                 'required' => ['x', 'y', 'label'],
             ]],
+            // Shaded regions: an integral's area under a curve, or the area between two.
+            'areas' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => ['function' => ['type' => 'integer'], 'other' => ['type' => 'integer'], 'from' => ['type' => 'number'], 'to' => ['type' => 'number']],
+                'required' => ['function', 'other', 'from', 'to'],
+            ]],
             // Broken lines through given points: v–t and s–t graphs, data.
             'segments' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -200,7 +206,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -219,7 +225,12 @@ class OpenRouterService
         .'("t, s", "v, m/s"; "" for plain x and y) – never draw an axis as a line. A graph of motion (v–t, s–t, a–t) or '
         .'of other data made of straight pieces is "segments" instead of functions: each a broken line through its '
         .'corner points in order ({x, y}: e.g. speed 0 → 12 m/s in 4 s, constant until 10 s, stopping at 14 s is '
-        .'(0, 0), (4, 12), (10, 12), (14, 0)), labelled "I", "II" when there are several bodies, "" for one. The figure must be exactly right for the '
+        .'(0, 0), (4, 12), (10, 12), (14, 0)), labelled "I", "II" when there are several bodies, "" for one. An '
+        .'area the question is about – an integral, the region between two curves – is shaded with "areas": each its '
+        .'"function" (1 for the first in "functions"), "other" (0 for the x-axis, or the number of the second curve) and '
+        .'"from", "to" (the x bounds); [] otherwise. A small table of values the student reads (a few rows and '
+        .'columns, not data better drawn as a chart) goes in the prompt itself as plain HTML: <table><tr><th>x</th>'
+        .'<th>1</th></tr><tr><td>y</td><td>3</td></tr></table>, nothing else in it but text and $…$. The figure must be exactly right for the '
         .'question, and it must never give the answer away: do not mark or label the point, root, value or '
         .'intersection the student is asked to find. When a question has a figure, its prompt refers to it ("Şəkildə '
         .'... qrafiki verilib"); a prompt that refers to a figure, graph, diagram or chart ("qrafikə əsasən", "verilən '
@@ -1907,6 +1918,7 @@ PROMPT;
             ],
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
             'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
+            'areas' => $kind === 'graph' ? array_map(fn ($a) => ['function' => $a['fn'] + 1, 'other' => isset($a['other']) ? $a['other'] + 1 : 0, 'from' => $a['from'], 'to' => $a['to']], $figure['areas'] ?? []) : [],
             'segments' => $kind === 'graph' ? array_map(fn ($sg) => ['points' => array_map(fn ($p) => ['x' => $p[0], 'y' => $p[1]], $sg['points']), 'label' => $sg['label'] ?? ''], $figure['segments'] ?? []) : [],
             'lines' => $kind === 'graph' ? array_map(fn ($l) => ['axis' => $l['axis'], 'at' => $l['at'], 'label' => $l['label'] ?? ''], $figure['lines'] ?? []) : [],
             'solid' => [
@@ -1940,7 +1952,12 @@ PROMPT;
         }
 
         return match ($figure['kind'] ?? 'none') {
-            'graph' => FigureSpec::clean($figure),
+            'graph' => FigureSpec::clean(['areas' => array_map(fn ($a) => is_array($a) ? [
+                'fn' => is_numeric($a['function'] ?? null) ? (int) $a['function'] - 1 : null,
+                'other' => is_numeric($a['other'] ?? null) && (int) $a['other'] > 0 ? (int) $a['other'] - 1 : null,
+                'from' => $a['from'] ?? null,
+                'to' => $a['to'] ?? null,
+            ] : null, (array) ($figure['areas'] ?? []))] + $figure),
             'construction' => FigureSpec::clean([
                 'kind' => 'construction',
                 'objects' => array_map(fn ($o) => is_array($o) ? [

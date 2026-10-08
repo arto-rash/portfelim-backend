@@ -26,6 +26,33 @@ class ExamMarkup
             return '';
         }
 
+        // A simple table in the markup (the AI writes a table of values so): rebuilt from its
+        // rows and cells alone, each cell rendered as markup — escaped, with its equations.
+        if (preg_match('#<table[^>]*>.*?</table>#is', $source) === 1) {
+            $tables = [];
+            $text = preg_replace_callback('#<table[^>]*>(.*?)</table>#is', function (array $m) use (&$tables): string {
+                preg_match_all('#<tr[^>]*>(.*?)</tr>#is', $m[1], $rows);
+                $body = '';
+                foreach ($rows[1] as $row) {
+                    preg_match_all('#<(t[hd])[^>]*>(.*?)</\1>#is', $row, $cells, PREG_SET_ORDER);
+                    if ($cells === []) {
+                        continue;
+                    }
+                    $body .= '<tr>'.implode('', array_map(
+                        fn (array $c): string => sprintf('<%1$s style="border: 1px solid #555; padding: 3px 8px;">%2$s</%1$s>', strtolower($c[1]), self::toHtml(trim($c[2]))),
+                        $cells,
+                    )).'</tr>';
+                }
+                $tables[] = $body === '' ? '' : '<table border="1" style="border-collapse: collapse; margin: 4px 0;">'.$body.'</table>';
+
+                return '%%TABLE'.(count($tables) - 1).'%%';
+            }, $source) ?? $source;
+
+            $html = preg_replace_callback('/%%TABLE(\d+)%%/', fn (array $m): string => $tables[(int) $m[1]] ?? '', self::toHtml($text)) ?? '';
+
+            return preg_replace(['#<br />\s*(?=<table)#', '#(</table>)\s*<br />#'], ['', '$1'], $html) ?? $html;
+        }
+
         // 0) Code first: nothing below may read inside it.
         $source = CodeMarkup::extract(CodeMarkup::unwrap($source), $code);
         $source = self::normalizeMarkup($source);

@@ -226,6 +226,7 @@ final class FigureSpec
             'grid' => is_bool($f['grid'] ?? null) ? $f['grid'] : null,
             'params' => $params !== [] ? array_values($params) : null,
             'explore' => $params !== [] && ($f['explore'] ?? false) === true ? true : null,
+            'areas' => self::areas($f['areas'] ?? [], count($functions)),
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             'ylabel' => self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null && $v !== []);
@@ -280,6 +281,7 @@ final class FigureSpec
                 'bold' => ($o['style']['bold'] ?? false) === true ? true : null,
                 'hidden' => ($o['style']['hidden'] ?? false) === true ? true : null,
                 'arrow' => ($o['style']['arrow'] ?? false) === true ? true : null,
+                'fill' => self::fill($o['style']['fill'] ?? null),
             ]) : [];
 
             $ids[$id] = true;
@@ -423,6 +425,7 @@ final class FigureSpec
             'show' => $show,
             'view' => $view,
             'explore' => ($f['explore'] ?? false) === true ? true : null,
+            'fill' => self::fill($f['fill'] ?? null),
         ], fn ($v) => $v !== null && $v !== []);
     }
 
@@ -519,6 +522,7 @@ final class FigureSpec
             'sides' => $trim($texts('sides', 13)),
             'angles' => $trim($texts('angles', 12)),
             'show' => $show,
+            'fill' => self::fill($f['fill'] ?? null),
         ], fn ($v) => $v !== null && $v !== []);
     }
 
@@ -734,6 +738,36 @@ final class FigureSpec
             '\\alpha' => 'α', '\\beta' => 'β', '\\gamma' => 'γ', '\\Delta' => 'Δ', '\\pi' => 'π', '\\varphi' => 'φ', '\\phi' => 'φ',
             '\\lambda' => 'λ', '\\mu' => 'μ', '\\rho' => 'ρ', '\\cdot' => '·', '\\angle' => '∠', '\\circ' => '°',
         ]);
+    }
+
+    /** The fill colours the renderer knows (lib/figures/svg.ts FILLS), or "none". */
+    public const FILLS = ['none', 'blue', 'green', 'yellow', 'red', 'purple', 'gray'];
+
+    private static function fill(mixed $value): ?string
+    {
+        return in_array($value, self::FILLS, true) ? $value : null;
+    }
+
+    /**
+     * Shaded regions of a graph: under curve fn (down to the x-axis, or to
+     * curve "other") between x = from and x = to. At most 3.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function areas(mixed $areas, int $functions): array
+    {
+        $out = [];
+        foreach (array_slice(self::list($areas), 0, 3) as $a) {
+            $fn = is_array($a) && is_int($a['fn'] ?? null) ? $a['fn'] : null;
+            $other = is_array($a) && is_int($a['other'] ?? null) ? $a['other'] : null;
+            $range = is_array($a) ? self::range([$a['from'] ?? null, $a['to'] ?? null]) : null;
+            if ($fn === null || $fn < 0 || $fn >= $functions || $range === null || ($other !== null && ($other < 0 || $other >= $functions || $other === $fn))) {
+                continue;
+            }
+            $out[] = array_filter(['fn' => $fn, 'other' => $other, 'from' => $range[0], 'to' => $range[1], 'fill' => self::fill($a['fill'] ?? null)], fn ($v) => $v !== null);
+        }
+
+        return $out;
     }
 
     /** @return list<mixed> */

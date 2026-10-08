@@ -291,6 +291,9 @@ class ExamExport
 
     private function addHtml(Section $section, string $html): void
     {
+        // Word holds no table inside a paragraph: a prompt's table of values stands between two.
+        $html = preg_replace('#(<table\b.*?</table>)#s', '</p>$1<p>', $html) ?? $html;
+        $html = preg_replace('#<p>\s*</p>#', '', $html) ?? $html;
         try {
             Html::addHtml($section, CodeMarkup::forWord($html), false, false);
         } catch (Throwable $e) {
