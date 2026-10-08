@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\QuestionSet;
+use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Support\FigureSpec;
 use Illuminate\Bus\Queueable;
@@ -41,6 +42,16 @@ class RefineExamJob implements ShouldQueue
         /** Reserved at request time; refunded here if the rewrite never lands. */
         public int $cost = 0,
     ) {}
+
+    /**
+     * Whether the teacher's instruction is about figures — then a dropped
+     * figure was meant to go. Stems, not words: Azerbaijani drops a vowel
+     * (şəkil, şəkli), and endings vary.
+     */
+    private static function mentionsFigures(string $instruction): bool
+    {
+        return preg_match('/qrafik|şəkil|şəkl|fiqur|çertyo|təsvir|rəsm|график|рисун|картин|изображ|чертёж|чертеж|graph|figure|picture|image|diagram|drawing/iu', $instruction) === 1;
+    }
 
     public function handle(OpenRouterService $ai): void
     {
@@ -89,13 +100,36 @@ class RefineExamJob implements ShouldQueue
         // Only now is the old exam replaced. Question ids change, which reshuffles
         // the id-seeded display order of matching/ordering items — acceptable,
         // because every one of those questions may have just been rewritten.
-        // A figure the model did not return is carried over from the question
-        // in the same place — only when the rewrite kept the count, so a
-        // figure can never land under a different question.
+        //
+        // The model's figures are what the instruction made them: added,
+        // changed, removed. Pictures it kept come back as "keep <file>" and
+        // are restored as they were; new picture queries are searched now.
+        // Only when the instruction says nothing about figures does a figure
+        // the model dropped come back, from the question in the same place.
         $before = $set->questions->values();
         $sameCount = count($result['questions']) === $before->count();
+        $mentionsFigures = self::mentionsFigures($this->instruction);
+        $pictures = $before->flatMap(fn ($q) => array_filter([$q->figure, $q->answer_figure, ...($q->option_figures ?? [])], fn ($f) => ($f['kind'] ?? null) === 'image'))
+            ->keyBy('file');
+        $resolve = function (?array $figure, string $answer) use ($pictures, $ai) {
+            if (($figure['kind'] ?? null) !== 'image_query') {
+                return $figure;
+            }
+            if (str_starts_with($figure['query'], 'keep ')) {
+                return $pictures->get(trim(substr($figure['query'], 5)));
+            }
 
-        DB::transaction(function () use ($set, $result, $before, $sameCount) {
+            return FigurePictures::find($figure['query'], $figure['alt'], $ai, $answer);
+        };
+        foreach ($result['questions'] as $i => $q) {
+            $answer = strip_tags((string) $q['answer']);
+            $result['questions'][$i]['figure'] = $resolve($q['figure'] ?? null, $answer);
+            $result['questions'][$i]['answer_figure'] = $resolve($q['answer_figure'] ?? null, $answer);
+            $result['questions'][$i]['option_figures'] = isset($q['option_figures']) ? array_map(fn ($f) => $resolve($f, $answer), $q['option_figures']) : null;
+        }
+        $keep = fn (string $field, int $i) => ! $mentionsFigures && $sameCount ? $before[$i]->{$field} : null;
+
+        DB::transaction(function () use ($set, $result, $before, $keep) {
             $set->questions()->delete();
 
             foreach ($result['questions'] as $i => $q) {
@@ -104,11 +138,11 @@ class RefineExamJob implements ShouldQueue
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
                     'passage' => $q['passage'] ?? null,
-                    'figure' => FigureSpec::clean($q['figure'] ?? null) ?? ($sameCount ? $before[$i]->figure : null),
+                    'figure' => FigureSpec::clean($q['figure'] ?? null) ?? $keep('figure', $i),
                     'options' => $q['options'],
                     'option_figures' => FigureSpec::cleanList($q['option_figures'] ?? null, count($q['options']))
-                        ?? ($sameCount && count($q['options']) === count($before[$i]->options ?? []) ? $before[$i]->option_figures : null),
-                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null) ?? ($sameCount ? $before[$i]->answer_figure : null),
+                        ?? (count($q['options']) === count($before[$i]->options ?? []) ? $keep('option_figures', $i) : null),
+                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null) ?? $keep('answer_figure', $i),
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],
                     'meta' => $q['meta'] ?? null,

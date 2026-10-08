@@ -100,13 +100,17 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'dims', 'vertices', 'sides', 'angles', 'show'],
             ],
+            'xlabel' => ['type' => 'string'],
+            'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'functions', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
-    private const FIGURE_RULE = 'Figures: "figures" lists a question\'s figures – [] for most questions. Each has a '
+    private const FIGURE_RULE = 'Figures: use one wherever it genuinely helps a question – often in maths and the '
+        .'sciences – never as decoration, and follow the teacher\'s instructions about figures exactly. "figures" lists '
+        .'a question\'s figures ([] when it has none). Each has a '
         .'"slot": "question" for the one figure under the prompt, "option_1"… for the figure that is that answer choice, '
         .'"answer" for one shown only in the answer key. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
         .'reading a function\'s graph; when graphs are asked for, give one to the questions where a graph makes sense, '
@@ -114,7 +118,8 @@ class OpenRouterService
         .'abs ln log exp, pi – e.g. "x^2-4x+3", "-(x-2)^2+3", "2sin(x)", "1/(x-1)+2", each with a short label: its '
         .'equation ("y=x^2-4x+3") when the student is given it, "y=f(x)" when the student must find it, never a '
         .'description like "parabola"; named points with their exact coordinates; asymptotes as lines (axis "x" with '
-        .'"at" the x value of a vertical one, axis "y" for a horizontal one). The figure must be exactly right for the '
+        .'"at" the x value of a vertical one, axis "y" for a horizontal one); name the axes in "xlabel" and "ylabel" '
+        .'("t, s", "v, m/s"; "" for plain x and y) – never draw an axis as a line. The figure must be exactly right for the '
         .'question, and it must never give the answer away: do not mark or label the point, root, value or '
         .'intersection the student is asked to find. When a question has a figure, its prompt refers to it ("Şəkildə '
         .'... qrafiki verilib"). For a question about a solid – cube, cuboid (rectangular box), cylinder, cone, sphere, '
@@ -338,6 +343,13 @@ class OpenRouterService
 Mathematics and formulas: write them the way the exam already does — inline LaTeX between single dollar signs, e.g. $x^2 + 3x - 4 = 0$. Never invent a different notation for a question you are leaving alone.
 MATH;
         $mathRule .= "\n\n".self::CODE_RULE;
+        if (config('features.figures')) {
+            $mathRule .= "\n\n".self::FIGURE_RULE
+                ."\n\nThe instruction may ask to add, change or remove figures, graphs or pictures: do it in that "
+                .'question\'s "figures". Every figure the instruction does not touch comes back exactly as given – a '
+                .'picture shown with image_query "keep …" stays by returning it unchanged. A translation translates the '
+                .'figures\' words too – labels, axis names, alt, units ("5 sm" → "5 см") – and keeps their numbers.';
+        }
 
         return <<<PROMPT
 You are an expert exam author revising an assessment a teacher has already generated.
@@ -1479,13 +1491,16 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
         return [
             'kind' => $kind,
-            'image_query' => '',
+            // A picture is named by its file: returned as is, it is kept (never searched again).
+            'image_query' => $kind === 'image' ? 'keep '.$figure['file'] : '',
+            'xlabel' => $kind === 'graph' ? (string) ($figure['xlabel'] ?? '') : '',
+            'ylabel' => $kind === 'graph' ? (string) ($figure['ylabel'] ?? '') : '',
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
             'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
             'lines' => $kind === 'graph' ? array_map(fn ($l) => ['axis' => $l['axis'], 'at' => $l['at'], 'label' => $l['label'] ?? ''], $figure['lines'] ?? []) : [],

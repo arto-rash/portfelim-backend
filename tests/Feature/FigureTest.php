@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RefineExamJob;
+use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\User;
+use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Support\FigureImages;
 use App\Support\FigureSpec;
@@ -256,6 +259,48 @@ class FigureTest extends TestCase
         $this->assertSame('x^2', $start['option_figures'][1]['functions'][0]['expr']);
         $this->assertArrayNotHasKey('answer_figure', $start);
         $this->assertStringNotContainsString('answer_figure', json_encode($start));
+    }
+
+    /** A refine where the model returns question 1 with the given figures. */
+    private function refineWith(string $instruction, array $modelFigures): Question
+    {
+        Storage::fake('local');
+        config(['features.figures' => true, 'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create(['user_id' => $teacher->id, 'title' => 'T', 'language' => 'Azerbaijani', 'num_mcq' => 0, 'num_open' => 1, 'status' => 'processing', 'credits_spent' => 0]);
+        $picture = FigurePictures::store($this->png(40, 30));
+        $set->questions()->create(['type' => 'open', 'position' => 1, 'prompt' => 'Ürək nədir?', 'options' => [], 'answer' => 'Orqan', 'points' => 1,
+            'figure' => FigureSpec::clean(['kind' => 'image'] + $picture + ['credit' => ['author' => 'A', 'license' => 'CC0']])]);
+        $q = ['type' => 'open', 'prompt' => 'Ürək nədir?', 'passage' => '', 'options' => [], 'pairs' => [], 'answer' => 'Orqan', 'accept' => [], 'explanation' => '', 'bloom' => 'remember', 'difficulty' => 'easy', 'skill' => 's', 'points' => 1,
+            'figures' => array_map(fn ($f) => $f === 'KEEP' ? ['slot' => 'question'] + OpenRouterService::figureForModel($set->questions->first()->figure) : $f, $modelFigures)];
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'questions' => [$q]])]]]])]);
+
+        (new RefineExamJob($set->id, $instruction))->handle(app(OpenRouterService::class));
+
+        return $set->fresh()->questions->first();
+    }
+
+    public function test_a_refine_keeps_a_picture_the_model_echoes_without_searching_again(): void
+    {
+        $q = $this->refineWith('Sualı daha aydın yaz.', ['KEEP']);
+
+        $this->assertSame('image', $q->figure['kind']);
+        $this->assertSame('A', $q->figure['credit']['author']);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'openverse'));
+    }
+
+    public function test_a_refine_about_figures_may_remove_one(): void
+    {
+        $q = $this->refineWith('Şəkli sil.', []);
+
+        $this->assertNull($q->figure);
+    }
+
+    public function test_a_refine_that_says_nothing_of_figures_never_loses_one(): void
+    {
+        $q = $this->refineWith('Sualı daha aydın yaz.', []);
+
+        $this->assertSame('image', $q->figure['kind']);
     }
 
     private function png(int $w, int $h): string
