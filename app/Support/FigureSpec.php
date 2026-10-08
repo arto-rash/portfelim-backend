@@ -19,7 +19,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction'];
 
     public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
@@ -29,6 +29,26 @@ final class FigureSpec
     private const DIMS = ['a', 'b', 'c', 'r', 'h', 'r2'];
 
     private const LABELS = ['a', 'b', 'c', 'r', 'h', 'r2', 'd', 'l'];
+
+    /**
+     * A construction's object types, with how many earlier objects each is
+     * built from (min, max). Marks draw on others and are counted apart.
+     */
+    public const CONSTRUCTION = [
+        'point' => [0, 0], 'glider' => [1, 1], 'midpoint' => [1, 2], 'intersection' => [2, 2], 'foot' => [2, 2],
+        'centroid' => [3, 3], 'circumcenter' => [3, 3], 'incenter' => [3, 3], 'orthocenter' => [3, 3],
+        'reflection' => [2, 2], 'tangent_point' => [2, 2],
+        'segment' => [2, 2], 'line' => [2, 2], 'ray' => [2, 2], 'perpendicular' => [2, 2], 'parallel' => [2, 2],
+        'bisector' => [3, 3], 'perp_bisector' => [2, 2], 'tangent' => [2, 2],
+        'circle' => [2, 2], 'circle_r' => [1, 1], 'circumcircle' => [3, 3], 'incircle' => [3, 3], 'polygon' => [3, 12],
+        'ticks' => [1, 2], 'angle_mark' => [3, 3], 'right_mark' => [3, 3],
+    ];
+
+    private const MARKS = ['ticks', 'angle_mark', 'right_mark'];
+
+    private const MAX_OBJECTS = 60;
+
+    private const MAX_MARKS = 30;
 
     private const MAX_FUNCTIONS = 5;
 
@@ -56,6 +76,7 @@ final class FigureSpec
             'solid' => self::solid($figure),
             'shape' => self::shape($figure),
             'image' => self::image($figure),
+            'construction' => self::construction($figure),
         };
         if ($clean === null) {
             return null;
@@ -151,6 +172,81 @@ final class FigureSpec
             'xlabel' => self::text($f['xlabel'] ?? null, 10),
             'ylabel' => self::text($f['ylabel'] ?? null, 10),
         ], fn ($v) => $v !== null && $v !== []);
+    }
+
+    /**
+     * Objects in order, each built only from earlier ones: an object naming
+     * one that is not there (or comes later) is dropped, and so, in turn, is
+     * everything built on it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function construction(array $f): ?array
+    {
+        $objects = [];
+        $ids = [];
+        $marks = 0;
+        foreach (self::list($f['objects'] ?? []) as $o) {
+            if (count($objects) === self::MAX_OBJECTS) {
+                break;
+            }
+            $type = is_array($o) ? ($o['type'] ?? null) : null;
+            $id = is_array($o) ? ($o['id'] ?? null) : null;
+            if (! is_string($type) || ! isset(self::CONSTRUCTION[$type]) || ! is_string($id) || ! preg_match("/^[A-Za-z][A-Za-z0-9_']{0,11}$/", $id) || isset($ids[$id])) {
+                continue;
+            }
+            $refs = array_values(array_filter(self::list($o['refs'] ?? []), 'is_string'));
+            [$min, $max] = self::CONSTRUCTION[$type];
+            if (count($refs) < $min || count($refs) > $max || array_diff($refs, array_keys($ids)) !== []) {
+                continue;
+            }
+            $mark = in_array($type, self::MARKS, true);
+            if ($mark && $marks === self::MAX_MARKS) {
+                continue;
+            }
+
+            $x = self::number($o['x'] ?? null);
+            $y = self::number($o['y'] ?? null);
+            if ($type === 'point' && ($x === null || $y === null)) {
+                continue;
+            }
+            $value = self::number($o['value'] ?? null);
+            if ($type === 'circle_r' && ($value === null || $value <= 0)) {
+                continue;
+            }
+            $style = is_array($o['style'] ?? null) ? array_filter([
+                'dashed' => ($o['style']['dashed'] ?? false) === true ? true : null,
+                'bold' => ($o['style']['bold'] ?? false) === true ? true : null,
+                'hidden' => ($o['style']['hidden'] ?? false) === true ? true : null,
+            ]) : [];
+
+            $ids[$id] = true;
+            $marks += $mark ? 1 : 0;
+            $objects[] = array_filter([
+                'id' => $id,
+                'type' => $type,
+                'refs' => $refs,
+                'x' => $type === 'point' ? $x : null,
+                'y' => $type === 'point' ? $y : null,
+                'value' => $value,
+                'label' => array_key_exists('label', $o) && $o['label'] === '' ? '' : self::text($o['label'] ?? null, 20),
+                'style' => $style,
+            ], fn ($v) => $v !== null && $v !== []);
+        }
+
+        $drawn = array_filter($objects, fn ($o) => empty($o['style']['hidden']) && ! in_array($o['type'], self::MARKS, true));
+        if ($drawn === []) {
+            return null;
+        }
+
+        $view = null;
+        if (is_array($f['view'] ?? null)) {
+            $x = self::range([$f['view']['xmin'] ?? null, $f['view']['xmax'] ?? null]);
+            $y = self::range([$f['view']['ymin'] ?? null, $f['view']['ymax'] ?? null]);
+            $view = $x && $y ? ['xmin' => $x[0], 'xmax' => $x[1], 'ymin' => $y[0], 'ymax' => $y[1]] : null;
+        }
+
+        return array_filter(['objects' => $objects, 'view' => $view], fn ($v) => $v !== null);
     }
 
     /** @return array<string, mixed>|null */

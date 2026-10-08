@@ -25,7 +25,7 @@ use Throwable;
 final class FigureImages
 {
     /** Bump to re-render every cached figure (e.g. after a renderer change). */
-    private const VERSION = 'v1';
+    private const VERSION = 'v2';
 
     private const CONCURRENCY = 6;
 
@@ -127,22 +127,46 @@ final class FigureImages
      */
     public static function invalid(array $figure): ?string
     {
+        $why = null;
+        self::validated($figure, $why);
+
+        return $why;
+    }
+
+    /**
+     * The figure as it should be saved: as it is when the renderer draws all
+     * of it; nudged, when the renderer could only build a construction by
+     * moving its points out of a special position; null when it cannot be
+     * drawn ($why says why). Unchanged when the renderer can't be reached.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function validated(array $figure, ?string &$why = null): ?array
+    {
         if (! self::enabled() || ($figure['kind'] ?? null) === 'image') {
-            return null;
+            return $figure;
         }
         try {
-            $response = self::request()->post((string) config('services.figures.render_url'), ['figure' => $figure]);
+            $response = self::request()->post((string) config('services.figures.render_url'), ['figure' => $figure, 'strict' => true]);
         } catch (Throwable) {
-            return null;
+            return $figure;
         }
         if ($response->status() === 422) {
-            return (string) ($response->json('message') ?? 'invalid');
+            $why = (string) ($response->json('message') ?? 'invalid');
+
+            return null;
+        }
+        if ($response->successful() && $response->header('X-Figure-Repaired') === '1') {
+            $repaired = FigureSpec::clean($response->json('figure'));
+            $why = $repaired === null ? 'repair rejected' : null;
+
+            return $repaired;
         }
         if ($response->successful()) {
             self::store(self::key($figure), $response);
         }
 
-        return null;
+        return $figure;
     }
 
     public static function flushMemory(): void

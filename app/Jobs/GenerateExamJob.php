@@ -147,9 +147,18 @@ class GenerateExamJob implements ShouldQueue
         // A figure the renderer cannot draw is dropped, not saved broken; the
         // ones it draws are cached on the way, ready for the PDF.
         foreach ($questions as $i => $q) {
-            if (! empty($q['figure']) && ($why = FigureImages::invalid($q['figure'])) !== null) {
-                Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
-                $questions[$i]['figure'] = null;
+            if (($q['figure']['kind'] ?? null) === 'construction') {
+                $q['figure'] = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $q['figure']));
+            }
+            if (! empty($q['figure'])) {
+                $why = null;
+                $questions[$i]['figure'] = FigureImages::validated($q['figure'], $why);
+                if ($why !== null) {
+                    Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
+                }
+            }
+            if (! empty($q['answer_figure'])) {
+                $questions[$i]['answer_figure'] = FigureImages::validated($q['answer_figure']);
             }
         }
 

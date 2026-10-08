@@ -303,6 +303,113 @@ class FigureTest extends TestCase
         $this->assertSame('image', $q->figure['kind']);
     }
 
+    public function test_a_construction_in_a_special_position_is_saved_as_the_renderer_repaired_it(): void
+    {
+        config(['services.figures.render_url' => 'https://app.test/api/figure', 'services.figures.secret' => 's3cret']);
+        $fig = fn (float $ax) => ['v' => 1, 'kind' => 'construction', 'objects' => [
+            ['id' => 'A', 'type' => 'point', 'x' => $ax, 'y' => 5],
+            ['id' => 'B', 'type' => 'point', 'x' => -4, 'y' => -2],
+            ['id' => 'C', 'type' => 'point', 'x' => 4, 'y' => -2],
+            ['id' => 'w', 'type' => 'circumcircle', 'refs' => ['A', 'B', 'C']],
+        ]];
+        Http::fake(['app.test/*' => Http::response(['figure' => $fig(0.6)], 200, ['X-Figure-Repaired' => '1'])]);
+
+        $why = null;
+        $saved = FigureImages::validated($fig(0), $why);
+
+        $this->assertNull($why);
+        $this->assertSame(0.6, $saved['objects'][0]['x']);
+        Http::assertSent(fn ($r) => $r['strict'] === true);
+    }
+
+    public function test_point_names_are_read_from_the_problems_maths(): void
+    {
+        $this->assertSame(
+            ['A', 'B', 'C', 'H', 'D', 'E', 'F', 'A1', "H'"],
+            OpenRouterService::pointNames('Bir $ABC$ üçbucağında $H$ oturacaq, $D, E, F$ nöqtələri, $A_1$ və $H\'$; radius $R$, $\angle BAC = 40^\circ$, $\text{Sahə } S$'),
+        );
+        $this->assertSame(['P', 'T', 'A'], OpenRouterService::pointNames('$PT=12$ və $PA=8$ olarsa, $\sqrt{R^2 - \frac{a^2}{4}}$'));
+        $this->assertSame(['A', 'B', 'C', 'H', 'D', 'M1'], OpenRouterService::pointNames('İxtiyari ABC üçbucağında hündürlüyün oturacağı H, digəri D-dir; M1 nöqtəsi. I və II fikirlərdən hansı doğrudur? Əgər Bu'));
+    }
+
+    public function test_a_construction_missing_named_points_is_completed_by_a_narrow_request(): void
+    {
+        config(['services.openrouter.key' => 'k', 'services.openrouter.base_url' => 'https://ai.test/api/v1']);
+        $p = fn ($id, $type, $refs = [], $x = 0, $y = 0, $hidden = false) => ['id' => $id, 'type' => $type, 'refs' => $refs, 'x' => $x, 'y' => $y, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => $hidden];
+        $triangle = [$p('A', 'point', [], 1, 5), $p('B', 'point', [], -3, 0), $p('C', 'point', [], 5, 0), $p('BC', 'segment', ['B', 'C'])];
+        $figure = OpenRouterService::figureFrom(['kind' => 'construction', 'objects' => $triangle]);
+        $prompt = '$ABC$ üçbucağında $AH$ hündürlükdür. $BH$-ı tapın.';
+        $this->assertSame(['H', 'AB', 'CA'], OpenRouterService::missingPoints($prompt, $figure));
+        $this->assertSame([], OpenRouterService::missingPoints('$\\angle BAC = 40^\\circ$, $BC$ tərəfi', $figure));
+
+        Http::fake(['ai.test/*' => Http::response(['choices' => [['message' => ['content' => json_encode(['objects' => [...$triangle, $p('H', 'foot', ['A', 'BC']), $p('AH', 'segment', ['A', 'H'])]])]]]])]);
+        $done = app(OpenRouterService::class)->completedConstruction($prompt, $figure);
+
+        $this->assertSame(['A', 'B', 'C', 'BC', 'H', 'AH'], array_column($done['objects'], 'id'));
+        Http::assertSent(fn ($r) => str_contains($r['messages'][1]['content'], 'It does not draw H, AB, CA.'));
+
+        // Nothing missing: no request at all.
+        Http::fake(fn () => throw new \RuntimeException('should not be called'));
+        $this->assertSame($done, app(OpenRouterService::class)->completedConstruction($prompt, $done));
+    }
+
+    public function test_a_symmetric_starting_triangle_is_made_scalene_unless_the_problem_wants_it(): void
+    {
+        $fig = OpenRouterService::figureFrom(['kind' => 'construction', 'objects' => [
+            ['id' => 'A', 'type' => 'point', 'refs' => [], 'x' => 0, 'y' => 5, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+            ['id' => 'B', 'type' => 'point', 'refs' => [], 'x' => -4, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+            ['id' => 'C', 'type' => 'point', 'refs' => [], 'x' => 4, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+        ]]);
+
+        $this->assertEquals(1.6, OpenRouterService::scaleneConstruction('$ABC$ üçbucağında $AH$ hündürlükdür.', $fig)['objects'][0]['x']);
+        $this->assertSame($fig, OpenRouterService::scaleneConstruction('Bərabəryanlı $ABC$ üçbucağında', $fig));
+    }
+
+    public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void
+    {
+        $clean = FigureSpec::clean(['kind' => 'construction', 'objects' => [
+            ['id' => 'A', 'type' => 'point', 'x' => 0, 'y' => 0],
+            ['id' => 'B', 'type' => 'point', 'x' => 4, 'y' => 0],
+            ['id' => 'C', 'type' => 'point', 'x' => 1, 'y' => 3],
+            ['id' => 'w', 'type' => 'circumcircle', 'refs' => ['A', 'B', 'C'], 'label' => 'ω'],
+            ['id' => 'X', 'type' => 'midpoint', 'refs' => ['A', 'Z']],          // Z never exists
+            ['id' => 'Y', 'type' => 'midpoint', 'refs' => ['X', 'B']],          // built on the dropped X
+            ['id' => 'A', 'type' => 'point', 'x' => 9, 'y' => 9],               // a second A
+            ['id' => 'bad id', 'type' => 'point', 'x' => 1, 'y' => 1],
+            ['id' => 'P', 'type' => 'teleport', 'refs' => []],
+            ['id' => 'Q', 'type' => 'centroid', 'refs' => ['A', 'B']],          // needs three
+            ['id' => 'k', 'type' => 'ticks', 'refs' => ['A', 'B'], 'value' => 2, 'style' => ['dashed' => true, 'evil' => 1]],
+        ]]);
+
+        $this->assertSame(['A', 'B', 'C', 'w', 'k'], array_column($clean['objects'], 'id'));
+        $this->assertSame('ω', $clean['objects'][3]['label']);
+        $this->assertSame(['dashed' => true], $clean['objects'][4]['style']);
+        $this->assertNull(FigureSpec::clean(['kind' => 'construction', 'objects' => [['id' => 'k', 'type' => 'ticks', 'refs' => []]]]));
+    }
+
+    public function test_the_models_construction_is_stored_and_returned_the_same_way(): void
+    {
+        $model = ['kind' => 'construction', 'alt' => 'Üçbucaq və xaricinə çəkilmiş çevrə', 'objects' => [
+            ['id' => 'A', 'type' => 'point', 'refs' => [], 'x' => 0, 'y' => 3, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+            ['id' => 'B', 'type' => 'point', 'refs' => [], 'x' => -2, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+            ['id' => 'C', 'type' => 'point', 'refs' => [], 'x' => 3, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+            ['id' => 'w', 'type' => 'circumcircle', 'refs' => ['A', 'B', 'C'], 'x' => 0, 'y' => 0, 'value' => 0, 'label' => 'ω', 'dashed' => false, 'hidden' => false],
+            ['id' => 'BC', 'type' => 'line', 'refs' => ['B', 'C'], 'x' => 0, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => true],
+            ['id' => 'P', 'type' => 'glider', 'refs' => ['w'], 'x' => 0, 'y' => 0, 'value' => 0, 'label' => '', 'dashed' => false, 'hidden' => false],
+        ]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame('construction', $stored['kind']);
+        $this->assertArrayNotHasKey('value', $stored['objects'][0]);        // 0 meant "unused"
+        $this->assertSame(0, $stored['objects'][5]['value']);                // a glider's 0 is a place
+        $this->assertSame(['hidden' => true], $stored['objects'][4]['style']);
+        $this->assertArrayNotHasKey('label', $stored['objects'][0]);         // named by its id
+
+        $again = OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']);
+        $this->assertSame($stored, $again);
+    }
+
     private function png(int $w, int $h): string
     {
         $im = imagecreatetruecolor($w, $h);

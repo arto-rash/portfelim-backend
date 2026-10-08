@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\QuestionSet;
 use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
+use App\Support\FigureImages;
 use App\Support\FigureSpec;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -123,8 +124,19 @@ class RefineExamJob implements ShouldQueue
         };
         foreach ($result['questions'] as $i => $q) {
             $answer = strip_tags((string) $q['answer']);
-            $result['questions'][$i]['figure'] = $resolve($q['figure'] ?? null, $answer);
-            $result['questions'][$i]['answer_figure'] = $resolve($q['answer_figure'] ?? null, $answer);
+            // A figure the model drew anew is checked as at generation; one it returned unchanged is the teacher's.
+            $checked = function (?array $figure, ?array $was) use ($ai, $q) {
+                if ($figure === null || $figure == $was) {
+                    return $figure;
+                }
+                if (($figure['kind'] ?? null) === 'construction') {
+                    $figure = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $figure));
+                }
+
+                return FigureImages::validated($figure);
+            };
+            $result['questions'][$i]['figure'] = $checked($resolve($q['figure'] ?? null, $answer), $before[$i]->figure ?? null);
+            $result['questions'][$i]['answer_figure'] = $checked($resolve($q['answer_figure'] ?? null, $answer), $before[$i]->answer_figure ?? null);
             $result['questions'][$i]['option_figures'] = isset($q['option_figures']) ? array_map(fn ($f) => $resolve($f, $answer), $q['option_figures']) : null;
         }
         $keep = fn (string $field, int $i) => ! $mentionsFigures && $sameCount ? $before[$i]->{$field} : null;

@@ -9,8 +9,10 @@ use App\Support\FigureSpec;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Throwable;
 
 class OpenRouterService
 {
@@ -46,8 +48,21 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction']],
             'image_query' => ['type' => 'string'],
+            // A construction, object by object (FigureSpec::CONSTRUCTION).
+            'objects' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'id' => ['type' => 'string'],
+                    'type' => ['type' => 'string', 'enum' => ['point', 'glider', 'midpoint', 'intersection', 'foot', 'centroid', 'circumcenter', 'incenter', 'orthocenter', 'reflection', 'tangent_point', 'segment', 'line', 'ray', 'perpendicular', 'parallel', 'bisector', 'perp_bisector', 'tangent', 'circle', 'circle_r', 'circumcircle', 'incircle', 'polygon', 'ticks', 'angle_mark', 'right_mark']],
+                    'refs' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'value' => ['type' => 'number'],
+                    'label' => ['type' => 'string'],
+                    'dashed' => ['type' => 'boolean'], 'hidden' => ['type' => 'boolean'],
+                ],
+                'required' => ['id', 'type', 'refs', 'x', 'y', 'value', 'label', 'dashed', 'hidden'],
+            ]],
             'functions' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => ['expr' => ['type' => 'string'], 'label' => ['type' => 'string']],
@@ -104,7 +119,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'functions', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -135,7 +150,35 @@ class OpenRouterService
         .'measurements in "dims" (0 for unused), corner names in "vertices" ("A", "B", "C"…), labels by index in "sides" '
         .'(side i runs from vertex i to the next; one extra last entry names a drawn height or diagonal) and "angles" '
         .'(at vertex i; a number there, like "60°", builds the figure with that angle), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
-        .'chord. For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
+        .'chord – nothing more: "shape" cannot draw a point or line built from the figure. Whenever the figure needs one '
+        .'– a midpoint, the foot of an altitude, a median, bisector or altitude, a centre (O, I, H, G), a circumscribed '
+        .'or inscribed circle, a tangent, an intersection, as in olympiad problems like "the tangents to the '
+        .'circumcircle at B and C meet at T" – use kind "construction": "objects" in order, each built '
+        .'only from earlier ones by their "id" in "refs" – a point\'s id is its name as the problem writes it (A, H, M1, '
+        .'D\'), other objects any short id; only the starting points are placed by coordinates, every '
+        .'point the problem defines (a centre O, I or H, a foot, a midpoint, a touch point) is built with its type: point (x, y: coordinates you choose so the figure looks '
+        .'typical, not special – a scalene acute triangle like A(1.3, 5), B(-3, 0), C(5, 0) unless the problem makes '
+        .'it isosceles or right; never a vertex straight above the middle of the opposite side – these coordinates only '
+        .'place the drawing: never mention or use them in the prompt, answer or explanation), glider (a point on '
+        .'refs[0] at "value": 0…1 along a segment, a turn fraction on a circle), midpoint (two points, or a segment), '
+        .'intersection (two lines/circles; "value" 0 or 1 picks which of two points), foot (from a point to a line), '
+        .'centroid, circumcenter, incenter, orthocenter (three points), reflection (a point in a point or a line), '
+        .'tangent_point (from a point to a circle; value 0 or 1); segment, line, ray (two points), perpendicular and '
+        .'parallel (through a point to a line), bisector (angle refs[0]-refs[1]-refs[2]), perp_bisector (two points), '
+        .'tangent (from a point to a circle); circle (centre and a point on it), circle_r (centre; radius in "value"), '
+        .'circumcircle, incircle (three points), polygon (its corners, lightly shaded); marks: ticks (on a segment, '
+        .'"value" 1–3 strokes, equal on equal segments), angle_mark (refs[0]-refs[1]-refs[2], "value" arcs, equal '
+        .'angles the same count, optional label), right_mark. Points are named by their id (A, B, O, T, M1, H\') unless '
+        .'"label" says otherwise; a helper line that should not be drawn is "hidden"; "dashed" for auxiliary lines. '
+        .'Sides of a triangle or polygon are segments (a foot or perpendicular can use a segment); a line or ray only '
+        .'when the problem extends one. Unused fields are 0, "" or false. Every point, segment, line and circle the '
+        .'problem names is drawn and named – the foot H, the midpoint M, a secant PBC (a glider B on the circle, the '
+        .'line through P and B, C its other intersection with the circle), the incircle\'s touch point on a side (the '
+        .'foot from the incentre I to that side), a right angle at C (C a glider on the circle with diameter AB, or '
+        .'coordinates whose legs are perpendicular, like C(0, 0), A(0, 4), B(5, 0)), the sides of every named triangle '
+        .'or polygon – but never what the student must find '
+        .'or prove: no right_mark, ticks or angle_mark for a perpendicularity, equality or angle that is the answer, '
+        .'no label with a sought length. A plain triangle with given sides and angles stays kind "shape". For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
         .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for an '
         .'openly licensed photo or diagram ("human heart diagram", "volcano eruption"); the picture is found for you, '
@@ -859,6 +902,196 @@ PROMPT;
     }
 
     /**
+     * The point names a problem uses: every capital in its maths — $ABC$,
+     * $H$, $D, E, F$, $A_1$, $H'$ — less TeX commands and the letters that
+     * usually stand for quantities (R a radius, S an area, V a volume).
+     *
+     * @return list<string>
+     */
+    public static function pointNames(string $text): array
+    {
+        preg_match_all('/\$([^$]+)\$/u', $text, $m);
+        $names = [];
+        foreach ($m[1] as $math) {
+            $math = (string) preg_replace('/\\\\(text|mathrm|operatorname)\{[^}]*\}|\\\\[A-Za-z]+/', ' ', $math);
+            preg_match_all("/[A-Z](?:_\\{?\\d+\\}?|\\d|')?/", $math, $p);
+            foreach ($p[0] as $n) {
+                $names[str_replace(['_', '{', '}'], '', $n)] = true;
+            }
+        }
+        // Outside the maths too: "oturacağı H", "ABC üçbucağı" — capitals standing alone,
+        // never a word; Roman numerals (I, II, IV) are statements' numbers, not points.
+        $plain = (string) preg_replace('/\$[^$]*\$/u', ' ', $text);
+        preg_match_all("/(?<![\\p{L}\\d])([A-Z](?:\\d+|')?){1,4}(?![\\p{L}])/u", $plain, $t);
+        foreach ($t[0] as $token) {
+            if (preg_match('/^[IVX]+$/', $token)) {
+                continue;
+            }
+            preg_match_all("/[A-Z](?:\\d+|')?/", $token, $p);
+            foreach ($p[0] as $n) {
+                $names[$n] = true;
+            }
+        }
+
+        return array_values(array_diff(array_keys($names), ['R', 'S', 'V']));
+    }
+
+    /**
+     * Point names the problem uses that its construction does not draw.
+     *
+     * @return list<string>
+     */
+    public static function missingPoints(string $prompt, array $figure): array
+    {
+        $missing = self::missingNames($prompt, $figure);
+
+        // The sides of a triangle or polygon the problem names ($ABC$, ABCD), unless it is drawn as a polygon.
+        $math = implode(' ', array_map(fn ($m) => (string) preg_replace('/\\\\angle\s*\{?[A-Z]+\}?|\\\\[A-Za-z]+/', ' ', $m), preg_match_all('/\$([^$]+)\$/u', $prompt, $mm) ? $mm[1] : []));
+        $plain = (string) preg_replace('/\$[^$]*\$/u', ' ', $prompt);
+        preg_match_all('/(?<![\p{L}\\\\])([A-Z]{3,6})(?![\p{L}])/u', $math.' '.$plain, $polys);
+        $sides = [];
+        foreach ($figure['objects'] ?? [] as $o) {
+            if (empty($o['style']['hidden']) && in_array($o['type'], ['segment', 'line', 'ray'], true)) {
+                $sides[implode('', array_map(fn ($r) => $r, $o['refs'] ?? []))] = true;
+            }
+            if (empty($o['style']['hidden']) && $o['type'] === 'polygon') {
+                $sides['polygon:'.implode('', $o['refs'] ?? [])] = true;
+            }
+        }
+        foreach (array_unique($polys[1]) as $poly) {
+            if (isset($sides['polygon:'.$poly])) {
+                continue;
+            }
+            $v = str_split($poly);
+            foreach ($v as $k => $a) {
+                $b = $v[($k + 1) % count($v)];
+                if (! isset($sides[$a.$b]) && ! isset($sides[$b.$a])) {
+                    $missing[] = $a.$b;
+                }
+            }
+        }
+
+        return array_values(array_unique($missing));
+    }
+
+    /**
+     * Point names the problem uses that its construction does not draw.
+     *
+     * @return list<string>
+     */
+    private static function missingNames(string $prompt, array $figure): array
+    {
+        $drawn = [];
+        foreach ($figure['objects'] ?? [] as $o) {
+            if (! empty($o['style']['hidden'])) {
+                continue;
+            }
+            $drawn[str_replace('_', '', $o['id'])] = true;
+            if (isset($o['label'])) {
+                $drawn[str_replace(['_', '{', '}', '$'], '', $o['label'])] = true;
+            }
+        }
+
+        return array_values(array_filter(self::pointNames($prompt), fn ($n) => ! isset($drawn[$n])));
+    }
+
+    /**
+     * A construction's starting triangle moved out of the symmetric position
+     * models favour — A straight above the middle of BC — where an altitude
+     * is also a median and a bisector, and a problem about the general case
+     * shows a special one. Kept when the problem makes it isosceles,
+     * equilateral or right.
+     *
+     * @return array<string, mixed>
+     */
+    public static function scaleneConstruction(string $prompt, array $figure): array
+    {
+        if (preg_match('/bərabəryanl|bərabərtərəfli|düzbucaqlı|равнобедр|равносторон|прямоуг|isosceles|equilateral|right[- ]angled|right triangle|90\s*°|90\^/iu', $prompt)) {
+            return $figure;
+        }
+        $free = array_keys(array_filter($figure['objects'] ?? [], fn ($o) => $o['type'] === 'point'));
+        if (count($free) !== 3) {
+            return $figure;
+        }
+        $p = array_map(fn ($k) => [(float) $figure['objects'][$k]['x'], (float) $figure['objects'][$k]['y']], $free);
+        $len = fn ($a, $b) => hypot($p[$a][0] - $p[$b][0], $p[$a][1] - $p[$b][1]);
+        foreach ([[0, 1, 2], [1, 2, 0], [2, 0, 1]] as [$apex, $b, $c]) {
+            $base = $len($b, $c);
+            if ($base > 0 && abs($len($apex, $b) - $len($apex, $c)) < 0.04 * $base) {
+                // Slide the apex along the base by a fifth of it.
+                $k = $free[$apex];
+                $figure['objects'][$k]['x'] = round($p[$apex][0] + 0.2 * ($p[$c][0] - $p[$b][0]), 2);
+                $figure['objects'][$k]['y'] = round($p[$apex][1] + 0.2 * ($p[$c][1] - $p[$b][1]), 2);
+
+                return $figure;
+            }
+        }
+
+        return $figure;
+    }
+
+    /**
+     * A construction that leaves out points its problem names, completed by
+     * a second, narrow request about that figure alone — models drawing a
+     * whole exam at once tend to skip the foot or the touch point. Returned
+     * as it was when nothing is missing or the completion is no better.
+     *
+     * @return array<string, mixed>
+     */
+    public function completedConstruction(string $prompt, array $figure): array
+    {
+        $missing = self::missingPoints($prompt, $figure);
+        $apiKey = config('services.openrouter.key');
+        if ($missing === [] || empty($apiKey)) {
+            return $figure;
+        }
+
+        $payload = [
+            'model' => config('services.openrouter.model'),
+            'messages' => [
+                ['role' => 'system', 'content' => self::FIGURE_RULE],
+                ['role' => 'user', 'content' => "A geometry problem and the construction drawn for it.\n\nProblem: {$prompt}\n\n"
+                    .'Construction: '.json_encode(self::figureForModel($figure)['objects'], JSON_UNESCAPED_UNICODE)."\n\n"
+                    .'It does not draw '.implode(', ', $missing).'. Return the whole construction with every point, segment, '
+                    .'line and circle the problem names: points the problem defines (a centre, a foot, a midpoint, a touch '
+                    .'point, an intersection) are built with their type from earlier objects, never placed by coordinates; '
+                    .'keep what is already right. Draw nothing that gives the answer away.'],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'construction',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => ['objects' => self::FIGURE_SCHEMA['properties']['objects']],
+                        'required' => ['objects'],
+                    ],
+                ],
+            ],
+            'temperature' => 0.2,
+            'max_tokens' => 8000,
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(10)->timeout(90)->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+            $objects = $response->successful() ? ($this->decodeJson((string) $response->json('choices.0.message.content'))['objects'] ?? null) : null;
+        } catch (Throwable) {
+            return $figure;
+        }
+
+        $better = is_array($objects) ? self::figureFrom(['kind' => 'construction', 'objects' => $objects, 'alt' => $figure['alt'] ?? '']) : null;
+
+        return $better !== null && count(self::missingPoints($prompt, $better)) < count($missing) ? $better : $figure;
+    }
+
+    /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
@@ -869,9 +1102,10 @@ PROMPT;
             return $override;
         }
 
-        // A question drawn with figures (a graph per answer choice) writes
-        // several hundred tokens more.
-        $perQuestion = config('features.figures') ? 2000 : 500;
+        // A question drawn with figures writes far more: a graph per answer
+        // choice, or a construction of a dozen objects (5–6k characters of
+        // JSON). Only what is written is paid for; the ceiling just must not cut it.
+        $perQuestion = config('features.figures') ? 3500 : 500;
 
         return min(32000, 1500 + ($totalQuestions * $perQuestion) + max(0, $extra));
     }
@@ -1315,6 +1549,7 @@ PROMPT;
         $data = json_decode($clean, true);
 
         if (! is_array($data)) {
+            Log::warning('AI response is not JSON', ['length' => strlen($clean), 'error' => json_last_error_msg(), 'tail' => mb_substr($clean, -300)]);
             throw new RuntimeException('Could not parse the AI response as JSON.');
         }
 
@@ -1491,7 +1726,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -1499,6 +1734,17 @@ PROMPT;
             'kind' => $kind,
             // A picture is named by its file: returned as is, it is kept (never searched again).
             'image_query' => $kind === 'image' ? 'keep '.$figure['file'] : '',
+            'objects' => $kind === 'construction' ? array_map(fn ($o) => [
+                'id' => $o['id'],
+                'type' => $o['type'],
+                'refs' => $o['refs'] ?? [],
+                'x' => $o['x'] ?? 0,
+                'y' => $o['y'] ?? 0,
+                'value' => $o['value'] ?? 0,
+                'label' => (string) ($o['label'] ?? ''),
+                'dashed' => ! empty($o['style']['dashed']),
+                'hidden' => ! empty($o['style']['hidden']),
+            ], $figure['objects'] ?? []) : [],
             'xlabel' => $kind === 'graph' ? (string) ($figure['xlabel'] ?? '') : '',
             'ylabel' => $kind === 'graph' ? (string) ($figure['ylabel'] ?? '') : '',
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
@@ -1536,6 +1782,23 @@ PROMPT;
 
         return match ($figure['kind'] ?? 'none') {
             'graph' => FigureSpec::clean($figure),
+            'construction' => FigureSpec::clean([
+                'kind' => 'construction',
+                'objects' => array_map(fn ($o) => is_array($o) ? [
+                    'id' => $o['id'] ?? null,
+                    'type' => $o['type'] ?? null,
+                    'refs' => $o['refs'] ?? [],
+                    'x' => $o['x'] ?? null,
+                    'y' => $o['y'] ?? null,
+                    // 0 is how the model says "unused"; for a glider and a choice of two it is a real value.
+                    'value' => ($o['value'] ?? 0) == 0 && ! in_array($o['type'] ?? null, ['glider', 'intersection', 'tangent_point', 'tangent'], true) ? null : ($o['value'] ?? null),
+                    // A point given an id like "foot_D" is named D.
+                    'label' => ($o['label'] ?? '') !== '' ? $o['label']
+                        : (is_string($o['id'] ?? null) && ! preg_match("/^[A-Z][0-9']*$/", $o['id']) && preg_match("/^[a-z]\\w*_([A-Z][0-9']*)$/", $o['id'], $nm) ? $nm[1] : null),
+                    'style' => ['dashed' => ($o['dashed'] ?? false) === true, 'hidden' => ($o['hidden'] ?? false) === true],
+                ] : null, (array) ($figure['objects'] ?? [])),
+                'alt' => $figure['alt'] ?? null,
+            ]),
             'solid' => FigureSpec::clean([
                 'kind' => 'solid',
                 'shape' => $figure['solid']['shape'] ?? null,
