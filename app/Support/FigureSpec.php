@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\FigurePictures;
+
 /**
  * The figure under a question — a function graph, a 3D solid… — as data, not
  * an image: `{v: 1, kind: "graph" | "solid", …}`. The frontend renderer
@@ -17,7 +19,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image'];
 
     public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
@@ -53,6 +55,7 @@ final class FigureSpec
             'graph' => self::graph($figure),
             'solid' => self::solid($figure),
             'shape' => self::shape($figure),
+            'image' => self::image($figure),
         };
         if ($clean === null) {
             return null;
@@ -178,6 +181,35 @@ final class FigureSpec
             'labels' => $labels,
             'show' => $show,
             'view' => $view,
+        ], fn ($v) => $v !== null && $v !== []);
+    }
+
+    /**
+     * A stored picture (FigurePictures): only a name that class made, its
+     * size, and the credit a found picture's license requires.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function image(array $f): ?array
+    {
+        $file = $f['file'] ?? null;
+        if (! is_string($file) || ! FigurePictures::validName($file)) {
+            return null;
+        }
+        $w = self::number($f['width'] ?? null);
+        $h = self::number($f['height'] ?? null);
+        $credit = is_array($f['credit'] ?? null) ? array_filter([
+            'author' => self::text($f['credit']['author'] ?? null, 80),
+            'license' => self::text($f['credit']['license'] ?? null, 40),
+            'source_url' => is_string($f['credit']['source_url'] ?? null) && preg_match('#^https://[^\s"<>]{1,300}$#', $f['credit']['source_url']) ? $f['credit']['source_url'] : null,
+        ], fn ($v) => $v !== null) : [];
+
+        return array_filter([
+            'file' => $file,
+            'width' => $w !== null && $w > 0 ? (int) $w : null,
+            'height' => $h !== null && $h > 0 ? (int) $h : null,
+            'credit' => $credit,
+            'query' => self::text($f['query'] ?? null, 120),
         ], fn ($v) => $v !== null && $v !== []);
     }
 

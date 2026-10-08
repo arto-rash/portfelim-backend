@@ -44,7 +44,8 @@ class OpenRouterService
         'type' => 'object',
         'additionalProperties' => false,
         'properties' => [
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image']],
+            'image_query' => ['type' => 'string'],
             'functions' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => ['expr' => ['type' => 'string'], 'label' => ['type' => 'string']],
@@ -99,7 +100,7 @@ class OpenRouterService
             ],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['kind', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
+        'required' => ['kind', 'image_query', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -126,8 +127,15 @@ class OpenRouterService
         .'measurements in "dims" (0 for unused), corner names in "vertices" ("A", "B", "C"…), labels by index in "sides" '
         .'(side i runs from vertex i to the next; one extra last entry names a drawn height or diagonal) and "angles" '
         .'(at vertex i), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
-        .'chord. Leave the unused parts of "figure" empty: no functions for a solid or shape, shape "none" where not '
-        .'used. "alt" describes the figure in one sentence in the exam language; labels too.';
+        .'chord. For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
+        .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
+        .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for an '
+        .'openly licensed photo or diagram ("human heart diagram", "volcano eruption"); the picture is found for you, '
+        .'so write the question so that any typical picture of that subject fits it. Never ask for a picture of the '
+        .'answer itself: "which organ is this?" can show a heart, "which organ pumps the blood?" cannot. Leave the '
+        .'unused parts of '
+        .'"figure" empty: no functions for a solid or shape, shape "none" where not used, "" for image_query. "alt" '
+        .'describes the figure in one sentence in the exam language; labels too.';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -767,6 +775,70 @@ PROMPT;
     }
 
     /**
+     * Which of these pictures (thumbnail URLs) best shows the subject for a
+     * school test — clearly, without clutter, watermarks or unrelated text —
+     * or null for none of them. One small vision call.
+     *
+     * @param  list<string>  $thumbnails
+     */
+    public function pickPicture(string $subject, array $thumbnails, string $answer = ''): ?int
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey) || $thumbnails === []) {
+            return null;
+        }
+
+        $content = [['type' => 'text', 'text' => "A school test question needs a picture of: {$subject}.\n"
+            .'Below are '.count($thumbnails).' candidates, numbered from 0 in order. Pick the one that shows the subject '
+            .'most clearly and accurately, suitable for students: a clean photo or diagram, no watermark, no unrelated '
+            .'text, nothing inappropriate.'
+            .($answer !== '' ? " The picture must not give away the answer (\"{$answer}\"): reject any picture that shows or names it, unless the question is precisely to identify what the picture shows." : '')
+            .' If none of them is suitable, answer -1.']];
+        foreach (array_values($thumbnails) as $i => $url) {
+            $content[] = ['type' => 'text', 'text' => "Candidate {$i}:"];
+            $content[] = ['type' => 'image_url', 'image_url' => ['url' => $url]];
+        }
+
+        $payload = [
+            'model' => config('services.openrouter.model'),
+            'messages' => [['role' => 'user', 'content' => $content]],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'pick',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => ['index' => ['type' => 'integer']],
+                        'required' => ['index'],
+                    ],
+                ],
+            ],
+            'temperature' => 0,
+            'max_tokens' => 200,
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(10)->timeout(60)->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            return null;
+        }
+        if ($response->failed()) {
+            return null;
+        }
+
+        $index = $this->decodeJson((string) $response->json('choices.0.message.content'))['index'] ?? -1;
+
+        return is_int($index) && $index >= 0 && $index < count($thumbnails) ? $index : null;
+    }
+
+    /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
      */
@@ -1360,6 +1432,10 @@ PROMPT;
                 'show' => array_filter((array) ($figure['shape']['show'] ?? []), fn ($v) => $v === true),
                 'alt' => $figure['alt'] ?? null,
             ])),
+            // Found later, by the generation job (FigurePictures::find).
+            'image' => trim((string) ($figure['image_query'] ?? '')) !== ''
+                ? ['kind' => 'image_query', 'query' => mb_substr(trim((string) $figure['image_query']), 0, 120), 'alt' => mb_substr((string) ($figure['alt'] ?? ''), 0, 200)]
+                : null,
             default => null,
         };
     }

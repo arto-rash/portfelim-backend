@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\QuestionSet;
 use App\Services\CurriculumGrounding;
 use App\Services\ExemplarBank;
+use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Services\SpellCorrector;
 use App\Support\FigureImages;
@@ -129,6 +130,20 @@ class GenerateExamJob implements ShouldQueue
             return;
         }
 
+        // Pictures the model asked for are found now. A question that talks
+        // about its picture and got none is dropped, and the mix topped up
+        // again — never a question pointing at a picture that is not there.
+        $before = count($questions);
+        $questions = $this->withPictures($questions, $ai, $set);
+        if (count($questions) < $before) {
+            $questions = $this->withPictures($this->matchMix($ai, $set, $spec, $questions, $counts), $ai, $set);
+        }
+        if ($questions === []) {
+            $this->failSet($set, 'The model returned no usable questions.');
+
+            return;
+        }
+
         // A figure the renderer cannot draw is dropped, not saved broken; the
         // ones it draws are cached on the way, ready for the PDF.
         foreach ($questions as $i => $q) {
@@ -185,6 +200,40 @@ class GenerateExamJob implements ShouldQueue
      * @param  array<string, int>  $counts
      * @return list<array<string, mixed>>
      */
+    /**
+     * Find each requested picture (FigurePictures::find: openly licensed,
+     * picked by the model, never one that shows the answer, copied to our
+     * storage). Without one, a question that refers to a picture is dropped;
+     * one that merely had it as an extra keeps its text.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @return list<array<string, mixed>>
+     */
+    private function withPictures(array $questions, OpenRouterService $ai, QuestionSet $set): array
+    {
+        $kept = [];
+        foreach ($questions as $q) {
+            if (($q['figure']['kind'] ?? null) === 'image_query') {
+                $q['figure'] = FigurePictures::find($q['figure']['query'], $q['figure']['alt'], $ai, strip_tags((string) $q['answer']));
+                if ($q['figure'] === null) {
+                    Log::info('generation: no suitable picture', ['set' => $set->id]);
+                    if (self::refersToPicture((string) $q['prompt'])) {
+                        continue;
+                    }
+                }
+            }
+            $kept[] = $q;
+        }
+
+        return $kept;
+    }
+
+    /** "Şəkildə…", "На рисунке…", "In the picture…" — a question that cannot stand without its picture. */
+    private static function refersToPicture(string $prompt): bool
+    {
+        return preg_match('/şəkil|təsvir|rəsm|рисун|изображ|картин|picture|image|figure|diagram|shown/iu', $prompt) === 1;
+    }
+
     private function matchMix(OpenRouterService $ai, QuestionSet $set, array $spec, array $questions, array $counts): array
     {
         $kept = $this->upTo($questions, $counts);

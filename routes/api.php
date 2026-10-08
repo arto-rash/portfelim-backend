@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\CreditController;
 use App\Http\Controllers\Api\CurriculumController;
 use App\Http\Controllers\Api\DocxController;
 use App\Http\Controllers\Api\EmailVerificationController;
+use App\Http\Controllers\Api\FigurePictureController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\JobApplicationController;
 use App\Http\Controllers\Api\JobPostController;
@@ -69,6 +70,8 @@ Route::get('/public/teachers/sitemap', [PublicTeacherController::class, 'sitemap
 Route::get('/public/founding-spots', [PublicTeacherController::class, 'foundingSpots']);
 Route::get('/public/teachers/{slug}', [PublicTeacherController::class, 'show']);
 Route::get('/public/teachers/{slug}/avatar', [PublicTeacherController::class, 'avatar']);
+// Question pictures, by content hash (the quiz is anonymous).
+Route::get('/public/figures/{file}', [FigurePictureController::class, 'show'])->where('file', '[a-f0-9]{40}\.(jpg|png)');
 Route::get('/public/teachers/{slug}/cv', [PublicTeacherController::class, 'cv']);
 Route::get('/public/teachers/{slug}/certificates/{certificate}', [PublicTeacherController::class, 'certificateFile']);
 
@@ -113,6 +116,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Teacher features: exam generation, resources, credits, quiz management.
     Route::middleware('role:teacher')->group(function () {
+        // Pictures for question figures: upload, search open-licensed images, import one.
+        Route::post('/figures/pictures', [FigurePictureController::class, 'upload'])->middleware('throttle:30,1');
+        Route::get('/figures/pictures/search', [FigurePictureController::class, 'search'])->middleware('throttle:30,1');
+        Route::post('/figures/pictures/import', [FigurePictureController::class, 'import'])->middleware('throttle:30,1');
         Route::get('/teacher-profile', [TeacherProfileController::class, 'show']);
         Route::patch('/teacher-profile', [TeacherProfileController::class, 'update']);
         Route::post('/teacher-profile/avatar', [TeacherProfileController::class, 'storeAvatar']);

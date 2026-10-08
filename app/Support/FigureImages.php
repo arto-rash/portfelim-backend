@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\FigurePictures;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -41,7 +42,8 @@ final class FigureImages
     {
         $missing = [];
         foreach ($figures as $figure) {
-            if (! is_array($figure)) {
+            // Pictures are files of ours already; nothing to render.
+            if (! is_array($figure) || ($figure['kind'] ?? null) === 'image') {
                 continue;
             }
             $key = self::key($figure);
@@ -62,6 +64,9 @@ final class FigureImages
     /** The figure as export HTML: a centred image, or '' when it could not be drawn. */
     public static function html(?array $figure): string
     {
+        if (($figure['kind'] ?? null) === 'image') {
+            return self::picture($figure);
+        }
         $image = $figure ? self::get($figure) : null;
         if ($image === null) {
             return '';
@@ -87,13 +92,42 @@ final class FigureImages
     }
 
     /**
+     * A stored picture, embedded, with the credit its license asks for in
+     * small print beneath it.
+     */
+    private static function picture(array $figure): string
+    {
+        $bytes = FigurePictures::bytes((string) ($figure['file'] ?? ''));
+        if ($bytes === null) {
+            return '';
+        }
+        $w = (int) ($figure['width'] ?? 0) ?: 800;
+        $h = (int) ($figure['height'] ?? 0) ?: 600;
+        // As wide as a graph, never taller than about 9 cm.
+        $width = min(self::DISPLAY_WIDTH, $w, (int) round(340 * $w / max(1, $h)));
+        $height = (int) round($h * $width / max(1, $w));
+        $mime = str_ends_with($figure['file'], '.png') ? 'image/png' : 'image/jpeg';
+        $alt = htmlspecialchars((string) ($figure['alt'] ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $html = '<img class="figure" width="'.$width.'" height="'.$height.'" style="width:'.$width.'px;height:'.$height.'px"'
+            .' alt="'.$alt.'" src="data:'.$mime.';base64,'.base64_encode($bytes).'" />';
+
+        $credit = array_filter([$figure['credit']['author'] ?? null, $figure['credit']['license'] ?? null]);
+        if ($credit !== []) {
+            $html .= '<br /><span style="font-size:7pt;color:#888">'.htmlspecialchars(implode(' · ', $credit), ENT_QUOTES, 'UTF-8').'</span>';
+        }
+
+        return $html;
+    }
+
+    /**
      * Why the renderer refuses this figure, or null when it draws it — or
      * when the renderer can't be reached, since a figure is only dropped on
      * the renderer's own word.
      */
     public static function invalid(array $figure): ?string
     {
-        if (! self::enabled()) {
+        if (! self::enabled() || ($figure['kind'] ?? null) === 'image') {
             return null;
         }
         try {
