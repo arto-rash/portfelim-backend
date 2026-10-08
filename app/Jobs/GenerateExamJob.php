@@ -166,6 +166,8 @@ class GenerateExamJob implements ShouldQueue
                     'passage' => $q['passage'] ?? null,
                     'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $q['options'],
+                    'option_figures' => FigureSpec::cleanList($q['option_figures'] ?? null, count($q['options'])),
+                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null),
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],
                     'meta' => $q['meta'] ?? null,

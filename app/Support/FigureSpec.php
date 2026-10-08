@@ -67,6 +67,22 @@ final class FigureSpec
         return strlen((string) json_encode($clean)) <= self::MAX_BYTES ? $clean : null;
     }
 
+    /**
+     * One figure per answer option, aligned with the options: null where an
+     * option has none, null altogether when none has one.
+     *
+     * @return list<array<string, mixed>|null>|null
+     */
+    public static function cleanList(mixed $figures, int $count): ?array
+    {
+        if (! is_array($figures) || $count < 1) {
+            return null;
+        }
+        $clean = array_map(fn (int $i) => self::clean($figures[$i] ?? null), range(0, $count - 1));
+
+        return array_filter($clean) === [] ? null : $clean;
+    }
+
     /** @return array<string, mixed>|null */
     private static function graph(array $f): ?array
     {
@@ -448,7 +464,9 @@ final class FigureSpec
         if (! is_string($value)) {
             return null;
         }
-        $text = trim(preg_replace('/\s+/u', ' ', strip_tags($value)) ?? '');
+        // Labels are drawn as text, not typeset: "$x_1=1$" is written x_1=1
+        // (the renderer subscripts it), never with its dollar signs.
+        $text = trim(preg_replace('/\s+/u', ' ', str_replace('$', '', strip_tags($value))) ?? '');
 
         return $text === '' ? null : mb_substr($text, 0, $max);
     }

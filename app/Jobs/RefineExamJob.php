@@ -53,7 +53,7 @@ class RefineExamJob implements ShouldQueue
             'type' => $q->type,
             'prompt' => $q->prompt,
             'passage' => $q->passage ?? '',
-            'figure' => OpenRouterService::figureForModel($q->figure),
+            'figures' => OpenRouterService::figuresForModel($q->figure, $q->option_figures, $q->answer_figure),
             'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
             'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
             'answer' => $q->answer ?? '',
@@ -106,6 +106,9 @@ class RefineExamJob implements ShouldQueue
                     'passage' => $q['passage'] ?? null,
                     'figure' => FigureSpec::clean($q['figure'] ?? null) ?? ($sameCount ? $before[$i]->figure : null),
                     'options' => $q['options'],
+                    'option_figures' => FigureSpec::cleanList($q['option_figures'] ?? null, count($q['options']))
+                        ?? ($sameCount && count($q['options']) === count($before[$i]->options ?? []) ? $before[$i]->option_figures : null),
+                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null) ?? ($sameCount ? $before[$i]->answer_figure : null),
                     'answer' => $q['answer'],
                     'explanation' => $q['explanation'],
                     'meta' => $q['meta'] ?? null,

@@ -87,6 +87,8 @@ class QuestionGrading
         $fields = [
             'passage' => $q->passage,
             'figure' => $q->figure,
+            'option_figures' => $q->option_figures,
+            'answer_figure' => $q->answer_figure,
             'meta' => $q->meta,
             'left' => [],
             'student_list' => null,

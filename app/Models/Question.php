@@ -14,7 +14,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'passage',
     'figure',
     'options',
+    'option_figures',
     'answer',
+    'answer_figure',
     'explanation',
     'meta',
     'points',
@@ -44,6 +46,8 @@ class Question extends Model
             'options' => 'array',
             'meta' => 'array',
             'figure' => 'array',
+            'option_figures' => 'array',
+            'answer_figure' => 'array',
             'position' => 'integer',
             'points' => 'integer',
         ];

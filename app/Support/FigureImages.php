@@ -62,17 +62,17 @@ final class FigureImages
     }
 
     /** The figure as export HTML: a centred image, or '' when it could not be drawn. */
-    public static function html(?array $figure): string
+    public static function html(?array $figure, int $maxWidth = self::DISPLAY_WIDTH): string
     {
         if (($figure['kind'] ?? null) === 'image') {
-            return self::picture($figure);
+            return self::picture($figure, $maxWidth);
         }
         $image = $figure ? self::get($figure) : null;
         if ($image === null) {
             return '';
         }
         [$png, $w, $h] = $image;
-        $width = min(self::DISPLAY_WIDTH, $w);
+        $width = min($maxWidth, $w);
         $height = (int) round($h * $width / max(1, $w));
         $alt = htmlspecialchars((string) ($figure['alt'] ?? ''), ENT_QUOTES, 'UTF-8');
 
@@ -95,7 +95,7 @@ final class FigureImages
      * A stored picture, embedded, with the credit its license asks for in
      * small print beneath it.
      */
-    private static function picture(array $figure): string
+    private static function picture(array $figure, int $maxWidth = self::DISPLAY_WIDTH): string
     {
         $bytes = FigurePictures::bytes((string) ($figure['file'] ?? ''));
         if ($bytes === null) {
@@ -104,7 +104,7 @@ final class FigureImages
         $w = (int) ($figure['width'] ?? 0) ?: 800;
         $h = (int) ($figure['height'] ?? 0) ?: 600;
         // As wide as a graph, never taller than about 9 cm.
-        $width = min(self::DISPLAY_WIDTH, $w, (int) round(340 * $w / max(1, $h)));
+        $width = min($maxWidth, $w, (int) round(($maxWidth * 0.85) * $w / max(1, $h)));
         $height = (int) round($h * $width / max(1, $w));
         $mime = str_ends_with($figure['file'], '.png') ? 'image/png' : 'image/jpeg';
         $alt = htmlspecialchars((string) ($figure['alt'] ?? ''), ENT_QUOTES, 'UTF-8');

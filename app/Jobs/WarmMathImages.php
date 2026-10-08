@@ -53,7 +53,7 @@ class WarmMathImages implements ShouldQueue
                 // Figures too (graphs, solids, plane shapes), so a teacher who
                 // edited one by hand doesn't wait on the renderer at download.
                 FigureImages::flushMemory();
-                FigureImages::prefetch($set->questions->pluck('figure')->filter()->values()->all());
+                FigureImages::prefetch($set->questions->flatMap(fn ($q) => array_filter([$q->figure, $q->answer_figure, ...($q->option_figures ?? [])]))->values()->all());
                 FigureImages::flushMemory();
             }
         } elseif ($this->kind === 'material') {

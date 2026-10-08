@@ -235,6 +235,8 @@ class PublicQuizController extends Controller
                 'prompt' => $q->prompt,
                 'passage' => $q->passage,
                 'figure' => $q->figure,
+                // Aligned with the choices; the answer-key figure never goes to students.
+                'option_figures' => in_array($q->type, [Question::TYPE_MCQ, Question::TYPE_TRUE_FALSE], true) ? $q->option_figures : null,
                 'options' => $q->options ?? [],
                 'left' => [],
                 'points' => $q->points,

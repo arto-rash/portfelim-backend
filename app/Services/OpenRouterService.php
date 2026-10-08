@@ -44,6 +44,8 @@ class OpenRouterService
         'type' => 'object',
         'additionalProperties' => false,
         'properties' => [
+            // Where it goes: under the prompt, as an answer choice, or in the answer key only.
+            'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
             'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image']],
             'image_query' => ['type' => 'string'],
             'functions' => ['type' => 'array', 'items' => [
@@ -100,12 +102,13 @@ class OpenRouterService
             ],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['kind', 'image_query', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'functions', 'points', 'lines', 'solid', 'shape', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
-    private const FIGURE_RULE = 'Figures: a question may carry ONE figure in "figure"; otherwise set kind "none" with '
-        .'empty lists. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
+    private const FIGURE_RULE = 'Figures: "figures" lists a question\'s figures – [] for most questions. Each has a '
+        .'"slot": "question" for the one figure under the prompt, "option_1"… for the figure that is that answer choice, '
+        .'"answer" for one shown only in the answer key. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
         .'reading a function\'s graph; when graphs are asked for, give one to the questions where a graph makes sense, '
         .'not to every question. A graph lists its functions as plain expressions in x – ^ for powers, sin cos tan sqrt '
         .'abs ln log exp, pi – e.g. "x^2-4x+3", "-(x-2)^2+3", "2sin(x)", "1/(x-1)+2", each with a short label: its '
@@ -134,8 +137,13 @@ class OpenRouterService
         .'so write the question so that any typical picture of that subject fits it. Never ask for a picture of the '
         .'answer itself: "which organ is this?" can show a heart, "which organ pumps the blood?" cannot. Leave the '
         .'unused parts of '
-        .'"figure" empty: no functions for a solid or shape, shape "none" where not used, "" for image_query. "alt" '
-        .'describes the figure in one sentence in the exam language; labels too.';
+        .'each figure empty: no functions for a solid or shape, shape "none" where not used, "" for image_query. "alt" '
+        .'describes the figure in one sentence in the exam language; labels too. When the answer choices themselves '
+        .'are figures – "which graph shows y = x^2?", "which of these is a cone?" – give each option a short distinct '
+        .'caption in "options" ("I", "II", "III", "IV") with "answer" copying the right caption, and one figure per '
+        .'option in slots "option_1", "option_2"… in the options\' order. An "answer" figure is for the answer key '
+        .'only – never shown to students before they answer – e.g. the graph with the roots the student had to find '
+        .'marked; leave it out when it adds nothing.';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -849,7 +857,11 @@ PROMPT;
             return $override;
         }
 
-        return min(32000, 1500 + ($totalQuestions * 500) + max(0, $extra));
+        // A question drawn with figures (a graph per answer choice) writes
+        // several hundred tokens more.
+        $perQuestion = config('features.figures') ? 2000 : 500;
+
+        return min(32000, 1500 + ($totalQuestions * $perQuestion) + max(0, $extra));
     }
 
     /**
@@ -1267,8 +1279,8 @@ PROMPT;
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
                                     'skill' => ['type' => 'string'],
                                     'points' => ['type' => 'integer'],
-                                ] + ($figures ? ['figure' => self::FIGURE_SCHEMA] : []),
-                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figure'] : [])],
+                                ] + ($figures ? ['figures' => ['type' => 'array', 'items' => self::FIGURE_SCHEMA]] : []),
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
                             ],
                         ],
                     ],
@@ -1401,6 +1413,64 @@ PROMPT;
     }
 
     /**
+     * An answer choice's graph without its curves' names: "which graph is
+     * y = x² − 4x + 3?" is no question if each graph says which it is.
+     */
+    private static function unlabelled(?array $figure): ?array
+    {
+        if (($figure['kind'] ?? null) === 'graph') {
+            $figure['functions'] = array_map(fn ($f) => array_diff_key($f, ['label' => true]), $figure['functions'] ?? []);
+        }
+
+        return $figure;
+    }
+
+    /**
+     * A question's figures by slot ("question", "option_1"…, "answer") from
+     * the model's "figures" list; a lone "figure" (as refines of older
+     * exams and the tests write it) counts as the question's.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function figureSlots(array $q): array
+    {
+        $slots = [];
+        foreach (is_array($q['figures'] ?? null) ? $q['figures'] : [] as $f) {
+            $slot = is_array($f) ? (string) ($f['slot'] ?? 'question') : '';
+            if ($slot !== '' && ! isset($slots[$slot])) {
+                $slots[$slot] = $f;
+            }
+        }
+        if (! isset($slots['question']) && is_array($q['figure'] ?? null)) {
+            $slots['question'] = $q['figure'];
+        }
+
+        return $slots;
+    }
+
+    /**
+     * A question's stored figures as the model's "figures" list (refines).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function figuresForModel(?array $figure, ?array $optionFigures, ?array $answerFigure): array
+    {
+        $list = [];
+        $add = function (?array $f, string $slot) use (&$list) {
+            if ($f !== null) {
+                $list[] = ['slot' => $slot] + self::figureForModel($f);
+            }
+        };
+        $add($figure, 'question');
+        foreach ($optionFigures ?? [] as $i => $f) {
+            $add($f, 'option_'.($i + 1));
+        }
+        $add($answerFigure, 'answer');
+
+        return $list;
+    }
+
+    /**
      * A stored figure in the shape the model writes (FIGURE_SCHEMA), so a
      * refine can return an untouched figure exactly as it was. Pictures go
      * as "none": the job carries them over rather than search again.
@@ -1477,6 +1547,35 @@ PROMPT;
     }
 
     /**
+     * The new order of a question's options — and, when it has them, its
+     * option figures moved the same way, matched by the option they belong
+     * to. Returns the options; the figures are updated in place.
+     *
+     * @param  list<string>  $before
+     * @param  list<string>  $after
+     * @return list<string>
+     */
+    private static function carryFigures(array &$question, array $before, array $after): array
+    {
+        if (! empty($question['option_figures'])) {
+            $taken = [];
+            $question['option_figures'] = array_map(function (string $o) use ($before, $question, &$taken) {
+                foreach ($before as $bi => $b) {
+                    if ($b === $o && ! isset($taken[$bi])) {
+                        $taken[$bi] = true;
+
+                        return $question['option_figures'][$bi] ?? null;
+                    }
+                }
+
+                return null;
+            }, $after);
+        }
+
+        return $after;
+    }
+
+    /**
      * Where each multiple-choice answer goes: dealt evenly over the letters
      * within the exam, in random order, the way a careful teacher lays out a
      * test. Models put the right option first far more often than not — one
@@ -1518,7 +1617,7 @@ PROMPT;
 
             if (! in_array($answer, $free, true)) {
                 shuffle($free);
-                $questions[$k]['options'] = [...$free, ...$last];
+                $questions[$k]['options'] = self::carryFigures($questions[$k], $options, [...$free, ...$last]);
 
                 continue;
             }
@@ -1526,7 +1625,7 @@ PROMPT;
             $others = array_values(array_filter($free, fn ($o) => $o !== $answer));
             shuffle($others);
             array_splice($others, $slots[$i] % count($free), 0, [$answer]);
-            $questions[$k]['options'] = [...$others, ...$last];
+            $questions[$k]['options'] = self::carryFigures($questions[$k], $options, [...$others, ...$last]);
         }
 
         return $questions;
@@ -1555,6 +1654,14 @@ PROMPT;
             ));
 
             $options = $cleanList($q['options'] ?? []);
+            // The figures, by slot; each option's kept in step with the options that survive cleaning.
+            $slots = self::figureSlots($q);
+            $optionFigures = [];
+            foreach (is_array($q['options'] ?? null) ? array_values($q['options']) : [] as $oi => $o) {
+                if ($clean(is_string($o) ? $o : '') !== '') {
+                    $optionFigures[] = self::unlabelled(self::figureFrom($slots['option_'.($oi + 1)] ?? null));
+                }
+            }
             $answer = isset($q['answer']) ? $clean($q['answer']) : '';
 
             // Per-type shape validation — a malformed question is downgraded or
@@ -1641,10 +1748,35 @@ PROMPT;
                 'explanation' => $explanation !== '' ? $explanation : null,
                 'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
-                'figure' => self::figureFrom($q['figure'] ?? null),
+                'figure' => self::figureFrom($slots['question'] ?? null),
+                'option_figures' => in_array($type, ['mcq', 'true_false'], true) && array_filter($optionFigures) !== [] && count($optionFigures) === count($options)
+                    ? $optionFigures
+                    : null,
+                'answer_figure' => self::figureFrom($slots['answer'] ?? null),
             ];
         }
 
-        return self::dealAnswerPositions($normalized);
+        return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions($normalized));
+    }
+
+    /**
+     * Choices that are figures carry neutral captions ("I", "II"…); after the
+     * shuffle they would read "A. IV, B. I". Numbered again in their new
+     * order, with the answer following its choice.
+     */
+    private static function renumberFigureChoices(array $q): array
+    {
+        $roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+        $options = $q['options'] ?? [];
+        if (empty($q['option_figures']) || $options === [] || array_diff($options, $roman) !== []) {
+            return $q;
+        }
+        $at = array_search($q['answer'], $options, true);
+        $q['options'] = array_slice($roman, 0, count($options));
+        if ($at !== false) {
+            $q['answer'] = $q['options'][$at];
+        }
+
+        return $q;
     }
 }

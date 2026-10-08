@@ -67,9 +67,7 @@ class ExamExport
         foreach ($sets as $set) {
             $set->loadMissing('questions');
             foreach ($set->questions as $q) {
-                if ($q->figure) {
-                    $figures[] = $q->figure;
-                }
+                array_push($figures, ...array_filter([$q->figure, $q->answer_figure, ...($q->option_figures ?? [])]));
             }
         }
         FigureImages::prefetch($figures);
@@ -182,6 +180,9 @@ class ExamExport
                             $line = '<strong>'.$line.'</strong>';
                         }
                         $html .= $pad.$line.'</p>';
+                        if (! empty($q->option_figures[$oi]) && ($figure = FigureImages::html($q->option_figures[$oi], 230)) !== '') {
+                            $html .= $pad.$figure.'</p>';
+                        }
                     }
                     // Spell the answer out as well as bolding it. PhpWord's HTML
                     // parser drops <strong> inside these list paragraphs, which
@@ -254,6 +255,9 @@ class ExamExport
                     }
             }
 
+            if ($withAnswers && $q->answer_figure && ($answerFigure = FigureImages::html($q->answer_figure, 300)) !== '') {
+                $html .= '<p>'.$answerFigure.'</p>';
+            }
             if ($withAnswers && $q->explanation) {
                 $html .= '<p><em>'.ExamMarkup::render($q->explanation).'</em></p>';
             }

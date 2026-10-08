@@ -8,11 +8,11 @@ use App\Jobs\RefineExamJob;
 use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
-use App\Support\FigureSpec;
 use App\Models\QuestionSet;
 use App\Services\QuestionMixResolver;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
+use App\Support\FigureSpec;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -374,7 +374,9 @@ class QuestionSetController extends Controller
             'passage' => $q->passage,
             'figure' => $q->figure,
             'options' => $q->options,
+            'option_figures' => $q->option_figures,
             'answer' => $q->answer,
+            'answer_figure' => $q->answer_figure,
             'explanation' => $q->explanation,
             'meta' => $q->meta,
             'points' => $q->points,
@@ -439,6 +441,8 @@ class QuestionSetController extends Controller
                     'passage' => $q['passage'] ?? null,
                     'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $q['options'] ?? [],
+                    'option_figures' => FigureSpec::cleanList($q['option_figures'] ?? null, count($q['options'] ?? [])),
+                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null),
                     'answer' => $q['answer'] ?? '',
                     'explanation' => $q['explanation'] ?? null,
                     // A snapshot from before the fields were retired may still carry them.
@@ -485,6 +489,8 @@ class QuestionSetController extends Controller
             // Shape-checked by FigureSpec below, not here: it drops what it
             // does not know instead of failing the whole save.
             'questions.*.figure' => ['nullable', 'array'],
+            'questions.*.option_figures' => ['nullable', 'array', 'max:8'],
+            'questions.*.answer_figure' => ['nullable', 'array'],
             // Strings for mcq/true_false/ordering; {l, r} objects for matching.
             'questions.*.options' => ['nullable', 'array'],
             'questions.*.answer' => ['nullable', 'string'],
@@ -516,6 +522,7 @@ class QuestionSetController extends Controller
                 $type === 'open' && $open++;
 
                 $options = array_values($q['options'] ?? []);
+                $optionFigures = null;
                 if ($type === 'matching') {
                     // Keep only well-formed pairs.
                     $options = array_values(array_filter(array_map(
@@ -527,10 +534,19 @@ class QuestionSetController extends Controller
                 } elseif (in_array($type, ['open', 'fill_blank'], true)) {
                     $options = [];
                 } else {
-                    $options = array_values(array_filter(array_map(
-                        fn ($o) => is_string($o) ? $o : null,
-                        $options,
-                    ), fn ($o) => $o !== null && $o !== ''));
+                    // Options and their figures travel together: an empty
+                    // option is dropped with its figure, so they stay aligned.
+                    $figures = array_values((array) ($q['option_figures'] ?? []));
+                    $keptOptions = [];
+                    $keptFigures = [];
+                    foreach ($options as $oi => $o) {
+                        if (is_string($o) && $o !== '') {
+                            $keptOptions[] = $o;
+                            $keptFigures[] = $figures[$oi] ?? null;
+                        }
+                    }
+                    $options = $keptOptions;
+                    $optionFigures = in_array($type, ['mcq', 'true_false'], true) ? FigureSpec::cleanList($keptFigures, count($options)) : null;
                 }
 
                 // "standard" and "minutes" were retired (2026-10-06); an older
@@ -547,7 +563,9 @@ class QuestionSetController extends Controller
                     'passage' => isset($q['passage']) && trim((string) $q['passage']) !== '' ? $q['passage'] : null,
                     'figure' => FigureSpec::clean($q['figure'] ?? null),
                     'options' => $options,
+                    'option_figures' => $optionFigures,
                     'answer' => $q['answer'] ?? '',
+                    'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null),
                     'explanation' => $q['explanation'] ?? null,
                     'meta' => $meta !== [] ? $meta : null,
                     'points' => $q['points'] ?? 1,

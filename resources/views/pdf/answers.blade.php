@@ -103,6 +103,9 @@
                     <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
                 @endif
 
+                @if ($q->answer_figure && ($answerFigure = \App\Support\FigureImages::html($q->answer_figure, 300)) !== '')
+                    <div class="figure">{!! $answerFigure !!}</div>
+                @endif
                 @if ($q->explanation)
                     <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
                 @endif

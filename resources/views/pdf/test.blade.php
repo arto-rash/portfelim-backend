@@ -12,6 +12,8 @@
         blockquote { border-left: 3px solid #999; padding-left: 8px; color: #555; margin: 4px 0; }
         .figure { margin: 6px 0 6px 18px; }
         .keep { page-break-inside: avoid; }
+        .option-figures { margin: 6px 0 4px 18px; page-break-inside: avoid; }
+        .option-figures td { vertical-align: top; padding: 0 18px 10px 0; }
         code { background: #f1f1f1; padding: 0 2px; font-family: 'DejaVu Sans Mono', monospace; }
         pre { background: #f1f1f1; padding: 6px; }
         table { border-collapse: collapse; margin: 4px 0; }
@@ -89,11 +91,30 @@
                 </div>
 
                 @if ($q->type === 'mcq' || $q->type === 'true_false')
-                    <div class="options">
-                        @foreach (($q->options ?? []) as $oi => $opt)
-                            <div class="option">{{ $letters[$oi] ?? ($oi + 1) }}. {!! \App\Support\ExamMarkup::render($opt) !!}</div>
-                        @endforeach
-                    </div>
+                    @if (! empty($q->option_figures))
+                        {{-- Options that are figures: two per row, letter and caption above each. --}}
+                        <table class="option-figures">
+                            @foreach (array_chunk($q->options ?? [], 2, true) as $row)
+                                <tr>
+                                    @foreach ($row as $oi => $opt)
+                                        <td>
+                                            {{-- A bare "II" beside its letter only repeats it. --}}
+                                            <div>{{ $letters[$oi] ?? ($oi + 1) }}.@unless (! empty($q->option_figures[$oi]) && preg_match('/^\s*[IVX]+\s*$/', $opt)) {!! \App\Support\ExamMarkup::render($opt) !!}@endunless</div>
+                                            @if (! empty($q->option_figures[$oi]))
+                                                {!! \App\Support\FigureImages::html($q->option_figures[$oi], 230) !!}
+                                            @endif
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </table>
+                    @else
+                        <div class="options">
+                            @foreach (($q->options ?? []) as $oi => $opt)
+                                <div class="option">{{ $letters[$oi] ?? ($oi + 1) }}. {!! \App\Support\ExamMarkup::render($opt) !!}</div>
+                            @endforeach
+                        </div>
+                    @endif
                 @elseif ($q->type === 'fill_blank')
                     @unless (str_contains($q->prompt, '____'))
                         <div class="answer-lines"><div class="line"></div></div>

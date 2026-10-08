@@ -210,6 +210,54 @@ class FigureTest extends TestCase
         $this->assertSame($sides, $result['sides'] ?? null);
     }
 
+    public function test_figure_choices_stay_with_their_options_and_say_nothing_of_themselves(): void
+    {
+        config(['features.figures' => true, 'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
+        $graph = fn (string $expr, string $slot) => ['slot' => $slot, 'kind' => 'graph', 'image_query' => '', 'functions' => [['expr' => $expr, 'label' => 'y='.$expr]], 'points' => [], 'lines' => [], 'alt' => ''];
+        $q = ['type' => 'mcq', 'prompt' => 'Hansı qrafik y = x^2 funksiyasınındır?', 'passage' => '', 'options' => ['I', 'II', 'III', 'IV'], 'pairs' => [], 'answer' => 'III', 'accept' => [], 'explanation' => '', 'bloom' => 'understand', 'difficulty' => 'easy', 'skill' => 'qrafik', 'points' => 1,
+            'figures' => [$graph('x', 'option_1'), $graph('-x', 'option_2'), $graph('x^2', 'option_3'), $graph('1/x', 'option_4'), $graph('x^2', 'answer')]];
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'questions' => [$q]])]]]])]);
+
+        for ($run = 0; $run < 8; $run++) {
+            $out = app(OpenRouterService::class)->generateQuestions(collect(), ['language' => 'Azerbaijani', 'counts' => ['mcq' => 1]])['questions'][0];
+
+            // Wherever the right choice landed, its figure is the parabola, and captions read I, II, III, IV in order.
+            $at = array_search($out['answer'], $out['options'], true);
+            $this->assertSame('x^2', $out['option_figures'][$at]['functions'][0]['expr']);
+            $this->assertSame(['I', 'II', 'III', 'IV'], $out['options']);
+            // No choice names its own curve.
+            foreach ($out['option_figures'] as $f) {
+                $this->assertArrayNotHasKey('label', $f['functions'][0]);
+            }
+            $this->assertSame('y=x^2', $out['answer_figure']['functions'][0]['label']);
+        }
+    }
+
+    public function test_saving_keeps_option_figures_aligned_and_the_quiz_never_sees_the_answer_figure(): void
+    {
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create(['user_id' => $teacher->id, 'group_id' => $group = (string) Str::uuid(), 'title' => 'T', 'language' => 'Azerbaijani', 'num_mcq' => 1, 'num_open' => 0, 'status' => 'completed', 'credits_spent' => 0]);
+        $g = fn (string $e) => ['kind' => 'graph', 'functions' => [['expr' => $e]]];
+
+        $this->actingAs($teacher, 'sanctum')->putJson("/api/question-sets/{$set->id}", ['questions' => [[
+            'type' => 'mcq', 'prompt' => 'Hansı?', 'options' => ['I', '', 'II', 'III'], 'answer' => 'II', 'points' => 1,
+            'option_figures' => [$g('x'), $g('-x'), $g('x^2'), null],
+            'answer_figure' => $g('x^2'),
+        ]]])->assertOk();
+
+        $q = $set->fresh()->questions->first();
+        $this->assertSame(['I', 'II', 'III'], $q->options);
+        $this->assertSame(['x', 'x^2'], [$q->option_figures[0]['functions'][0]['expr'], $q->option_figures[1]['functions'][0]['expr']]);
+        $this->assertNull($q->option_figures[2]);
+
+        $quiz = Quiz::create(['user_id' => $teacher->id, 'group_id' => $group, 'title' => 'Q', 'code' => 'OPT123', 'is_open' => true, 'password_required' => false, 'show_results' => true]);
+        $this->app['auth']->forgetGuards();
+        $start = $this->postJson("/api/public/quiz/{$quiz->id}/start", ['name' => 'Aysel'])->assertOk()->json('questions.0');
+        $this->assertSame('x^2', $start['option_figures'][1]['functions'][0]['expr']);
+        $this->assertArrayNotHasKey('answer_figure', $start);
+        $this->assertStringNotContainsString('answer_figure', json_encode($start));
+    }
+
     private function png(int $w, int $h): string
     {
         $im = imagecreatetruecolor($w, $h);
