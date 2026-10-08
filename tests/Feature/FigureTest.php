@@ -549,6 +549,14 @@ class FigureTest extends TestCase
         $this->assertSame([['fn' => 0, 'from' => 0, 'to' => 2]], OpenRouterService::figureFrom($model)['areas']);
     }
 
+    public function test_a_question_pointing_at_a_table_is_recognised(): void
+    {
+        $this->assertTrue(GenerateExamJob::refersToTable('Aşağıdakı cədvəldə funksiyanın qiymətləri verilmişdir.'));
+        $this->assertTrue(GenerateExamJob::refersToTable('Cədvələ əsasən törəməni tapın.'));
+        $this->assertTrue(GenerateExamJob::refersToTable('Using the table below, find f(2).'));
+        $this->assertFalse(GenerateExamJob::refersToTable('Mendeleyev cədvəli kim tərəfindən tərtib edilib?'));
+    }
+
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void
     {
         $clean = FigureSpec::clean(['kind' => 'construction', 'objects' => [

@@ -244,7 +244,10 @@ class GenerateExamJob implements ShouldQueue
     {
         return array_values(array_filter($questions, function ($q) use ($set) {
             $has = ! empty($q['figure']) || array_filter($q['option_figures'] ?? []) !== [];
-            if (! $has && self::refersToFigure((string) $q['prompt'])) {
+            $prompt = (string) $q['prompt'];
+            // "Cədvəldə verilmiş…" with no table in the prompt and no chart drawn: the table is missing.
+            $tableless = self::refersToTable($prompt) && stripos($prompt, '<table') === false && ($q['figure']['kind'] ?? null) !== 'chart';
+            if ((! $has && self::refersToFigure($prompt)) || $tableless) {
                 Log::info('generation: dropped a question about a figure it does not have', ['set' => $set->id]);
 
                 return false;
@@ -252,6 +255,12 @@ class GenerateExamJob implements ShouldQueue
 
             return true;
         }));
+    }
+
+    /** "Cədvəldə…", "aşağıdakı cədvəl", "В таблице…", "the table below" — a question that needs its table. */
+    public static function refersToTable(string $prompt): bool
+    {
+        return preg_match('/cədvəl(d[əa]|[əa] əsasən|dəki)|(aşağıdakı|verilmiş|verilən) cədvəl|(в|по) таблиц|таблиц[аеуы] ниже|(in|from) the table|table below|following table/iu', $prompt) === 1;
     }
 
     /**
