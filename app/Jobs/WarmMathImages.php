@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\QuestionSet;
 use App\Services\ExamExport;
 use App\Support\ExamMarkup;
+use App\Support\FigureImages;
 use App\Support\MathImages;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -14,8 +15,9 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Render an exam's or material's formulas into the MathImages cache in the
- * background, right after it is written — so the teacher's first PDF/Word
+ * Render an exam's or material's formulas — and an exam's figures — into
+ * the MathImages / FigureImages caches in the background, right after it is
+ * written — so the teacher's first PDF/Word
  * download doesn't wait on the renderer at all. Best effort: a formula that
  * fails here is simply fetched again (in parallel) at download time.
  */
@@ -48,6 +50,11 @@ class WarmMathImages implements ShouldQueue
             $set = QuestionSet::with('questions')->find($this->id);
             if ($set) {
                 MathImages::prefetch(ExamExport::latexIn([$set]));
+                // Figures too (graphs, solids, plane shapes), so a teacher who
+                // edited one by hand doesn't wait on the renderer at download.
+                FigureImages::flushMemory();
+                FigureImages::prefetch($set->questions->pluck('figure')->filter()->values()->all());
+                FigureImages::flushMemory();
             }
         } elseif ($this->kind === 'material') {
             $material = Material::find($this->id);

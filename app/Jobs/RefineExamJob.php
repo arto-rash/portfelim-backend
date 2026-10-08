@@ -53,7 +53,7 @@ class RefineExamJob implements ShouldQueue
             'type' => $q->type,
             'prompt' => $q->prompt,
             'passage' => $q->passage ?? '',
-            'figure' => $q->figure,
+            'figure' => OpenRouterService::figureForModel($q->figure),
             'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
             'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
             'answer' => $q->answer ?? '',

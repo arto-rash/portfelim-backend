@@ -1401,13 +1401,49 @@ PROMPT;
     }
 
     /**
+     * A stored figure in the shape the model writes (FIGURE_SCHEMA), so a
+     * refine can return an untouched figure exactly as it was. Pictures go
+     * as "none": the job carries them over rather than search again.
+     *
+     * @return array<string, mixed>
+     */
+    public static function figureForModel(?array $figure): array
+    {
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape'], true) ? $figure['kind'] : 'none';
+        $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
+        $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
+
+        return [
+            'kind' => $kind,
+            'image_query' => '',
+            'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
+            'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
+            'lines' => $kind === 'graph' ? array_map(fn ($l) => ['axis' => $l['axis'], 'at' => $l['at'], 'label' => $l['label'] ?? ''], $figure['lines'] ?? []) : [],
+            'solid' => [
+                'shape' => $kind === 'solid' ? $figure['shape'] : 'none',
+                'dims' => $zeros(['a', 'b', 'c', 'r', 'r2', 'h'], $kind === 'solid' ? ($figure['dims'] ?? []) : []),
+                'labels' => $blanks(['a', 'b', 'c', 'r', 'r2', 'h', 'd', 'l'], $kind === 'solid' ? ($figure['labels'] ?? []) : []),
+            ],
+            'shape' => [
+                'shape' => $kind === 'shape' ? $figure['shape'] : 'none',
+                'dims' => $zeros(['a', 'b', 'c', 'r', 'h', 'n', 'angle'], $kind === 'shape' ? ($figure['dims'] ?? []) : []),
+                'vertices' => $kind === 'shape' ? ($figure['vertices'] ?? []) : [],
+                'sides' => $kind === 'shape' ? ($figure['sides'] ?? []) : [],
+                'angles' => $kind === 'shape' ? ($figure['angles'] ?? []) : [],
+                'show' => array_merge(array_fill_keys(['height', 'diagonal', 'radius', 'chord'], false), $kind === 'shape' ? array_intersect_key($figure['show'] ?? [], array_flip(['height', 'diagonal', 'radius', 'chord'])) : []),
+            ],
+            'alt' => (string) ($figure['alt'] ?? ''),
+        ];
+    }
+
+    /**
      * The model's figure (always present, kind "none" when there is none) in
      * the stored shape, cleaned. A solid's zero dimensions and empty labels
      * are the parts it does not use.
      *
      * @return array<string, mixed>|null
      */
-    private static function figureFrom(mixed $figure): ?array
+    public static function figureFrom(mixed $figure): ?array
     {
         if (! is_array($figure)) {
             return null;
