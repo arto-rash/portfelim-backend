@@ -65,10 +65,14 @@ final class FigureSpec
     private static function graph(array $f): ?array
     {
         $functions = [];
-        foreach (array_slice(self::list($f['functions'] ?? []), 0, self::MAX_FUNCTIONS) as $fn) {
+        foreach (self::list($f['functions'] ?? []) as $fn) {
             $expr = is_array($fn) ? self::expression($fn['expr'] ?? null) : null;
             if ($expr === null) {
                 continue;
+            }
+            // Capped after dropping the bad ones, so a bad entry never costs a good one its place.
+            if (count($functions) === self::MAX_FUNCTIONS) {
+                break;
             }
             $functions[] = array_filter([
                 'expr' => $expr,
@@ -79,22 +83,28 @@ final class FigureSpec
         }
 
         $points = [];
-        foreach (array_slice(self::list($f['points'] ?? []), 0, self::MAX_POINTS) as $p) {
-            $x = self::number($p['x'] ?? null);
-            $y = self::number($p['y'] ?? null);
+        foreach (self::list($f['points'] ?? []) as $p) {
+            $x = is_array($p) ? self::number($p['x'] ?? null) : null;
+            $y = is_array($p) ? self::number($p['y'] ?? null) : null;
             if ($x === null || $y === null) {
                 continue;
+            }
+            if (count($points) === self::MAX_POINTS) {
+                break;
             }
             $points[] = array_filter(['x' => $x, 'y' => $y, 'label' => self::text($p['label'] ?? null, 20)], fn ($v) => $v !== null);
         }
 
         // Asymptotes and other straight guides: x = a (vertical) or y = b.
         $lines = [];
-        foreach (array_slice(self::list($f['lines'] ?? []), 0, self::MAX_LINES) as $l) {
-            $axis = $l['axis'] ?? null;
-            $at = self::number($l['at'] ?? null);
+        foreach (self::list($f['lines'] ?? []) as $l) {
+            $axis = is_array($l) ? ($l['axis'] ?? null) : null;
+            $at = is_array($l) ? self::number($l['at'] ?? null) : null;
             if (! in_array($axis, ['x', 'y'], true) || $at === null) {
                 continue;
+            }
+            if (count($lines) === self::MAX_LINES) {
+                break;
             }
             $lines[] = array_filter(['axis' => $axis, 'at' => $at, 'label' => self::text($l['label'] ?? null, 20)], fn ($v) => $v !== null);
         }

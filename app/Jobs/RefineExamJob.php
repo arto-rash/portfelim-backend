@@ -2,9 +2,9 @@
 
 namespace App\Jobs;
 
-use App\Support\FigureSpec;
 use App\Models\QuestionSet;
 use App\Services\OpenRouterService;
+use App\Support\FigureSpec;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
