@@ -148,6 +148,8 @@ class FigureTest extends TestCase
 
     public function test_without_a_renderer_exports_leave_figures_out_quietly(): void
     {
+        Storage::fake('local');
+        FigureImages::flushMemory();
         config(['services.figures.render_url' => null]);
         Http::fake();
 
