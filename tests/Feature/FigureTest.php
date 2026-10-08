@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\User;
+use App\Services\OpenRouterService;
 use App\Support\FigureImages;
 use App\Support\FigureSpec;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -153,6 +154,25 @@ class FigureTest extends TestCase
         $this->assertSame('', FigureImages::html(FigureSpec::clean(self::GRAPH)));
         $this->assertNull(FigureImages::invalid(FigureSpec::clean(self::GRAPH)));
         Http::assertNothingSent();
+    }
+
+    public function test_generation_keeps_a_solid_and_drops_the_parts_it_does_not_use(): void
+    {
+        config([
+            'features.figures' => true,
+            'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api',
+        ]);
+        $none = ['kind' => 'none', 'functions' => [], 'points' => [], 'lines' => [], 'solid' => ['shape' => 'none', 'dims' => array_fill_keys(['a', 'b', 'c', 'r', 'r2', 'h'], 0), 'labels' => array_fill_keys(['a', 'b', 'c', 'r', 'r2', 'h', 'd', 'l'], '')], 'alt' => ''];
+        $solid = ['kind' => 'solid', 'functions' => [], 'points' => [], 'lines' => [], 'alt' => 'Silindr',
+            'solid' => ['shape' => 'cylinder', 'dims' => ['a' => 0, 'b' => 0, 'c' => 0, 'r' => 3, 'r2' => 0, 'h' => 8], 'labels' => ['a' => '', 'b' => '', 'c' => '', 'r' => 'r = 3 sm', 'r2' => '', 'h' => 'h = 8 sm', 'd' => '', 'l' => '']]];
+        $q = fn (array $figure) => ['type' => 'open', 'prompt' => 'Silindrin həcmini tapın.', 'passage' => '', 'options' => [], 'pairs' => [], 'answer' => '72π', 'accept' => [], 'explanation' => '', 'bloom' => 'apply', 'difficulty' => 'easy', 'skill' => 'həcm', 'points' => 1, 'figure' => $figure];
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'questions' => [$q($solid), $q($none)]], JSON_UNESCAPED_UNICODE)]]]], 200)]);
+
+        $questions = app(OpenRouterService::class)->generateQuestions(collect(), ['language' => 'Azerbaijani', 'counts' => ['open' => 2]])['questions'];
+
+        $this->assertSame(['v' => 1, 'kind' => 'solid', 'shape' => 'cylinder', 'dims' => ['r' => 3, 'h' => 8], 'labels' => ['r' => 'r = 3 sm', 'h' => 'h = 8 sm'], 'alt' => 'Silindr'], $questions[0]['figure']);
+        $this->assertNull($questions[1]['figure']);
+        Http::assertSent(fn ($r) => str_contains((string) ($r['messages'][0]['content'] ?? ''), 'kind "solid"'));
     }
 
     private function png(int $w, int $h): string

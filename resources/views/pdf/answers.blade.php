@@ -11,6 +11,7 @@
         ol { list-style: decimal; padding-left: 18px; margin: 3px 0; }
         blockquote { border-left: 3px solid #999; padding-left: 8px; color: #555; margin: 4px 0; }
         .figure { margin: 6px 0 6px 18px; }
+        .keep { page-break-inside: avoid; }
         code { background: #f1f1f1; padding: 0 2px; font-family: 'DejaVu Sans Mono', monospace; }
         pre { background: #f1f1f1; padding: 6px; }
         table { border-collapse: collapse; margin: 4px 0; }
@@ -48,11 +49,14 @@
 
     @foreach ($questions as $i => $q)
             <div class="q">
-                <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
+                {{-- A question's text and its figure stay on one page. --}}
+                <div class="keep">
+                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
 
-                @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure)) !== '')
-                    <div class="figure">{!! $figure !!}</div>
-                @endif
+                    @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure)) !== '')
+                        <div class="figure">{!! $figure !!}</div>
+                    @endif
+                </div>
 
                 @if ($q->type === 'mcq' || $q->type === 'true_false')
                     @php

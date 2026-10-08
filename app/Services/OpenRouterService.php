@@ -44,7 +44,7 @@ class OpenRouterService
         'type' => 'object',
         'additionalProperties' => false,
         'properties' => [
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid']],
             'functions' => ['type' => 'array', 'items' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => ['expr' => ['type' => 'string'], 'label' => ['type' => 'string']],
@@ -60,9 +60,26 @@ class OpenRouterService
                 'properties' => ['axis' => ['type' => 'string', 'enum' => ['x', 'y']], 'at' => ['type' => 'number'], 'label' => ['type' => 'string']],
                 'required' => ['axis', 'at', 'label'],
             ]],
+            'solid' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'shape' => ['type' => 'string', 'enum' => ['none', 'cube', 'cuboid', 'cylinder', 'cone', 'sphere', 'hemisphere', 'pyramid4', 'pyramid3', 'prism3', 'frustum']],
+                    'dims' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['a' => ['type' => 'number'], 'b' => ['type' => 'number'], 'c' => ['type' => 'number'], 'r' => ['type' => 'number'], 'r2' => ['type' => 'number'], 'h' => ['type' => 'number']],
+                        'required' => ['a', 'b', 'c', 'r', 'r2', 'h'],
+                    ],
+                    'labels' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['a' => ['type' => 'string'], 'b' => ['type' => 'string'], 'c' => ['type' => 'string'], 'r' => ['type' => 'string'], 'r2' => ['type' => 'string'], 'h' => ['type' => 'string'], 'd' => ['type' => 'string'], 'l' => ['type' => 'string']],
+                        'required' => ['a', 'b', 'c', 'r', 'r2', 'h', 'd', 'l'],
+                    ],
+                ],
+                'required' => ['shape', 'dims', 'labels'],
+            ],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['kind', 'functions', 'points', 'lines', 'alt'],
+        'required' => ['kind', 'functions', 'points', 'lines', 'solid', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -76,7 +93,14 @@ class OpenRouterService
         .'"at" the x value of a vertical one, axis "y" for a horizontal one). The figure must be exactly right for the '
         .'question, and it must never give the answer away: do not mark or label the point, root, value or '
         .'intersection the student is asked to find. When a question has a figure, its prompt refers to it ("Şəkildə '
-        .'... qrafiki verilib"). "alt" describes the figure in one sentence in the exam language; labels too.';
+        .'... qrafiki verilib"). For a question about a solid – cube, cuboid (rectangular box), cylinder, cone, sphere, '
+        .'hemisphere, square or triangular pyramid, triangular prism, frustum – use kind "solid": the shape, its real '
+        .'dimensions as numbers in "dims" (a, b, c: edges/length, width, height of a box; r: radius; r2: the top radius '
+        .'of a frustum; h: height; 0 for the ones the shape does not have), and in "labels" what is written on the '
+        .'figure: the given values with units ("5 sm", "r = 3"), a plain letter ("h", "r") for what the student must '
+        .'find, "" for nothing (d: a box\'s diagonal, l: a cone\'s slant height). Leave the unused parts of "figure" '
+        .'empty: no functions for a solid, shape "none" for a graph. "alt" describes the figure in one sentence in the '
+        .'exam language; labels too.';
 
     /**
      * Generate exam questions from uploaded documents + an assessment spec.
@@ -1278,6 +1302,32 @@ PROMPT;
     }
 
     /**
+     * The model's figure (always present, kind "none" when there is none) in
+     * the stored shape, cleaned. A solid's zero dimensions and empty labels
+     * are the parts it does not use.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function figureFrom(mixed $figure): ?array
+    {
+        if (! is_array($figure)) {
+            return null;
+        }
+
+        return match ($figure['kind'] ?? 'none') {
+            'graph' => FigureSpec::clean($figure),
+            'solid' => FigureSpec::clean([
+                'kind' => 'solid',
+                'shape' => $figure['solid']['shape'] ?? null,
+                'dims' => array_filter((array) ($figure['solid']['dims'] ?? []), fn ($v) => is_numeric($v) && $v > 0),
+                'labels' => array_filter((array) ($figure['solid']['labels'] ?? []), fn ($v) => is_string($v) && trim($v) !== ''),
+                'alt' => $figure['alt'] ?? null,
+            ]),
+            default => null,
+        };
+    }
+
+    /**
      * Where each multiple-choice answer goes: dealt evenly over the letters
      * within the exam, in random order, the way a careful teacher lays out a
      * test. Models put the right option first far more often than not — one
@@ -1442,9 +1492,7 @@ PROMPT;
                 'explanation' => $explanation !== '' ? $explanation : null,
                 'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
-                'figure' => is_array($q['figure'] ?? null) && ($q['figure']['kind'] ?? 'none') !== 'none'
-                    ? FigureSpec::clean($q['figure'])
-                    : null,
+                'figure' => self::figureFrom($q['figure'] ?? null),
             ];
         }
 
