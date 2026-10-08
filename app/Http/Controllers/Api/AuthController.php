@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\AccountDeletion;
 use App\Services\GoogleIdToken;
 use App\Services\RosterLinker;
 use Illuminate\Http\JsonResponse;
@@ -123,6 +124,7 @@ class AuthController extends Controller
 
         // Checked after the credentials, never before: answering "deactivated"
         // to a wrong password would tell an attacker the address is registered.
+        $restored = $this->cancelPendingDeletion($user);
         $this->refuseIfDeactivated($user);
 
         $token = $user->createToken('api')->plainTextToken;
@@ -130,6 +132,7 @@ class AuthController extends Controller
         return response()->json([
             'user' => $user->withOrgMembership(),
             'token' => $token,
+            'deletion_cancelled' => $restored,
         ]);
     }
 
@@ -166,6 +169,7 @@ class AuthController extends Controller
 
         // Google is the other front door; a suspension that only closed the
         // password one would not be a suspension at all.
+        $restored = $existing ? $this->cancelPendingDeletion($existing) : false;
         if ($existing) {
             $this->refuseIfDeactivated($existing);
         }
@@ -181,6 +185,7 @@ class AuthController extends Controller
             // fetch wrapper does not see it — and this is what decides whether
             // someone lands in onboarding or on their dashboard.
             'created' => ! $existing,
+            'deletion_cancelled' => $restored,
         ], $existing ? 200 : 201);
     }
 
@@ -192,6 +197,20 @@ class AuthController extends Controller
      * dropped here too: a suspension has to reach the sessions the person
      * already had open, not just the next login.
      */
+    /**
+     * The owner signing in during the grace period takes the account back.
+     * Only a deletion they asked for: a suspension still stands.
+     */
+    private function cancelPendingDeletion(User $user): bool
+    {
+        if ($user->deletion_requested_at === null || $user->deactivated_at !== null) {
+            return false;
+        }
+        AccountDeletion::cancel($user);
+
+        return true;
+    }
+
     private function refuseIfDeactivated(User $user): void
     {
         if (! $user->isDeactivated()) {

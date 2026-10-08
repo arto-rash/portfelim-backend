@@ -9,16 +9,17 @@ use App\Models\JobApplication;
 use App\Models\JobPost;
 use App\Models\Organization;
 use App\Models\Purchase;
-use App\Models\Quiz;
 use App\Models\QuestionSet;
+use App\Models\Quiz;
 use App\Models\TeacherProfile;
 use App\Models\User;
-use App\Support\ContentStats;
-use Illuminate\Support\Carbon;
+use App\Services\AccountDeletion;
 use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
+use App\Support\ContentStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -176,6 +177,7 @@ class AdminController extends Controller
             'role' => $u->role,
             'is_admin' => $u->is_admin,
             'deactivated_at' => $u->deactivated_at?->toIso8601String(),
+            'deletion_at' => AccountDeletion::purgeAt($u)?->toIso8601String(),
             'credits' => $u->credits,
             // Exams, not variant rows: one exam in 5 variants is 1 here.
             'exams_count' => $exams[$u->id]['exams'] ?? 0,
@@ -221,6 +223,7 @@ class AdminController extends Controller
                 'role' => $user->role,
                 'is_admin' => $user->is_admin,
                 'deactivated_at' => $user->deactivated_at?->toIso8601String(),
+                'deletion_at' => AccountDeletion::purgeAt($user)?->toIso8601String(),
                 'credits' => $user->credits,
                 'school' => $user->school,
                 'organization' => $user->organization,
@@ -427,7 +430,8 @@ class AdminController extends Controller
         abort_if($user->id === $request->user()->id, 422, 'You cannot delete your own account.');
         abort_if($user->is_admin, 422, 'Admin accounts cannot be deleted here.');
 
-        $user->delete();
+        // The same purge as a self-service deletion, so files go too.
+        AccountDeletion::purge($user, notify: false);
 
         return response()->json(['message' => 'Deleted.']);
     }

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'google_id', 'school', 'role', 'organization', 'password', 'credits', 'is_admin', 'referral_code', 'referred_by'])]
@@ -103,6 +104,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'credits' => 'integer',
             'is_admin' => 'boolean',
             'deactivated_at' => 'datetime',
+            'deletion_requested_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'founding_member_at' => 'datetime',
             'founding_welcomed_at' => 'datetime',
@@ -144,7 +146,9 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
 
     public function isDeactivated(): bool
     {
-        return $this->deactivated_at !== null;
+        // A deletion request closes the account just as a suspension does,
+        // until the owner signs back in to cancel it.
+        return $this->deactivated_at !== null || $this->deletion_requested_at !== null;
     }
 
     public function questionSets(): HasMany
@@ -233,6 +237,8 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         ])->values();
 
         $this->setAttribute('org_memberships', $memberships);
+        // Whether "delete my account" asks for the password or a Google sign-in.
+        $this->setAttribute('has_password', filled($this->password));
         // Tells the app to mark this browser as the team's, so neither site
         // counts it again (see PageViewTracker's setIgnored). An admin
         // viewing as this user is the team too.
@@ -262,7 +268,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     {
         if (! $this->referral_code) {
             do {
-                $code = strtoupper(\Illuminate\Support\Str::random(8));
+                $code = strtoupper(Str::random(8));
             } while (self::where('referral_code', $code)->exists());
 
             $this->referral_code = $code;

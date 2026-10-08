@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Console\Scheduling\Schedule;
@@ -30,6 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // The project's only scheduled task; supervisord runs `schedule:work`
         // in the API container (docker/supervisord.conf). 03:30 in the
         // reporting zone is the quiet hour for both sites.
+        // Accounts whose deletion grace period has run out (AccountDeletion).
+        $schedule->command('accounts:purge')
+            ->dailyAt('04:00')
+            ->withoutOverlapping();
         $schedule->command('analytics:prune')
             ->dailyAt('03:30')
             ->timezone(config('analytics.timezone'));
@@ -46,7 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (InvalidSignatureException $e, Request $request) {
             if ($request->is('api/email/verify/*')) {
                 return redirect()->to(
-                    \App\Http\Controllers\Api\EmailVerificationController::appUrl().'/login?verify=invalid',
+                    EmailVerificationController::appUrl().'/login?verify=invalid',
                 );
             }
         });

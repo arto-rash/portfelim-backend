@@ -39,6 +39,7 @@ class PublicTeacherController extends Controller
             // profile row still says published: deactivation is meant to be
             // undone, so it hides rather than rewrites their settings.
             ->whereNull('users.deactivated_at')
+            ->whereNull('users.deletion_requested_at')
             ->join('users', 'users.id', '=', 'teacher_profiles.user_id')
             ->select('teacher_profiles.*', 'users.name')
             ->with(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows', 'programRows']);
@@ -143,7 +144,7 @@ class PublicTeacherController extends Controller
     {
         $rows = TeacherProfile::query()
             ->where('is_public', true)
-            ->whereHas('user', fn ($u) => $u->whereNull('deactivated_at'))
+            ->whereHas('user', fn ($u) => $u->whereNull('deactivated_at')->whereNull('deletion_requested_at'))
             ->orderBy('slug')
             ->get(['slug', 'updated_at'])
             ->map(fn (TeacherProfile $p) => [

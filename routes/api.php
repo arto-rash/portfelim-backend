@@ -1,16 +1,18 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminAnalyticsController;
-use App\Http\Controllers\Api\AdminUserContentController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminPostController;
+use App\Http\Controllers\Api\AdminUserContentController;
 use App\Http\Controllers\Api\AnalyticsCollectController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClassInviteController;
 use App\Http\Controllers\Api\ClassroomController;
 use App\Http\Controllers\Api\CreditController;
-use App\Http\Controllers\Api\ReferralController;
+use App\Http\Controllers\Api\CurriculumController;
 use App\Http\Controllers\Api\DocxController;
+use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\JobApplicationController;
 use App\Http\Controllers\Api\JobPostController;
@@ -21,7 +23,6 @@ use App\Http\Controllers\Api\OrgInviteController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PremiumController;
 use App\Http\Controllers\Api\ProfileController;
-use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\PublicJobController;
 use App\Http\Controllers\Api\PublicOrgController;
 use App\Http\Controllers\Api\PublicPostController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\Api\PublicQuizController;
 use App\Http\Controllers\Api\PublicTeacherController;
 use App\Http\Controllers\Api\QuestionSetController;
 use App\Http\Controllers\Api\QuizController;
+use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\ResourceController;
 use App\Http\Controllers\Api\RosterController;
 use App\Http\Controllers\Api\StudentController;
@@ -105,6 +107,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/email/resend', [EmailVerificationController::class, 'resend'])
         ->middleware('throttle:3,60');
     Route::patch('/profile', [ProfileController::class, 'update']);
+    // Re-authenticated and rate-limited: a guessed password must not get far.
+    Route::delete('/account', [AccountController::class, 'destroy'])->middleware('throttle:5,10');
     Route::post('/impersonation/stop', [AdminUserContentController::class, 'stopImpersonation']);
 
     // Teacher features: exam generation, resources, credits, quiz management.
@@ -145,7 +149,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/materials/{id}/pdf', [MaterialController::class, 'pdf']);
         Route::get('/materials/{id}/docx', [MaterialController::class, 'docx']);
 
-        Route::get('/curriculum/lookup', [\App\Http\Controllers\Api\CurriculumController::class, 'lookup']);
+        Route::get('/curriculum/lookup', [CurriculumController::class, 'lookup']);
 
         Route::get('/question-sets', [QuestionSetController::class, 'index']);
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
