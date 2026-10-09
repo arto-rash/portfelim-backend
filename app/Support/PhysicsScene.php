@@ -45,7 +45,8 @@ final class PhysicsScene
         $forces = [];
         foreach (array_slice(is_array($p['forces'] ?? null) ? array_values($p['forces']) : [], 0, 6) as $f) {
             if (is_array($f) && in_array($f['direction'] ?? null, self::DIRECTIONS, true)) {
-                $forces[] = array_filter(['label' => mb_substr(self::text($f['label'] ?? ''), 0, 20), 'direction' => $f['direction'], 'size' => $num($f['size'] ?? null, 0.6, 5)], fn ($v) => $v !== null && $v !== '');
+                $angle = is_numeric($f['angle'] ?? null) ? round(fmod(fmod((float) $f['angle'], 360) + 360, 360), 3) : null;
+                $forces[] = array_filter(['label' => mb_substr(self::text($f['label'] ?? ''), 0, 20), 'direction' => $f['direction'], 'size' => $num($f['size'] ?? null, 0.6, 5), 'angle' => $angle], fn ($v) => $v !== null && $v !== '');
             }
         }
 
@@ -54,6 +55,7 @@ final class PhysicsScene
             'angle' => $num($p['angle'] ?? null, 5, 70),
             'angle_label' => mb_substr(self::text($p['angle_label'] ?? ''), 0, 20) ?: null,
             'body_label' => mb_substr(self::text($p['body_label'] ?? ''), 0, 20) ?: null,
+            'position' => is_numeric($p['position'] ?? null) ? round(max(0.1, min(0.9, (float) $p['position'])), 3) : null,
             'forces' => $forces ?: null,
             'lens' => in_array($p['lens'] ?? null, ['converging', 'diverging'], true) ? $p['lens'] : null,
             'focal' => $num($p['focal'] ?? null, 0.5, 20),
@@ -79,7 +81,8 @@ final class PhysicsScene
             $o[] = ['id' => 'gr', 'type' => 'ground', 'refs' => ['floor']];
         }
         $surface = $incline ? 'slope' : 'floor';
-        $o[] = ['id' => 'P', 'type' => 'glider', 'refs' => [$surface], 'value' => 0.5, 'style' => ['hidden' => true]];
+        $position = is_numeric($p['position'] ?? null) ? round(max(0.1, min(0.9, (float) $p['position'])), 3) : 0.5;
+        $o[] = ['id' => 'P', 'type' => 'glider', 'refs' => [$surface], 'value' => $position, 'style' => ['hidden' => true]];
         $o[] = ['id' => 'body', 'type' => 'body', 'refs' => ['P', $surface], 'value' => 1.6, 'label' => self::text($p['body_label'] ?? 'm') ?: null];
 
         return [...$o, ...self::forces($p['forces'] ?? [], $incline ? $angle : 0)];
@@ -104,7 +107,7 @@ final class PhysicsScene
     }
 
     /**
-     * @param  list<mixed>  $forces  {label, direction, size}
+     * @param  list<mixed>  $forces  {label, direction, size, angle?}
      * @return list<array<string, mixed>>
      */
     private static function forces(mixed $forces, float $angle): array
@@ -116,7 +119,10 @@ final class PhysicsScene
         ];
         $out = [];
         foreach (array_slice(is_array($forces) ? array_values($forces) : [], 0, 6) as $i => $f) {
-            $d = $dir[$f['direction'] ?? ''] ?? null;
+            // A dragged force keeps its own angle (degrees from the right); else its named direction.
+            $d = is_array($f) && is_numeric($f['angle'] ?? null)
+                ? [cos(deg2rad((float) $f['angle'])), sin(deg2rad((float) $f['angle']))]
+                : ($dir[$f['direction'] ?? ''] ?? null);
             if (! is_array($f) || $d === null) {
                 continue;
             }

@@ -808,5 +808,89 @@
                 }
             }
         ]
+    },
+    {
+        "input": {
+            "scene": "incline",
+            "angle": 30,
+            "position": 0.7,
+            "body_label": "m",
+            "forces": [
+                {
+                    "label": "mg",
+                    "direction": "down"
+                },
+                {
+                    "label": "F",
+                    "direction": "right",
+                    "angle": 45,
+                    "size": 2
+                }
+            ]
+        },
+        "objects": [
+            {
+                "id": "A",
+                "type": "point",
+                "x": 0,
+                "y": 0
+            },
+            {
+                "id": "B",
+                "type": "point",
+                "x": 8,
+                "y": 0
+            },
+            {
+                "id": "slope",
+                "type": "incline",
+                "refs": [
+                    "A",
+                    "B"
+                ],
+                "value": 30
+            },
+            {
+                "id": "P",
+                "type": "glider",
+                "refs": [
+                    "slope"
+                ],
+                "value": 0.7,
+                "style": {
+                    "hidden": true
+                }
+            },
+            {
+                "id": "body",
+                "type": "body",
+                "refs": [
+                    "P",
+                    "slope"
+                ],
+                "value": 1.6,
+                "label": "m"
+            },
+            {
+                "id": "f1",
+                "type": "vector",
+                "refs": [
+                    "body"
+                ],
+                "x": 0,
+                "y": -2.4,
+                "label": "mg"
+            },
+            {
+                "id": "f2",
+                "type": "vector",
+                "refs": [
+                    "body"
+                ],
+                "x": 1.414,
+                "y": 1.414,
+                "label": "F"
+            }
+        ]
     }
 ]
