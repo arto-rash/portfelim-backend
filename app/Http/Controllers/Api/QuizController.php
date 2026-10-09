@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\GradeOpenAnswersJob;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Support\QuestionGrading;
@@ -28,6 +29,10 @@ class QuizController extends Controller
             'password_required' => ['nullable', 'boolean'],
             'show_results' => ['nullable', 'boolean'],
             'ai_grading' => ['nullable', 'boolean'],
+            'shuffle_options' => ['nullable', 'boolean'],
+            'shuffle_questions' => ['nullable', 'boolean'],
+            'one_attempt' => ['nullable', 'boolean'],
+            'fullscreen' => ['nullable', 'boolean'],
         ]);
 
         $set = $request->user()->questionSets()->where('group_id', $group)->firstOrFail();
@@ -49,6 +54,8 @@ class QuizController extends Controller
                 'is_open' => true,
                 // Class members are already known — no password unless asked.
                 'password_required' => $classroom === null,
+                // Each student sees the choices in their own order unless the teacher turns it off.
+                'shuffle_options' => true,
             ],
         );
 
@@ -70,6 +77,10 @@ class QuizController extends Controller
             ...(array_key_exists('ai_grading', $data) && $data['ai_grading'] !== null
                 ? ['ai_grading' => (bool) $data['ai_grading']]
                 : []),
+            ...collect(['shuffle_options', 'shuffle_questions', 'one_attempt', 'fullscreen'])
+                ->filter(fn ($k) => ($data[$k] ?? null) !== null)
+                ->mapWithKeys(fn ($k) => [$k => (bool) $data[$k]])
+                ->all(),
         ]);
 
         return response()->json($quiz->load('classroom:id,name'));
@@ -115,6 +126,8 @@ class QuizController extends Controller
             'score' => $submission->score,
             'max_score' => $submission->max_score,
             'submitted_at' => $submission->submitted_at,
+            'started_at' => $submission->created_at,
+            'integrity' => $submission->integrity,
             'ai_grade_status' => $submission->ai_grade_status,
             'questions' => $questions,
         ] + $this->totals($submission));
@@ -147,9 +160,30 @@ class QuizController extends Controller
                 $sub->setAttribute($k, $v);
             }
             $sub->unsetRelation('questionSet'); // keep the list lean (no questions/answers)
+            $sub->makeHidden(['layout', 'device', 'token']);
         });
 
-        return response()->json($quiz);
+        // Who is still writing: started, not handed in, time not up.
+        $writing = $quiz->submissions()->whereNull('submitted_at')->latest()->get()
+            ->filter(function (QuizSubmission $sub) use ($quiz) {
+                $end = $quiz->duration_minutes !== null ? $sub->created_at->copy()->addMinutes($quiz->duration_minutes) : null;
+                $end = $quiz->expires_at !== null && ($end === null || $quiz->expires_at->lt($end)) ? $quiz->expires_at : $end;
+
+                return $end === null ? $sub->created_at->gt(now()->subHours(6)) : $end->isFuture();
+            })
+            ->map(fn (QuizSubmission $sub) => ['id' => $sub->id, 'student_name' => $sub->student_name, 'started_at' => $sub->created_at])
+            ->values();
+
+        return response()->json([...$quiz->toArray(), 'writing' => $writing]);
+    }
+
+    /** Remove one attempt — so a student can take a one-attempt quiz again. */
+    public function destroySubmission(Request $request, int $quizId, int $submissionId): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($quizId);
+        $quiz->submissions()->findOrFail($submissionId)->delete();
+
+        return response()->json(['message' => 'Deleted.']);
     }
 
     /** Re-queue AI grading after a failure (no charge was made). */
@@ -161,7 +195,7 @@ class QuizController extends Controller
         abort_unless($submission->ai_grade_status === QuizSubmission::AI_FAILED, 422, 'Nothing to retry.');
 
         $submission->update(['ai_grade_status' => QuizSubmission::AI_QUEUED]);
-        \App\Jobs\GradeOpenAnswersJob::dispatch($submission->id);
+        GradeOpenAnswersJob::dispatch($submission->id);
 
         return response()->json(['ai_grade_status' => QuizSubmission::AI_QUEUED]);
     }
@@ -209,6 +243,10 @@ class QuizController extends Controller
             'password_required' => ['sometimes', 'boolean'],
             'show_results' => ['sometimes', 'boolean'],
             'ai_grading' => ['sometimes', 'boolean'],
+            'shuffle_options' => ['sometimes', 'boolean'],
+            'shuffle_questions' => ['sometimes', 'boolean'],
+            'one_attempt' => ['sometimes', 'boolean'],
+            'fullscreen' => ['sometimes', 'boolean'],
         ]);
         $quiz->update($data);
 

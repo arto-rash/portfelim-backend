@@ -9,6 +9,7 @@ return [
     'not_class_member' => 'Siz bu sinfin üzvü deyilsiniz.',
     'wrong_password' => 'Şifrə yanlışdır.',
     'already_submitted' => 'Bu tapşırıq artıq təhvil verilib.',
+    'name_taken' => 'Bu adla iş artıq göndərilib. Yenidən yazmaq üçün müəllimə müraciət edin.',
     'time_up' => 'Vaxt bitdi – bu cəhdi artıq təhvil vermək mümkün deyil.',
     'results_hidden' => 'Bu tapşırığın nəticələri göstərilmir.',
 ];

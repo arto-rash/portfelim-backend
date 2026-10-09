@@ -11,6 +11,7 @@ use App\Models\QuizSubmission;
 use App\Models\User;
 use App\Support\Credits;
 use App\Support\QuestionGrading;
+use App\Support\QuizLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -21,7 +22,13 @@ use Illuminate\Support\Str;
  *
  *  LINK share (classroom_id null): anyone with the link; password when
  *  password_required (the legacy flow — all pre-existing rows). Multiple
- *  attempts allowed, anonymous or logged-in.
+ *  attempts allowed, anonymous or logged-in — or one, when the teacher asks
+ *  (one_attempt: by this browser, and by name). Reopening the page resumes
+ *  the attempt this browser started instead of restarting its timer.
+ *
+ *  Each attempt gets its own order (QuizLayout) when the teacher shuffles,
+ *  and brings back what the page noticed (integrity): leaving the page,
+ *  pasting, leaving full screen.
  *
  *  CLASS share: logged-in student members only (via linked roster entries),
  *  no password unless the teacher opted in, ONE attempt with resume.
@@ -45,6 +52,8 @@ class PublicQuizController extends Controller
             'password_required' => $quiz->password_required,
             'requires_login' => $quiz->isClassShare(),
             'show_results' => $quiz->show_results,
+            'one_attempt' => $quiz->one_attempt,
+            'fullscreen' => $quiz->fullscreen,
         ]);
     }
 
@@ -57,7 +66,10 @@ class PublicQuizController extends Controller
         $data = $request->validate([
             'name' => [$viewer ? 'nullable' : 'required', 'string', 'max:120'],
             'password' => [$quiz->password_required ? 'required' : 'nullable', 'string', 'max:50'],
+            // A random id the browser keeps for this site: "this device" for resume and one attempt.
+            'device' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
+        $device = $data['device'] ?? null;
 
         // Gate order: closed → expired → not yet open → audience.
         abort_unless($quiz->is_open, 403, trans('quiz.closed'));
@@ -103,15 +115,38 @@ class PublicQuizController extends Controller
                 // Resume the started attempt: same token, same variant.
                 $set = QuestionSet::with('questions')->find($existing->question_set_id);
                 if ($set !== null) {
-                    return response()->json([
-                        'token' => $existing->token,
-                        'title' => $quiz->title,
-                        'resumed' => true,
-                        'deadline_at' => $this->deadlineFor($quiz, $existing)?->toIso8601String(),
-                        'questions' => $this->questionPayload($set),
-                    ]);
+                    return $this->resume($quiz, $existing, $set);
                 }
             }
+        }
+
+        // Link shares: this browser's attempt, if it has one.
+        if (! $quiz->isClassShare() && $device !== null) {
+            $mine = QuizSubmission::where('quiz_id', $quiz->id)->where('device', $device)->latest()->first();
+            if ($mine !== null && $mine->submitted_at === null && ! $this->timeIsUp($quiz, $mine)) {
+                $set = QuestionSet::with('questions')->find($mine->question_set_id);
+                if ($set !== null) {
+                    return $this->resume($quiz, $mine, $set);
+                }
+            }
+            if ($quiz->one_attempt && $mine !== null && $mine->submitted_at !== null) {
+                $mine->load('questionSet.questions');
+
+                return response()->json([
+                    'message' => trans('quiz.already_submitted'),
+                    'submitted' => true,
+                    ...($quiz->show_results ? $mine->totals() : []),
+                ], 409);
+            }
+        }
+
+        $name = trim((string) ($data['name'] ?? '')) ?: $viewer?->name ?? 'Student';
+        if ($quiz->one_attempt && ! $quiz->isClassShare()) {
+            $taken = QuizSubmission::where('quiz_id', $quiz->id)
+                ->whereNotNull('submitted_at')
+                ->get(['student_name'])
+                ->contains(fn ($s) => self::sameName($s->student_name, $name));
+            abort_if($taken, 409, trans('quiz.name_taken'));
         }
 
         $set = QuestionSet::where('group_id', $quiz->group_id)
@@ -129,16 +164,46 @@ class PublicQuizController extends Controller
             'user_id' => $viewer?->id,
             'question_set_id' => $set->id,
             'token' => (string) Str::uuid(),
-            'student_name' => trim((string) ($data['name'] ?? '')) ?: $viewer?->name ?? 'Student',
+            'student_name' => $name,
             'max_score' => QuestionGrading::autoMax($set->questions),
+            'layout' => QuizLayout::make($quiz, $set),
+            'device' => $device,
         ]);
 
         return response()->json([
             'token' => $submission->token,
             'title' => $quiz->title,
             'deadline_at' => $this->deadlineFor($quiz, $submission)?->toIso8601String(),
-            'questions' => $this->questionPayload($set),
+            'questions' => QuizLayout::apply($this->questionPayload($set), $submission->layout),
         ]);
+    }
+
+    /** A started attempt, as it was: same token, variant, order and timer. */
+    private function resume(Quiz $quiz, QuizSubmission $submission, QuestionSet $set): JsonResponse
+    {
+        return response()->json([
+            'token' => $submission->token,
+            'title' => $quiz->title,
+            'resumed' => true,
+            'student_name' => $submission->student_name,
+            'deadline_at' => $this->deadlineFor($quiz, $submission)?->toIso8601String(),
+            'questions' => QuizLayout::apply($this->questionPayload($set), $submission->layout),
+        ]);
+    }
+
+    private function timeIsUp(Quiz $quiz, QuizSubmission $submission): bool
+    {
+        $deadline = $this->deadlineFor($quiz, $submission);
+
+        return $deadline !== null && Carbon::now()->gt($deadline);
+    }
+
+    /** "Əli Məmmədov" and "  əli  məmmədov" are one student. */
+    private static function sameName(?string $a, string $b): bool
+    {
+        $norm = fn (?string $s) => mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $s)));
+
+        return $norm($a) !== '' && $norm($a) === $norm($b);
     }
 
     public function submit(Request $request, int $id): JsonResponse
@@ -146,6 +211,7 @@ class PublicQuizController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string'],
             'answers' => ['nullable', 'array'],
+            'integrity' => ['nullable', 'array'],
         ]);
 
         $quiz = Quiz::findOrFail($id);
@@ -161,7 +227,8 @@ class PublicQuizController extends Controller
         abort_if($deadline !== null && Carbon::now()->gt($deadline->copy()->addSeconds(30)), 403, trans('quiz.time_up'));
 
         $set = QuestionSet::with('questions')->findOrFail($submission->question_set_id);
-        $answers = $data['answers'] ?? [];
+        // Back to each question's own option order before anything reads them.
+        $answers = QuizLayout::toCanonical($data['answers'] ?? [], $submission->layout);
 
         // Deterministic auto-grading for every objective type; open questions
         // stay with the teacher / AI grader.
@@ -181,6 +248,7 @@ class PublicQuizController extends Controller
             'score' => $score,
             'max_score' => $max,
             'submitted_at' => Carbon::now(),
+            'integrity' => self::integrity($data['integrity'] ?? null),
         ]);
 
         // AI autograding of open answers: opt-in per assignment, silently
@@ -199,6 +267,36 @@ class PublicQuizController extends Controller
         }
 
         return response()->json(['score' => $score, 'max_score' => $max]);
+    }
+
+    /**
+     * What the page noticed during the attempt, kept to known counters and a
+     * short timeline (seconds from the start). The browser reports it, so it
+     * is a sign for the teacher, not proof.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function integrity(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+        $count = fn ($v) => is_numeric($v) ? max(0, min(100000, (int) $v)) : 0;
+        $events = [];
+        foreach (array_slice(is_array($raw['events'] ?? null) ? array_values($raw['events']) : [], 0, 100) as $e) {
+            if (is_array($e) && in_array($e['type'] ?? null, ['leave', 'back', 'paste', 'fs_exit'], true)) {
+                $events[] = ['t' => $count($e['t'] ?? 0), 'type' => $e['type']];
+            }
+        }
+        $out = [
+            'leaves' => $count($raw['leaves'] ?? 0),
+            'away_seconds' => $count($raw['away_seconds'] ?? 0),
+            'pastes' => $count($raw['pastes'] ?? 0),
+            'fullscreen_exits' => $count($raw['fullscreen_exits'] ?? 0),
+            'events' => $events,
+        ];
+
+        return $out['leaves'] + $out['pastes'] + $out['fullscreen_exits'] + count($events) === 0 ? ['leaves' => 0] : $out;
     }
 
     /**

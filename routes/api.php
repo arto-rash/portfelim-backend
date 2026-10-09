@@ -181,6 +181,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'submission']);
         Route::patch('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'gradeSubmission']);
         Route::post('/quizzes/{quiz}/submissions/{submission}/ai-grade', [QuizController::class, 'retryAiGrading']);
+        Route::delete('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'destroySubmission']);
         Route::patch('/quizzes/{id}', [QuizController::class, 'update']);
         Route::delete('/quizzes/{id}', [QuizController::class, 'destroy']);
 

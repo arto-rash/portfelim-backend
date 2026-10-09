@@ -20,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'score',
     'max_score',
     'submitted_at',
+    'layout',
+    'integrity',
+    'device',
 ])]
 class QuizSubmission extends Model
 {
@@ -39,6 +42,8 @@ class QuizSubmission extends Model
             'score' => 'float',
             'max_score' => 'integer',
             'submitted_at' => 'datetime',
+            'layout' => 'array',
+            'integrity' => 'array',
         ];
     }
 
