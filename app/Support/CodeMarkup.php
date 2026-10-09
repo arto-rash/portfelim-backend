@@ -36,6 +36,16 @@ final class CodeMarkup
         'go' => 'go', 'kotlin' => 'kotlin', 'ruby' => 'ruby', 'pascal' => 'delphi', 'delphi' => 'delphi',
     ];
 
+    /**
+     * A block with no language is guessed among the languages schools teach,
+     * in this order on a tie (CSS, Go… won short C++ and Pascal with the
+     * wrong colours). The frontend's AUTO_LANGUAGES is the same list.
+     */
+    private const AUTO = ['python', 'cpp', 'java', 'cs', 'delphi', 'javascript', 'sql', 'xml', 'php', 'bash'];
+
+    /** The weakest guess still coloured: a few keywords are enough inside a code block. */
+    private const AUTO_MIN_RELEVANCE = 2;
+
     /** Fence languages that mean "not code": a model wrapping its whole answer. */
     private const WRAPPERS = ['', 'json', 'text', 'txt', 'markdown', 'md', 'latex', 'tex', 'math'];
 
@@ -208,10 +218,9 @@ final class CodeMarkup
             if ($language !== null) {
                 $html = $highlighter->highlight($language, $code)->value;
             } else {
-                $highlighter->setAutodetectLanguages(array_values(array_unique(self::ALIASES)));
-                $result = $highlighter->highlightAuto($code);
-                // A weak guess colours prose-like snippets at random; plain is better.
-                $html = $result->relevance >= 5 ? $result->value : e($code);
+                $result = $highlighter->highlightAuto($code, self::AUTO);
+                // No keyword at all (prose, a lone number) stays plain.
+                $html = $result->relevance >= self::AUTO_MIN_RELEVANCE ? $result->value : e($code);
             }
         } catch (Throwable) {
             return e($code);

@@ -88,6 +88,12 @@ return [
         'client_secret' => env('OPENVERSE_CLIENT_SECRET'),
     ],
 
+    // Picture search (FigurePictures): Google Images through serper.dev when
+    // a key is set; without one, Openverse's openly licensed pictures.
+    'serper' => [
+        'key' => env('SERPER_API_KEY'),
+    ],
+
     'figures' => [
         'render_url' => env('FIGURE_RENDER_URL'),
         'secret' => env('FIGURE_RENDER_SECRET'),

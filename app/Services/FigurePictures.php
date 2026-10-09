@@ -9,16 +9,17 @@ use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * Pictures under questions: uploaded by the teacher, or found among
- * openly-licensed images (Openverse, which includes Wikimedia Commons) and
- * picked by the model.
+ * Pictures under questions: uploaded by the teacher, or found on the web
+ * (Google Images through serper.dev; without its key, the openly licensed
+ * images of Openverse, which includes Wikimedia Commons) and picked by the
+ * teacher or the model.
  *
  * Every picture is our own copy — downloaded, checked to be an image,
  * resized to at most MAX_SIDE and stored once by content hash — never a
  * link to someone else's server: the quiz must not break when they move a
  * file, and students' browsers should not call third parties. Found
- * pictures keep their credit (author, license, link) for the caption the
- * licenses require.
+ * pictures keep a small credit under them: the site they came from (web
+ * search), or author and license (Openverse).
  */
 final class FigurePictures
 {
@@ -32,6 +33,11 @@ final class FigurePictures
     private const LICENSES = ['cc0', 'pdm', 'by', 'by-sa'];
 
     private const SEARCH_URL = 'https://api.openverse.org/v1/images/';
+
+    private const SERPER_URL = 'https://google.serper.dev/images';
+
+    /** Image hosts often refuse anything that does not look like a browser. */
+    private const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
 
     /**
      * Store an image's bytes as a figure picture.
@@ -91,15 +97,19 @@ final class FigurePictures
     }
 
     /**
-     * Openly-licensed pictures for a query, best first.
+     * Pictures for a query, best first: Google Images when the Serper key is
+     * set, else Openverse's openly licensed ones.
      *
-     * @return list<array{id: string, title: string, thumbnail: string, credit: array{author: string, license: string, source_url: string}}>
+     * @return list<array{id: string, title: string, thumbnail: string, url: string, web?: bool, credit: array<string, string>}>
      */
     public static function search(string $query, int $limit = 12): array
     {
         $query = trim(mb_substr($query, 0, 120));
         if ($query === '') {
             return [];
+        }
+        if ((string) config('services.serper.key') !== '') {
+            return self::searchWeb($query, $limit);
         }
         try {
             $search = fn (bool $signed) => Http::acceptJson()->connectTimeout(4)->timeout(10)
@@ -143,24 +153,108 @@ final class FigurePictures
     }
 
     /**
-     * Download one search result and store it. Only results of our own
-     * search are fetched — never an arbitrary URL from a client.
+     * Google Images through serper.dev. The query's own letters choose the
+     * market: Azerbaijani letters search as Azerbaijan, Cyrillic as Russian,
+     * anything else (English, "C++ class") worldwide — Google matches the
+     * query's language by itself, so nothing narrower is asked.
      *
-     * @param  array{url: string, thumbnail?: string, credit: array<string, string>}  $result
+     * @return list<array{id: string, title: string, thumbnail: string, url: string, web: bool, credit: array<string, string>}>
+     */
+    private static function searchWeb(string $query, int $limit): array
+    {
+        $body = ['q' => $query, 'num' => 20];
+        if (preg_match('/[əğış]/iu', $query)) {
+            $body += ['gl' => 'az', 'hl' => 'az'];
+        } elseif (preg_match('/\p{Cyrillic}/u', $query)) {
+            $body += ['hl' => 'ru'];
+        }
+        try {
+            $response = Http::acceptJson()->asJson()->connectTimeout(4)->timeout(10)
+                ->withHeaders(['X-API-KEY' => (string) config('services.serper.key')])
+                ->post(self::SERPER_URL, $body);
+        } catch (Throwable $e) {
+            Log::warning('pictures: web search failed', ['error' => $e->getMessage()]);
+
+            return [];
+        }
+        if (! $response->successful()) {
+            Log::warning('pictures: web search refused', ['status' => $response->status()]);
+
+            return [];
+        }
+
+        $results = [];
+        foreach ((array) $response->json('images') as $r) {
+            $url = (string) ($r['imageUrl'] ?? '');
+            $thumb = (string) ($r['thumbnailUrl'] ?? '');
+            if (! self::webUrl($url) || ! str_starts_with($thumb, 'https://')) {
+                continue;
+            }
+            $link = (string) ($r['link'] ?? '');
+            $domain = preg_replace('/^www\./', '', strtolower((string) (parse_url($link, PHP_URL_HOST) ?: ($r['domain'] ?? ''))));
+            $results[] = [
+                'id' => 'g'.substr(sha1($url), 0, 24),
+                'title' => mb_substr((string) ($r['title'] ?? ''), 0, 120),
+                'thumbnail' => $thumb,
+                'url' => $url,
+                'web' => true,
+                'credit' => array_filter([
+                    'author' => mb_substr($domain, 0, 80),
+                    'source_url' => self::webUrl($link) ? $link : '',
+                ]),
+            ];
+        }
+
+        return array_slice($results, 0, $limit);
+    }
+
+    /**
+     * Download one search result and store it. Only results of our own
+     * search are fetched — never an arbitrary URL from a client — and never
+     * from a private address, nor more than MAX_BYTES.
+     *
+     * @param  array{url: string, thumbnail?: string, web?: bool, credit: array<string, string>}  $result
      * @return array{file: string, width: int, height: int, credit: array<string, string>}|null
      */
     public static function import(array $result): ?array
     {
+        $web = ($result['web'] ?? false) === true;
         foreach (self::rasterSources($result) as $url) {
+            if (! self::publicUrl($url)) {
+                continue;
+            }
+            $headers = self::headers($url);
+            if ($web && ! str_contains($url, 'wikimedia.org/')) {
+                // As a browser that came from the page: hotlink guards let that through.
+                $headers = ['User-Agent' => self::BROWSER_UA, 'Accept' => 'image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5']
+                    + (! empty($result['credit']['source_url']) ? ['Referer' => $result['credit']['source_url']] : []);
+            }
             try {
                 $response = Http::connectTimeout(4)->timeout(15)
-                    ->withHeaders(self::headers($url))
-                    ->withOptions(['allow_redirects' => ['max' => 3, 'protocols' => ['https']]])
+                    ->withHeaders($headers)
+                    ->withOptions([
+                        'allow_redirects' => [
+                            'max' => 3,
+                            'protocols' => $web ? ['http', 'https'] : ['https'],
+                            'on_redirect' => function ($request, $response, $uri) {
+                                if (! self::publicUrl((string) $uri)) {
+                                    throw new \RuntimeException('redirect to a private address');
+                                }
+                            },
+                        ],
+                        'on_headers' => function ($response) {
+                            if ((int) $response->getHeaderLine('Content-Length') > self::MAX_BYTES) {
+                                throw new \RuntimeException('picture too large');
+                            }
+                        },
+                        'curl' => [CURLOPT_MAXFILESIZE => self::MAX_BYTES],
+                    ])
                     ->get($url);
             } catch (Throwable) {
                 continue;
             }
-            if (! $response->successful() || ! str_starts_with((string) $response->header('Content-Type'), 'image/')) {
+            // Web servers label pictures loosely: store() itself checks the bytes are an image.
+            if (! $response->successful() || str_starts_with((string) $response->header('Content-Type'), 'text/')) {
                 continue;
             }
             $stored = self::store($response->body());
@@ -228,21 +322,62 @@ final class FigurePictures
         return (string) ($result['thumbnail'] ?? '');
     }
 
-    /** Where to get pixels for a result: the original if raster, Wikimedia's PNG render of an SVG, else Openverse's thumbnail. */
+    /**
+     * Where to get pixels for a result: the original if raster, Wikimedia's
+     * PNG render of an SVG; then the search's own thumbnail (Google's for a
+     * web result, Openverse's otherwise) when the original won't come.
+     */
     private static function rasterSources(array $result): array
     {
         $url = (string) ($result['url'] ?? '');
+        $web = ($result['web'] ?? false) === true;
         $sources = [];
         if (preg_match('#^https://upload\.wikimedia\.org/wikipedia/commons/(\w/\w\w)/([^/]+\.svg)$#i', $url, $m)) {
             $sources[] = "https://upload.wikimedia.org/wikipedia/commons/thumb/{$m[1]}/{$m[2]}/960px-{$m[2]}.png";
-        } elseif (preg_match('#^https://[^/]+/.+\.(jpe?g|png|webp|gif)(\?.*)?$#i', $url)) {
+        } elseif ($web ? self::webUrl($url) : preg_match('#^https://[^/]+/.+\.(jpe?g|png|webp|gif)(\?.*)?$#i', $url)) {
             $sources[] = $url;
         }
-        if (! empty($result['thumbnail']) && str_starts_with($result['thumbnail'], 'https://api.openverse.org/')) {
-            $sources[] = $result['thumbnail'];
+        $thumb = (string) ($result['thumbnail'] ?? '');
+        if ($web ? str_starts_with($thumb, 'https://') : str_starts_with($thumb, 'https://api.openverse.org/')) {
+            $sources[] = $thumb;
         }
 
         return $sources;
+    }
+
+    /** An http(s) address with a host, nothing else (no file:, no data:). */
+    private static function webUrl(string $url): bool
+    {
+        return strlen($url) <= 2000 && preg_match('#^https?://[^\s/?\#@]+([/?\#][^\s]*)?$#i', $url) === 1;
+    }
+
+    /**
+     * Safe to fetch from the server: http(s), and its host is only public
+     * addresses — never this machine, the private network or cloud metadata.
+     */
+    public static function publicUrl(string $url): bool
+    {
+        if (! self::webUrl($url)) {
+            return false;
+        }
+        $host = trim((string) parse_url($url, PHP_URL_HOST), '[]');
+        if ($host === '') {
+            return false;
+        }
+        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : array_merge(
+            gethostbynamel($host) ?: [],
+            array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'),
+        );
+        if ($ips === []) {
+            return false;
+        }
+        foreach ($ips as $ip) {
+            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array{author: string, license: string, source_url: string} */

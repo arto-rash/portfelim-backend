@@ -68,6 +68,17 @@ class CodeMarkupTest extends TestCase
         $this->assertStringNotContainsString('%%CODE', $html);
     }
 
+    public function test_a_code_block_without_a_language_is_guessed_and_prose_stays_plain(): void
+    {
+        $cpp = CodeMarkup::highlight("int main() {\n  int a, b;\n  cin >> a >> b;\n  cout << a + b;\n  return 0;\n}", null);
+        $this->assertStringContainsString('<span style="color: #cf222e;">return</span>', $cpp);
+
+        $pascal = CodeMarkup::highlight("var a: integer;\nbegin\n  readln(a);\n  writeln(a*2);\nend.", null);
+        $this->assertStringContainsString('<span style="color: #cf222e;">begin</span>', $pascal);
+
+        $this->assertSame('Bu sual haqqında düşünün.', CodeMarkup::highlight('Bu sual haqqında düşünün.', null));
+    }
+
     public function test_a_whole_answer_wrapped_in_a_json_fence_is_unwrapped_but_code_stays(): void
     {
         $this->assertSame('Salam', CodeMarkup::unwrap("```json\nSalam\n```"));

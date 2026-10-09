@@ -72,8 +72,14 @@ final class FigureSpec
     /** Keeps the stored JSON small whatever a client sends. */
     private const MAX_BYTES = 8192;
 
-    /** An expression: numbers, x, operators, brackets and function names — nothing that could be code. */
-    private const EXPR = '/^[0-9a-z+\-*\/^().,|\s]{1,120}$/';
+    /** An expression: numbers, x, operators, brackets, function names and ' (a derivative) — nothing that could be code. */
+    private const EXPR = "/^[0-9a-z+\\-*\\/^().,|'\\s]{1,120}$/";
+
+    /**
+     * Other curves an expression may use (lib/figures/curves.ts): y1, y2… and
+     * a label's letter ("f" for f(x)). The renderer flags a missing one.
+     */
+    private const CURVE_NAMES = ['y', 'f', 'g', 'h', 'r', 's', 'u', 'v', 'w'];
 
     private const FUNCS = ['sin', 'cos', 'tan', 'cot', 'sqrt', 'cbrt', 'abs', 'ln', 'log', 'exp', 'pi', 'e', 'x'];
 
@@ -155,6 +161,7 @@ final class FigureSpec
                 'line' => in_array($fn['line'] ?? null, self::LINES, true) ? $fn['line'] : null,
                 'color' => in_array($fn['color'] ?? null, self::CURVE_COLORS, true) ? $fn['color'] : null,
                 'domain' => self::range($fn['domain'] ?? null),
+                'integral' => self::integral($fn['integral'] ?? null),
             ], fn ($v) => $v !== null);
         }
 
@@ -422,8 +429,33 @@ final class FigureSpec
             'markers' => $markers ?: null,
             'rivers' => ($f['rivers'] ?? null) === true ? true : null,
             'lakes' => ($f['lakes'] ?? null) === true ? true : null,
+            // Borders are drawn unless turned off.
+            'borders' => ($f['borders'] ?? null) === false ? false : null,
+            'view' => self::mapView($f['view'] ?? null),
             'lang' => in_array($f['lang'] ?? null, ['az', 'ru', 'en'], true) ? $f['lang'] : null,
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * Where a map is looked at, as the teacher left it: its middle (longitude,
+     * latitude) and how close (1/8 to 16 times), rounded. Without one, or with
+     * one that is just the whole map, nothing is kept.
+     *
+     * @return array{lon: float, lat: float, k: float}|null
+     */
+    private static function mapView(mixed $v): ?array
+    {
+        if (! is_array($v)) {
+            return null;
+        }
+        $lon = self::number($v['lon'] ?? null);
+        $lat = self::number($v['lat'] ?? null);
+        $k = self::number($v['k'] ?? null);
+        if ($lon === null || $lat === null || $k === null || abs($lon) > 180 || abs($lat) > 90 || $k < 0.125 || $k > 16) {
+            return null;
+        }
+
+        return ['lon' => round((float) $lon, 3), 'lat' => round((float) $lat, 3), 'k' => round((float) $k, 2)];
     }
 
     public const CIRCUIT_PARTS = ['battery', 'resistor', 'rheostat', 'lamp', 'switch', 'ammeter', 'voltmeter', 'capacitor'];
@@ -744,9 +776,10 @@ final class FigureSpec
         }
         // Every word must read as known names — functions, constants, x, the parameters —
         // longest first, as the renderer reads "sinx" or "ax": sin x, a x.
-        $names = [...self::FUNCS, ...$params];
+        // "d/dx" is the derivative, whatever d means elsewhere.
+        $names = [...self::FUNCS, ...$params, ...self::CURVE_NAMES];
         usort($names, fn ($a, $b) => strlen($b) <=> strlen($a));
-        preg_match_all('/[a-z]+/', $expr, $words);
+        preg_match_all('/[a-z]+/', (string) preg_replace('~d\s*/\s*d\s*x~', ' ', $expr), $words);
         foreach ($words[0] as $word) {
             while ($word !== '') {
                 $name = null;
@@ -826,6 +859,24 @@ final class FigureSpec
     private static function fill(mixed $value): ?string
     {
         return in_array($value, self::FILLS, true) ? $value : null;
+    }
+
+    /**
+     * A curve typed as an integral (lib/figures/integral.ts): its limits. With
+     * "to", the curve is expr and its area is one of the areas; without, the
+     * curve is the running integral from "from" to x.
+     *
+     * @return array{from: int|float, to?: int|float}|null
+     */
+    private static function integral(mixed $value): ?array
+    {
+        $from = is_array($value) ? self::number($value['from'] ?? null) : null;
+        if ($from === null) {
+            return null;
+        }
+        $to = array_key_exists('to', $value) ? self::number($value['to']) : null;
+
+        return $to === null ? ['from' => $from] : ['from' => $from, 'to' => $to];
     }
 
     /**

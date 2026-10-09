@@ -549,6 +549,36 @@ class FigureTest extends TestCase
         $this->assertSame([['fn' => 0, 'from' => 0, 'to' => 2]], OpenRouterService::figureFrom($model)['areas']);
     }
 
+    public function test_a_curve_typed_as_an_integral_keeps_its_limits(): void
+    {
+        $graph = FigureSpec::clean(['kind' => 'graph', 'functions' => [
+            ['expr' => 'x^2', 'integral' => ['from' => 0, 'to' => 3.14159265]],
+            ['expr' => '2x', 'integral' => ['from' => -1.5]],
+            ['expr' => 'x', 'integral' => ['from' => 'pi', 'to' => 2]],
+            ['expr' => 'x', 'integral' => ['from' => 0, 'to' => 'x', 'code' => 'evil']],
+        ], 'areas' => [['fn' => 0, 'from' => 0, 'to' => 3.14159265]]]);
+
+        $this->assertSame(['from' => 0, 'to' => 3.1416], $graph['functions'][0]['integral']);
+        $this->assertSame(['from' => -1.5], $graph['functions'][1]['integral']);
+        $this->assertArrayNotHasKey('integral', $graph['functions'][2]);
+        $this->assertSame(['from' => 0], $graph['functions'][3]['integral']);
+        $this->assertSame([['fn' => 0, 'from' => 0, 'to' => 3.1416]], $graph['areas']);
+    }
+
+    public function test_a_curve_may_use_another_and_its_derivative(): void
+    {
+        $graph = FigureSpec::clean(['kind' => 'graph', 'functions' => [
+            ['expr' => 'x^3+4x^2-5x+3', 'label' => 'f(x)'],
+            ['expr' => 'd/dx(y1)'],
+            ['expr' => "y1'+f'"],
+            ['expr' => 'd/dx (x^2)'],
+            ['expr' => 'zz(y1)'],
+            ['expr' => 'y1; drop table'],
+        ]]);
+
+        $this->assertSame(['x^3+4x^2-5x+3', 'd/dx(y1)', "y1'+f'", 'd/dx (x^2)'], array_column($graph['functions'], 'expr'));
+    }
+
     public function test_a_question_pointing_at_a_table_is_recognised(): void
     {
         $this->assertTrue(GenerateExamJob::refersToTable('Aşağıdakı cədvəldə funksiyanın qiymətləri verilmişdir.'));
@@ -645,6 +675,32 @@ class FigureTest extends TestCase
         $this->assertArrayNotHasKey('detail', FigureSpec::clean(['kind' => 'map', 'area' => 'MT', 'detail' => 'regions']));
         // A country's regions are not a map of Europe's units.
         $this->assertArrayNotHasKey('fills', FigureSpec::clean(['kind' => 'map', 'area' => 'europe', 'fills' => [['id' => 'AZ-SAK', 'fill' => 'red']]]));
+    }
+
+    public function test_a_map_without_borders_keeps_that_and_borders_stay_on_by_default(): void
+    {
+        $this->assertFalse(FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'borders' => false])['borders']);
+        $this->assertArrayNotHasKey('borders', FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'borders' => true]));
+        $this->assertArrayNotHasKey('borders', FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'borders' => 'no']));
+
+        $model = ['kind' => 'map', 'map' => ['area' => 'europe', 'detail' => 'countries', 'style' => 'blank', 'names' => false, 'highlight' => [],
+            'numbered' => [], 'markers' => [], 'rivers' => false, 'lakes' => false, 'borders' => false, 'lang' => 'az']];
+        $stored = OpenRouterService::figureFrom($model);
+        $this->assertFalse($stored['borders']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+        $this->assertArrayNotHasKey('borders', OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['borders' => true] + $model['map']]));
+    }
+
+    public function test_a_maps_saved_view_is_kept_rounded_and_a_bad_one_dropped(): void
+    {
+        $view = FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'view' => ['lon' => 47.12321, 'lat' => 40.98765, 'k' => 0.333333, 'extra' => 1]])['view'];
+        $this->assertSame(['lon' => 47.123, 'lat' => 40.988, 'k' => 0.33], $view);
+        foreach ([['lon' => 200, 'lat' => 0, 'k' => 2], ['lon' => 47, 'lat' => 40, 'k' => 0.01], ['lon' => 47, 'lat' => 40, 'k' => 99], ['lon' => 'x', 'lat' => 40, 'k' => 2], 'whole'] as $bad) {
+            $this->assertArrayNotHasKey('view', FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'view' => $bad]));
+        }
+        // The model never sees the view; a map it returns unchanged is the teacher's, view and all (RefineExamJob).
+        $stored = FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'view' => ['lon' => 47.5, 'lat' => 40.2, 'k' => 0.25]]);
+        $this->assertArrayNotHasKey('view', OpenRouterService::figureForModel($stored)['map']);
     }
 
     public function test_the_models_map_names_places_and_they_are_matched_in_any_language(): void

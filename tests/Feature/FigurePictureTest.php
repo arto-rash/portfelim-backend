@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * Pictures under questions: always our own resized copy, found only among
- * openly-licensed images, credited, and served without a login.
+ * Pictures under questions: always our own resized copy, found by a web
+ * image search (or, without its key, among openly licensed images),
+ * credited, never fetched from a private address, and served without a login.
  */
 class FigurePictureTest extends TestCase
 {
@@ -25,6 +26,7 @@ class FigurePictureTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        config(['services.serper.key' => null]);
     }
 
     private function jpeg(int $w, int $h): string
@@ -40,8 +42,18 @@ class FigurePictureTest extends TestCase
     private function openverse(): array
     {
         return ['results' => [
-            ['id' => 'nc', 'title' => 'Not for reuse', 'creator' => 'X', 'license' => 'by-nc', 'license_version' => '2.0', 'url' => 'https://img.example/nc.jpg', 'thumbnail' => 'https://api.openverse.org/v1/images/nc/thumb/', 'foreign_landing_url' => 'https://example.org/nc'],
-            ['id' => 'ok', 'title' => 'Heart', 'creator' => 'Wapcaplet', 'license' => 'by-sa', 'license_version' => '3.0', 'url' => 'https://img.example/heart.jpg', 'thumbnail' => 'https://api.openverse.org/v1/images/ok/thumb/', 'foreign_landing_url' => 'https://commons.wikimedia.org/x'],
+            ['id' => 'nc', 'title' => 'Not for reuse', 'creator' => 'X', 'license' => 'by-nc', 'license_version' => '2.0', 'url' => 'https://93.184.216.34/nc.jpg', 'thumbnail' => 'https://api.openverse.org/v1/images/nc/thumb/', 'foreign_landing_url' => 'https://example.org/nc'],
+            ['id' => 'ok', 'title' => 'Heart', 'creator' => 'Wapcaplet', 'license' => 'by-sa', 'license_version' => '3.0', 'url' => 'https://93.184.216.34/heart.jpg', 'thumbnail' => 'https://api.openverse.org/v1/images/ok/thumb/', 'foreign_landing_url' => 'https://commons.wikimedia.org/x'],
+        ]];
+    }
+
+    /** Google Images through Serper; public IPs as hosts, so the private-address guard needs no DNS. */
+    private function serper(): array
+    {
+        return ['images' => [
+            ['title' => 'C++ classes and objects', 'imageUrl' => 'https://93.184.216.34/cpp-class.png', 'thumbnailUrl' => 'https://93.184.216.35/thumb-cpp.jpg', 'link' => 'https://www.geeksforgeeks.org/cpp-classes', 'domain' => 'www.geeksforgeeks.org'],
+            ['title' => 'Local file', 'imageUrl' => 'file:///etc/passwd', 'thumbnailUrl' => 'https://93.184.216.35/x.jpg', 'link' => 'https://evil.example/x'],
+            ['title' => 'Inside', 'imageUrl' => 'http://169.254.169.254/latest/meta-data.jpg', 'thumbnailUrl' => 'https://127.0.0.1/thumb.jpg', 'link' => 'https://evil.example/y', 'domain' => 'evil.example'],
         ]];
     }
 
@@ -77,7 +89,7 @@ class FigurePictureTest extends TestCase
         $teacher = User::factory()->create();
         Http::fake([
             'api.openverse.org/v1/images/*' => Http::response($this->openverse()),
-            'img.example/heart.jpg' => Http::response($this->jpeg(1200, 900), 200, ['Content-Type' => 'image/jpeg']),
+            '93.184.216.34/heart.jpg' => Http::response($this->jpeg(1200, 900), 200, ['Content-Type' => 'image/jpeg']),
         ]);
 
         $results = $this->actingAs($teacher, 'sanctum')->getJson('/api/figures/pictures/search?q=heart')->assertOk()->json();
@@ -97,7 +109,7 @@ class FigurePictureTest extends TestCase
         config(['services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
         Http::fake([
             'api.openverse.org/v1/images/*' => Http::response($this->openverse()),
-            'img.example/heart.jpg' => Http::response($this->jpeg(900, 900), 200, ['Content-Type' => 'image/jpeg']),
+            '93.184.216.34/heart.jpg' => Http::response($this->jpeg(900, 900), 200, ['Content-Type' => 'image/jpeg']),
             'openrouter.example/*' => Http::response(['choices' => [['message' => ['content' => '{"index": 0}']]]]),
         ]);
 
@@ -153,5 +165,105 @@ class FigurePictureTest extends TestCase
         FigurePictures::search('kidney');
         Http::assertSent(fn ($r) => str_contains($r->url(), '/v1/images/') && $r->header('Authorization') === []);
         Http::assertSentCount(3);                                         // the refusal is remembered: one token request
+    }
+
+    public function test_with_a_serper_key_search_is_google_images_credited_by_site(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        $teacher = User::factory()->create();
+        Http::fake(['google.serper.dev/images' => Http::response($this->serper())]);
+
+        $results = $this->actingAs($teacher, 'sanctum')->getJson('/api/figures/pictures/search?q='.urlencode('C++ class'))->assertOk()->json();
+
+        $this->assertCount(2, $results);                                  // the file: URL is dropped
+        $this->assertStringStartsWith('g', $results[0]['id']);
+        $this->assertSame('https://93.184.216.35/thumb-cpp.jpg', $results[0]['preview']);
+        $this->assertSame(['author' => 'geeksforgeeks.org', 'source_url' => 'https://www.geeksforgeeks.org/cpp-classes'], $results[0]['credit']);
+        Http::assertSent(fn ($r) => $r->url() === 'https://google.serper.dev/images' && $r->method() === 'POST'
+            && $r->header('X-API-KEY') === ['sk'] && $r['q'] === 'C++ class' && $r['num'] === 20 && ! isset($r['gl']));
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'openverse'));
+    }
+
+    public function test_azerbaijani_and_russian_queries_search_their_market(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        Http::fake(['google.serper.dev/images' => Http::response(['images' => []])]);
+
+        FigurePictures::search('insan ürəyi');
+        FigurePictures::search('сердце человека');
+
+        Http::assertSent(fn ($r) => $r['q'] === 'insan ürəyi' && $r['gl'] === 'az' && $r['hl'] === 'az');
+        Http::assertSent(fn ($r) => $r['q'] === 'сердце человека' && $r['hl'] === 'ru' && ! isset($r['gl']));
+    }
+
+    public function test_import_downloads_the_original_as_a_browser_would(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        $teacher = User::factory()->create();
+        Http::fake([
+            'google.serper.dev/images' => Http::response($this->serper()),
+            '93.184.216.34/cpp-class.png' => Http::response($this->jpeg(1200, 900), 200, ['Content-Type' => 'application/octet-stream']),
+        ]);
+        $id = $this->actingAs($teacher, 'sanctum')->getJson('/api/figures/pictures/search?q=cpp')->json('0.id');
+
+        $figure = $this->postJson('/api/figures/pictures/import', ['id' => $id])->assertOk()->json();
+
+        $this->assertSame([1200, 900], [$figure['width'], $figure['height']]);
+        $this->assertSame('geeksforgeeks.org', $figure['credit']['author']);
+        $this->assertArrayNotHasKey('license', $figure['credit']);
+        $this->assertNotNull(FigureSpec::clean($figure));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'cpp-class.png')
+            && str_starts_with($r->header('User-Agent')[0] ?? '', 'Mozilla/5.0')
+            && $r->header('Referer') === ['https://www.geeksforgeeks.org/cpp-classes']);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'thumb-cpp'));
+    }
+
+    public function test_a_refused_original_falls_back_to_the_thumbnail(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        Http::fake([
+            'google.serper.dev/images' => Http::response($this->serper()),
+            '93.184.216.34/cpp-class.png' => Http::response('hotlinking forbidden', 403, ['Content-Type' => 'text/html']),
+            '93.184.216.35/thumb-cpp.jpg' => Http::response($this->jpeg(200, 150), 200, ['Content-Type' => 'image/jpeg']),
+        ]);
+
+        $stored = FigurePictures::import(FigurePictures::search('cpp')[0]);
+
+        $this->assertSame([200, 150], [$stored['width'], $stored['height']]);
+    }
+
+    public function test_nothing_is_fetched_from_a_private_address(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        $teacher = User::factory()->create();
+        Http::fake(['google.serper.dev/images' => Http::response($this->serper()), '*' => Http::response($this->jpeg(100, 100), 200, ['Content-Type' => 'image/jpeg'])]);
+        $results = $this->actingAs($teacher, 'sanctum')->getJson('/api/figures/pictures/search?q=x')->json();
+
+        $this->postJson('/api/figures/pictures/import', ['id' => $results[1]['id']])->assertStatus(422);
+
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '169.254.169.254') || str_contains($r->url(), '127.0.0.1'));
+        $this->assertFalse(FigurePictures::publicUrl('http://localhost/x.jpg'));
+        $this->assertFalse(FigurePictures::publicUrl('http://10.0.0.5/x.jpg'));
+        $this->assertFalse(FigurePictures::publicUrl('http://[::1]/x.jpg'));
+        $this->assertFalse(FigurePictures::publicUrl('ftp://93.184.216.34/x.jpg'));
+        $this->assertFalse(FigurePictures::publicUrl('http://user@93.184.216.34/x.jpg'));
+        $this->assertTrue(FigurePictures::publicUrl('https://93.184.216.34/x.jpg'));
+    }
+
+    public function test_the_model_picks_among_web_results_when_the_key_is_set(): void
+    {
+        config(['services.serper.key' => 'sk', 'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
+        Http::fake([
+            'google.serper.dev/images' => Http::response($this->serper()),
+            '93.184.216.34/cpp-class.png' => Http::response($this->jpeg(900, 600), 200, ['Content-Type' => 'image/png']),
+            'openrouter.example/*' => Http::response(['choices' => [['message' => ['content' => '{"index": 0}']]]]),
+        ]);
+
+        $figure = FigurePictures::find('C++ class diagram', 'Sinif', app(OpenRouterService::class));
+
+        $this->assertSame('image', $figure['kind']);
+        $this->assertSame('geeksforgeeks.org', $figure['credit']['author']);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'openrouter') && str_contains(json_encode($r->data()), 'thumb-cpp.jpg'));
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'openverse'));
     }
 }

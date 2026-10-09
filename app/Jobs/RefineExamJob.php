@@ -63,24 +63,7 @@ class RefineExamJob implements ShouldQueue
         }
 
         // Pictures in the text go to the model as [[picture N]] markers and come back from them.
-        $inline = [];
-        $current = $set->questions->values()->map(function ($q, $i) use (&$inline) {
-            return [
-                'type' => $q->type,
-                'prompt' => InlinePictures::aside((string) $q->prompt, $inline[$i]['prompt']),
-                'passage' => $q->passage ?? '',
-                'figures' => OpenRouterService::figuresForModel($q->figure, $q->option_figures, $q->answer_figure),
-                'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
-                'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
-                'answer' => $q->answer ?? '',
-                'accept' => $q->meta['accept'] ?? [],
-                'explanation' => InlinePictures::aside((string) ($q->explanation ?? ''), $inline[$i]['explanation']),
-                'bloom' => $q->meta['bloom'] ?? '',
-                'difficulty' => $q->meta['difficulty'] ?? '',
-                'skill' => $q->meta['skill'] ?? '',
-                'points' => $q->points,
-            ];
-        })->all();
+        $current = OpenRouterService::questionsForModel($set->questions, false, $inline);
 
         if ($current === []) {
             $this->giveUp($set, 'This exam has no questions to refine.');
@@ -95,6 +78,7 @@ class RefineExamJob implements ShouldQueue
                 'subject' => $set->subject,
                 'grade' => $set->grade,
                 'curriculum' => $set->curriculum,
+                'exam' => $set->exam,
                 'difficulty' => $set->difficulty,
             ]);
         } catch (Throwable $e) {

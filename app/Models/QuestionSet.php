@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'subject',
     'grade',
     'curriculum',
+    'exam',
     'assessment_type',
     'difficulty',
     'blueprint',
