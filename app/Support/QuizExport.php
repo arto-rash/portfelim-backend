@@ -57,13 +57,13 @@ final class QuizExport
         }
 
         $writer->addNewSheetAndMakeItCurrent()->setName(mb_substr($h('questions'), 0, 31));
-        $writer->addRow(Row::fromValues([$h('variant'), '№', $h('question'), $h('points'), $h('correct'), $h('blank'), $h('trap'), $h('discrimination'), $h('note')], $bold));
+        $writer->addRow(Row::fromValues([$h('variant'), '№', $h('question'), $h('points'), $h('correct'), $h('blank'), $h('trap'), $h('note')], $bold));
         foreach ($analysis['variants'] as $v) {
             foreach ($v['questions'] as $i => $q) {
                 $trap = $q['trap'] !== null ? chr(65 + $q['trap']).') '.self::plain((string) ($q['options'][$q['trap']] ?? '')) : '';
                 $writer->addRow(Row::fromValues([
                     $v['variant_number'], $i + 1, self::plain($q['prompt']), $q['points'],
-                    $q['correct'] ?? '', $q['blank'], $trap, $q['discrimination'] ?? '',
+                    $q['correct'] ?? '', $q['blank'], $trap,
                     implode(', ', array_map(fn ($f) => $h("flag_$f"), $q['flags'])),
                 ]));
             }

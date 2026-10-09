@@ -145,6 +145,6 @@ class QuizAnalysisTest extends TestCase
         $this->assertEquals([1, 1, 0, 2], array_slice($first, 4, 4), 'points per question, the open one graded');
         $this->assertCount(5, $sheets['Suallar']);
         $this->assertStringContainsString('2/5', $sheets['Suallar'][2][6]);
-        $this->assertStringContainsString('yoxlayın', $sheets['Suallar'][3][8]);
+        $this->assertStringContainsString('yoxlayın', $sheets['Suallar'][3][7]);
     }
 }
