@@ -170,6 +170,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // The question bank: every question the teacher made, reused by copying.
         Route::get('/question-bank', [QuestionBankController::class, 'index']);
         Route::get('/question-bank/facets', [QuestionBankController::class, 'facets']);
+        Route::get('/question-bank/tests', [QuestionBankController::class, 'tests']);
         Route::post('/question-bank/new-set', [QuestionBankController::class, 'newSet']);
         Route::post('/question-sets/{id}/add-questions', [QuestionBankController::class, 'addTo']);
 

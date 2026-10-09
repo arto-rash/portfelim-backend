@@ -34,8 +34,17 @@ class QuestionBankController extends Controller
             'skill' => ['nullable', 'string', 'max:200'],
             'figure' => ['nullable', 'boolean'],
             'exclude_set' => ['nullable', 'integer'],
+            'set' => ['nullable', 'integer'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
+
+        // One test's questions, as they stand in it.
+        if (! empty($data['set'])) {
+            $questions = $this->mine($request)->where('questions.question_set_id', $data['set'])->reorder('questions.position')->get();
+            $questions->each->makeHidden(['search']);
+
+            return response()->json(['data' => $questions, 'current_page' => 1, 'last_page' => 1, 'per_page' => $questions->count(), 'total' => $questions->count()]);
+        }
 
         $query = $this->mine($request)
             ->with('questionSet:id,title,subject,grade,variant_number,group_id,purpose,created_at')
@@ -77,6 +86,25 @@ class QuestionBankController extends Controller
         $page->getCollection()->each->makeHidden(['search']);
 
         return response()->json($page);
+    }
+
+    /**
+     * The teacher's finished tests to browse the bank by, newest first, each
+     * with its subject and how many questions it holds.
+     */
+    public function tests(Request $request): JsonResponse
+    {
+        $data = $request->validate(['subject' => ['nullable', 'string', 'max:100'], 'exclude_set' => ['nullable', 'integer']]);
+        $sets = $request->user()->questionSets()
+            ->where('status', 'completed')
+            ->when($data['subject'] ?? null, fn ($q, $s) => $q->where('subject', $s))
+            ->when($data['exclude_set'] ?? null, fn ($q, $id) => $q->where('id', '!=', $id))
+            ->withCount('questions')
+            ->has('questions')
+            ->latest()
+            ->get(['id', 'title', 'subject', 'grade', 'variant_number', 'group_id', 'created_at']);
+
+        return response()->json($sets);
     }
 
     /** What the filters can offer: the teacher's subjects, grades and skills. */

@@ -126,4 +126,15 @@ class QuestionBankTest extends TestCase
             ->postJson('/api/question-bank/new-set', ['title' => 'X', 'question_ids' => [$theirs->id]])
             ->assertNotFound();
     }
+
+    public function test_the_bank_is_browsed_test_by_test(): void
+    {
+        $tests = $this->actingAs($this->teacher, 'sanctum')->getJson('/api/question-bank/tests')->assertOk()->json();
+        $this->assertEqualsCanonicalizing(['Kvadrat tənliklər', 'Azərbaycan çayları'], array_column($tests, 'title'), 'empty and other teachers\' tests left out');
+        $this->assertSame(['Kvadrat tənliklər'], array_column($this->getJson('/api/question-bank/tests?subject=Riyaziyyat')->json(), 'title'));
+        $this->assertSame([], $this->getJson("/api/question-bank/tests?subject=Riyaziyyat&exclude_set={$this->algebra->id}")->json());
+
+        $one = $this->bank(['set' => $this->algebra->id]);
+        $this->assertSame(['Tənliyin əsas köklərini tapın: $x^2 - 4 = 0$', 'Diskriminantı izah edin.'], array_column($one['data'], 'prompt'));
+    }
 }
