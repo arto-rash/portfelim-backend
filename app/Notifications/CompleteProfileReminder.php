@@ -28,13 +28,13 @@ class CompleteProfileReminder extends Notification implements ShouldQueue
     public function toMail(User $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Müəllimlər Günü hədiyyəsi: AI alətləri ömürlük pulsuz')
-            ->greeting('Salam, '.$notifiable->name.'!')
-            ->line('Müəllimlər Gününüz mübarək!')
-            ->line('Jabish-də profil yaradan ilk 25 müəllimə AI alətləri ömürlük pulsuzdur. Hesabınız artıq var — profilinizi tamamlamağınız kifayətdir.')
-            ->line("Hazırda {$this->spotsLeft} yer qalıb.")
+            ->subject("{$notifiable->name}, profiliniz sizi gözləyir 🎁")
+            ->greeting('Salam, '.$notifiable->name.'! 👋')
+            ->line('Jabish-də hesabınızı görürük, amma profiliniz hələ dərc olunmayıb — tamamlamağa cəmi bir neçə dəqiqə qalıb.')
+            ->line("Xatırladırıq: profilini dərc edən ilk 25 müəllimə AI alətləri ömürlük pulsuzdur. Hazırda cəmi {$this->spotsLeft} yer qalıb.")
+            ->line('Bu arada yeniliklərimiz də var ✨ İmtahanlarınıza qrafiklər, həndəsi fiqurlar, fizika çertyojları (qüvvələr, linzalar, elektrik dövrələri), diaqramlar, cədvəllər və şəkillər əlavə edə bilərsiniz — AI bunları özü də hazırlaya bilir.')
             ->action('Profilimi tamamla', EmailVerificationController::appUrl().'/onboarding')
-            ->line('Bir neçə dəqiqə çəkir: fənlər, qiymət və əlaqə nömrəsi.')
-            ->salutation('Jabish komandası');
+            ->line('Fənlər, qiymət və əlaqə nömrəsi — bu qədər. Sualınız olsa, məmnuniyyətlə kömək edərik.')
+            ->salutation('Hörmətlə, Jabish komandası');
     }
 }

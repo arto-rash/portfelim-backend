@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
  */
 class FoundingRemindCommand extends Command
 {
-    protected $signature = 'founding:remind {--dry-run : List recipients, send nothing}';
+    protected $signature = 'founding:remind {--dry-run : List recipients, send nothing} {--except= : Comma-separated user ids to leave out (reached another way, or not real)}';
 
     protected $description = 'Email teachers with an unpublished profile about the founding-teacher offer';
 
@@ -33,7 +33,8 @@ class FoundingRemindCommand extends Command
             ->whereDoesntHave('teacherProfile', fn ($q) => $q->where('is_public', true))
             ->orderBy('id')
             ->get()
-            ->filter(fn (User $u) => FoundingMembers::eligible($u));
+            ->filter(fn (User $u) => FoundingMembers::eligible($u))
+            ->reject(fn (User $u) => in_array($u->id, array_map('intval', array_filter(explode(',', (string) $this->option('except')))), true));
 
         foreach ($recipients as $user) {
             if (! $this->option('dry-run')) {
