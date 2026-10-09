@@ -110,12 +110,11 @@ class QuestionBankTest extends TestCase
 
     public function test_each_question_shows_once_and_not_what_the_test_already_has(): void
     {
-        $this->actingAs($this->teacher, 'sanctum')->postJson("/api/question-sets/{$this->algebra->id}/copy")->assertCreated();
-        $this->assertSame(3, $this->bank()['total'], 'a copied test adds no repeats');
+        // A repeat of a question (the same text in another test) shows once.
+        $this->algebra->questions()->create(['type' => 'mcq', 'position' => 3, 'prompt' => 'Ən uzun çay hansıdır?', 'options' => ['Kür', 'Araz', 'Samur'], 'answer' => 'Kür', 'points' => 1]);
+        $this->assertSame(3, $this->bank()['total'], 'repeats show once');
         $this->assertSame(3, $this->actingAs($this->teacher, 'sanctum')->getJson('/api/question-bank/facets')->json('total'));
 
-        $river = $this->geography->questions()->first();
-        $this->postJson("/api/question-sets/{$this->algebra->id}/add-questions", ['question_ids' => [$river->id]])->assertOk();
         $into = $this->bank(['exclude_set' => $this->algebra->id]);
         $this->assertSame(0, $into['total'], 'the test already has all three');
     }
@@ -126,19 +125,5 @@ class QuestionBankTest extends TestCase
         $this->actingAs($this->teacher, 'sanctum')
             ->postJson('/api/question-bank/new-set', ['title' => 'X', 'question_ids' => [$theirs->id]])
             ->assertNotFound();
-    }
-
-    public function test_a_whole_test_is_copied_with_its_variants(): void
-    {
-        $copy = $this->actingAs($this->teacher, 'sanctum')->withHeader('Accept-Language', 'az')
-            ->postJson("/api/question-sets/{$this->algebra->id}/copy")
-            ->assertCreated()->json();
-
-        $this->assertSame('Kvadrat tənliklər (nüsxə)', $copy['title']);
-        $this->assertNotSame($this->algebra->group_id, $copy['group_id']);
-        $this->assertSame(2, QuestionSet::where('group_id', $copy['group_id'])->count());
-        $this->assertCount(2, $copy['questions']);
-        $this->assertSame(['v' => 1, 'kind' => 'graph'], $copy['questions'][0]['figure']);
-        $this->assertSame(2, $this->algebra->questions()->count(), 'the original is untouched');
     }
 }

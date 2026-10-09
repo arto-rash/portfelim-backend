@@ -186,5 +186,4 @@ return [
         'gunorta' => 'День',
         'axsam' => 'Вечер',
     ],
-    'copy_of' => ':title (копия)',
 ];

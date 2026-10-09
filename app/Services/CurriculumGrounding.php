@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CurriculumBook;
+use App\Models\CurriculumChapter;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -200,7 +201,7 @@ class CurriculumGrounding
      * Assemble matched chapter rows into the bounded context payload — cap the
      * count to max_chapters and total text to context_char_cap.
      *
-     * @param  iterable<int, \App\Models\CurriculumChapter>  $chapters
+     * @param  iterable<int, CurriculumChapter>  $chapters
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
     private function capChapters(iterable $chapters): array

@@ -144,31 +144,6 @@ class QuestionBankController extends Controller
         return response()->json($set->fresh()->load('questions'), 201);
     }
 
-    /** A copy of a whole test, every variant, to change without touching the original. */
-    public function copySet(Request $request, int $id): JsonResponse
-    {
-        $source = $request->user()->questionSets()->findOrFail($id);
-        $variants = $request->user()->questionSets()->where('group_id', $source->group_id)->with(['questions', 'documents'])->orderBy('variant_number')->get();
-        $group = (string) Str::uuid();
-
-        $copies = DB::transaction(fn () => $variants->map(function (QuestionSet $v) use ($group) {
-            $copy = $v->replicate(['previous_questions', 'refine_instruction']);
-            $copy->group_id = $group;
-            $copy->title = trans('teaching.copy_of', ['title' => $v->title]);
-            $copy->save();
-            $copy->documents()->sync($v->documents->pluck('id'));
-            foreach ($v->questions as $q) {
-                $this->copy($q, $copy, $q->position, keepSource: false);
-            }
-
-            return $copy;
-        }));
-
-        $mine = $copies->firstWhere('variant_number', $source->variant_number) ?? $copies->first();
-
-        return response()->json($mine->load('questions'), 201);
-    }
-
     /** The teacher's questions in finished tests. */
     private function mine(Request $request): Builder
     {
@@ -196,14 +171,12 @@ class QuestionBankController extends Controller
         return collect($ids)->unique()->map(fn ($id) => $found->get($id))->filter()->values();
     }
 
-    private function copy(Question $q, QuestionSet $into, int $position, bool $keepSource = true): Question
+    private function copy(Question $q, QuestionSet $into, int $position): Question
     {
         $copy = $q->replicate(['search']);
         $copy->question_set_id = $into->id;
         $copy->position = $position;
-        if ($keepSource) {
-            $copy->meta = [...($q->meta ?? []), 'source_question_id' => $q->id];
-        }
+        $copy->meta = [...($q->meta ?? []), 'source_question_id' => $q->id];
         $copy->save();
 
         return $copy;

@@ -21,9 +21,4 @@ return [
         'note' => 'Note', 'flag_hard' => 'hard', 'flag_easy' => 'easy', 'flag_suspicious' => 'check: strong students got it wrong',
         'file' => 'results',
     ],
-    'paper' => [
-        'sheets_file' => 'answer-sheets',
-        'unknown_sheet' => 'This sheet is not from this exam.',
-        'online_closed' => 'This exam is written on paper.',
-    ],
 ];

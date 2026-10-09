@@ -71,8 +71,7 @@ class PublicQuizController extends Controller
         ]);
         $device = $data['device'] ?? null;
 
-        // Gate order: paper → closed → expired → not yet open → audience.
-        abort_if($quiz->paper, 403, trans('quiz.paper.online_closed'));
+        // Gate order: closed → expired → not yet open → audience.
         abort_unless($quiz->is_open, 403, trans('quiz.closed'));
         abort_if($quiz->isExpired(), 403, trans('quiz.expired'));
         abort_if($quiz->isNotYetOpen(), 403, trans('quiz.not_yet_open'));

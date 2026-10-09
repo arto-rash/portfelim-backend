@@ -131,8 +131,6 @@ class QuizController extends Controller
             'max_score' => $submission->max_score,
             'submitted_at' => $submission->submitted_at,
             'started_at' => $submission->created_at,
-            // A paper sheet's straightened photos, by page (PaperController::image).
-            'scan_pages' => array_map('intval', array_keys($submission->scan_read['images'] ?? [])),
             'integrity' => $submission->integrity,
             'ai_grade_status' => $submission->ai_grade_status,
             'questions' => $questions,

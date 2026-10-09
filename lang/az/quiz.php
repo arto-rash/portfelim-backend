@@ -21,9 +21,4 @@ return [
         'note' => 'Qeyd', 'flag_hard' => 'çətin', 'flag_easy' => 'asan', 'flag_suspicious' => 'yoxlayın: güclülər səhv edib',
         'file' => 'netice',
     ],
-    'paper' => [
-        'sheets_file' => 'cavab-vereqleri',
-        'unknown_sheet' => 'Bu vərəq bu imtahana aid deyil.',
-        'online_closed' => 'Bu imtahan kağız üzərində yazılır.',
-    ],
 ];

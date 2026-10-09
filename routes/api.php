@@ -21,7 +21,6 @@ use App\Http\Controllers\Api\LessonController;
 use App\Http\Controllers\Api\MaterialController;
 use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\OrgInviteController;
-use App\Http\Controllers\Api\PaperController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PremiumController;
 use App\Http\Controllers\Api\ProfileController;
@@ -173,7 +172,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/question-bank/facets', [QuestionBankController::class, 'facets']);
         Route::post('/question-bank/new-set', [QuestionBankController::class, 'newSet']);
         Route::post('/question-sets/{id}/add-questions', [QuestionBankController::class, 'addTo']);
-        Route::post('/question-sets/{id}/copy', [QuestionBankController::class, 'copySet']);
 
         Route::get('/question-sets/{id}/pdf/test', [PdfController::class, 'test']);
         Route::get('/question-sets/{id}/pdf/answers', [PdfController::class, 'answers']);
@@ -184,12 +182,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/groups/{group}/download/{format}', [GroupController::class, 'download']);
 
         Route::post('/groups/{group}/share', [QuizController::class, 'share']);
-        // Paper exams: printed answer sheets, read back by a phone.
-        Route::post('/groups/{group}/paper', [PaperController::class, 'store']);
-        Route::get('/paper/{id}', [PaperController::class, 'show']);
-        Route::get('/paper/{id}/sheets', [PaperController::class, 'sheets']);
-        Route::post('/paper/{id}/scans', [PaperController::class, 'scan'])->middleware('throttle:120,1');
-        Route::get('/paper/{id}/scans/{submission}/{page}', [PaperController::class, 'image']);
         Route::get('/quizzes', [QuizController::class, 'index']);
         Route::get('/quizzes/{id}', [QuizController::class, 'results']);
         Route::get('/quizzes/{id}/analysis', [QuizController::class, 'analysis']);

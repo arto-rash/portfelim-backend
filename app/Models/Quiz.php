@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'user_id', 'group_id', 'classroom_id', 'kind', 'title', 'code',
     'password_required', 'is_open', 'opens_at', 'expires_at', 'duration_minutes',
-    'show_results', 'ai_grading', 'shuffle_options', 'shuffle_questions', 'one_attempt', 'fullscreen', 'paper',
+    'show_results', 'ai_grading', 'shuffle_options', 'shuffle_questions', 'one_attempt', 'fullscreen',
 ])]
 class Quiz extends Model
 {
@@ -29,7 +29,6 @@ class Quiz extends Model
             'shuffle_questions' => 'boolean',
             'one_attempt' => 'boolean',
             'fullscreen' => 'boolean',
-            'paper' => 'boolean',
             'opens_at' => 'datetime',
             'expires_at' => 'datetime',
             'duration_minutes' => 'integer',
@@ -67,12 +66,6 @@ class Quiz extends Model
     public function classroom(): BelongsTo
     {
         return $this->belongsTo(Classroom::class);
-    }
-
-    /** A paper exam's printed answer sheets. */
-    public function sheets(): HasMany
-    {
-        return $this->hasMany(AnswerSheet::class);
     }
 
     public function submissions(): HasMany

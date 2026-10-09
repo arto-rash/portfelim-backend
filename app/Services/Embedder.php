@@ -21,7 +21,7 @@ class Embedder
     /**
      * @param  array<int, string>  $texts
      * @param  string  $kind  "query" (short topic) | "document" (chapter text)
-     * @return array<int, array<int, float>>  one vector per input, in order
+     * @return array<int, array<int, float>> one vector per input, in order
      */
     public function embed(array $texts, string $kind = 'query'): array
     {

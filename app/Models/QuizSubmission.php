@@ -23,9 +23,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'layout',
     'integrity',
     'device',
-    'answer_sheet_id',
-    'scan_path',
-    'scan_read',
 ])]
 class QuizSubmission extends Model
 {
@@ -47,7 +44,6 @@ class QuizSubmission extends Model
             'submitted_at' => 'datetime',
             'layout' => 'array',
             'integrity' => 'array',
-            'scan_read' => 'array',
         ];
     }
 
