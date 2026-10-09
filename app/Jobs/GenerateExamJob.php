@@ -67,8 +67,11 @@ class GenerateExamJob implements ShouldQueue
 
         // Official-curriculum grounding: attach the grade+subject topic list and
         // matching lesson excerpts when a textbook exists and the teacher kept it on.
+        // A standardized exam brings its own format instead, so it is never
+        // grounded in a school textbook.
+        $exam = $set->exam ? config('exams.'.$set->exam) : null;
         $curriculumContext = null;
-        if (($blueprint['use_curriculum'] ?? true) && $set->subject && $set->grade && $set->curriculum) {
+        if (! $exam && ($blueprint['use_curriculum'] ?? true) && $set->subject && $set->grade && $set->curriculum) {
             $grounding = app(CurriculumGrounding::class);
             $subjectKey = $grounding->subjectKeyFor($set->subject);
             // Prefer the textbook edition in the requested test language.
@@ -80,12 +83,15 @@ class GenerateExamJob implements ShouldQueue
 
         // Style exemplars: attach a few real Azerbaijani exam questions in this
         // subject so the model mirrors authentic phrasing/difficulty (not copied).
+        // Only for school tests and Azerbaijani exams: an IELTS or SAT item
+        // modelled on a DİM question would teach the wrong format.
         $exemplars = [];
-        if (config('exemplars.enabled', true) && $set->subject) {
+        if (config('exemplars.enabled', true) && $set->subject && (! $exam || ! empty($exam['local']))) {
             $bank = app(ExemplarBank::class);
+            $grade = $set->grade ?: ($exam['grade'] ?? null);
             $exemplars = $bank->examplesFor(
                 $bank->subjectKeyFor($set->subject),
-                $set->grade ? (int) $set->grade : null,
+                $grade ? (int) $grade : null,
                 trim($topic.' '.($set->instructions ?? '')),
                 array_keys($counts),
                 (int) config('exemplars.max', 3),
@@ -107,12 +113,14 @@ class GenerateExamJob implements ShouldQueue
             'subject' => $set->subject,
             'grade' => $set->grade,
             'curriculum' => $set->curriculum,
+            'exam' => $set->exam,
             'assessment_type' => $set->assessment_type,
             'difficulty' => $set->difficulty,
             'topic' => $set->title,
             'instructions' => $set->instructions,
             'curriculum_context' => $curriculumContext,
             'exemplars' => $exemplars,
+            'reference' => $this->references($set, $blueprint['reference_set_ids'] ?? []),
         ];
 
         try {
@@ -185,6 +193,42 @@ class GenerateExamJob implements ShouldQueue
     }
 
     /**
+     * The teacher's own earlier tests this one is modelled on, as the model
+     * reads them. Ownership is checked again — the ids were checked when the
+     * set was made, but the job trusts nothing it did not load itself. The
+     * ~12k-character budget is shared, so three references weigh no more
+     * than one.
+     *
+     * @param  list<int>  $ids
+     * @return list<array<string, mixed>>
+     */
+    private function references(QuestionSet $set, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $refs = QuestionSet::with('questions')
+            ->where('user_id', $set->user_id)
+            ->where('status', QuestionSet::STATUS_COMPLETED)
+            ->whereKeyNot($set->id)
+            ->whereIn('id', $ids)
+            ->get()
+            ->filter(fn (QuestionSet $r) => $r->questions->isNotEmpty())
+            ->values();
+        $budget = intdiv(12000, max(1, $refs->count()));
+
+        return $refs->map(fn (QuestionSet $r) => array_filter([
+            'title' => $r->title,
+            'subject' => $r->subject,
+            'grade' => $r->grade,
+            'exam' => $r->exam ? (config('exams.'.$r->exam.'.name') ?? $r->exam) : null,
+            'language' => $r->language,
+            'counts' => array_count_values($r->questions->pluck('type')->all()),
+            'questions' => OpenRouterService::questionsForModel($r->questions, true, budget: $budget),
+        ]))->all();
+    }
+
+    /**
      * Hold the generated questions to the decided mix. The model can return
      * more of a type than asked (the extras go, keeping the first ones) or
      * fewer — including questions normalisation dropped as malformed. A
@@ -197,7 +241,7 @@ class GenerateExamJob implements ShouldQueue
      */
     /**
      * Each question's figures made ready: a requested picture found
-     * (FigurePictures::find: openly licensed, picked by the model, never one
+     * (FigurePictures::find: a web search, picked by the model, never one
      * that shows the answer, copied to our storage); a construction missing
      * what its problem names completed; whatever the renderer cannot draw
      * dropped, the rest cached for the PDF on the way. Safe to run again on

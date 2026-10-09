@@ -19,6 +19,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class QuestionSetController extends Controller
@@ -61,6 +62,8 @@ class QuestionSetController extends Controller
             'subject' => ['nullable', 'string', 'max:100'],
             'grade' => ['nullable', 'string', 'max:50'],
             'curriculum' => ['nullable', 'string', 'max:100'],
+            // A standardized exam (config/exams.php) instead of a school grade.
+            'exam' => ['nullable', 'string', Rule::in(array_keys(config('exams')))],
             'assessment_type' => ['nullable', 'in:'.implode(',', QuestionSet::ASSESSMENT_TYPES)],
             'difficulty' => ['nullable', 'in:'.implode(',', QuestionSet::DIFFICULTIES)],
             'counts' => ['nullable', 'array'],
@@ -78,6 +81,11 @@ class QuestionSetController extends Controller
             'use_curriculum' => ['nullable', 'boolean'],
             'instructions' => ['nullable', 'string', 'max:5000'],
             'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
+            // The teacher's own finished tests to model this one on ("like my X, but…").
+            'reference_set_ids' => ['nullable', 'array', 'max:3'],
+            'reference_set_ids.*' => ['integer', 'distinct', Rule::exists('question_sets', 'id')
+                ->where('user_id', $request->user()->id)
+                ->where('status', QuestionSet::STATUS_COMPLETED)],
             'document_ids' => ['nullable', 'array', 'max:20'],
             'document_ids.*' => ['integer'],
             'files' => ['nullable', 'array', 'max:20'],
@@ -158,6 +166,7 @@ class QuestionSetController extends Controller
             'passage_count' => $passageCount,
             // Default ON; only stored as false when the teacher turned it off.
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
+            'reference_set_ids' => array_values(array_map('intval', $data['reference_set_ids'] ?? [])),
         ], fn ($v) => $v !== null && $v !== []);
 
         $user = $request->user();
@@ -230,7 +239,9 @@ class QuestionSetController extends Controller
                     'purpose' => $data['purpose'] ?? QuestionSet::PURPOSE_EXAM,
                     'subject' => $data['subject'] ?? null,
                     'grade' => $data['grade'] ?? null,
-                    'curriculum' => $data['curriculum'] ?? null,
+                    // An exam brings its own format, so no school curriculum rides along.
+                    'curriculum' => empty($data['exam']) ? ($data['curriculum'] ?? null) : null,
+                    'exam' => $data['exam'] ?? null,
                     'assessment_type' => $data['assessment_type'] ?? null,
                     'difficulty' => $data['difficulty'] ?? null,
                     'blueprint' => $blueprint,

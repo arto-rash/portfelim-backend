@@ -11,8 +11,8 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Pictures for question figures: a teacher's upload, a search among
- * openly-licensed images, and importing one of the results — plus the
+ * Pictures for question figures: a teacher's upload, a web image search,
+ * and importing one of the results — plus the
  * public address the quiz shows them from.
  */
 class FigurePictureController extends Controller

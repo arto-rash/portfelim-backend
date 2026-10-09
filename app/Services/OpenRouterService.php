@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Document;
+use App\Models\Question;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureSpec;
+use App\Support\InlinePictures;
 use App\Support\MapUnits;
 use App\Support\PhysicsScene;
 use Illuminate\Http\Client\ConnectionException;
@@ -13,6 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -233,9 +236,10 @@ class OpenRouterService
                     ]],
                     'rivers' => ['type' => 'boolean'],
                     'lakes' => ['type' => 'boolean'],
+                    'borders' => ['type' => 'boolean'],
                     'lang' => ['type' => 'string', 'enum' => ['az', 'ru', 'en']],
                 ],
-                'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'rivers', 'lakes', 'lang'],
+                'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'rivers', 'lakes', 'borders', 'lang'],
             ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
@@ -330,7 +334,8 @@ class OpenRouterService
         .'number is…"; "markers" cities or points by "lon", "lat" ("capital", "city" or "point") – anything that is not '
         .'a country or region (a mountain range, a lowland, a sea, a lake, a river, a city) is pointed at by a marker of '
         .'kind "point" at its place, labelled with its number or letter, which is drawn as a numbered circle; "names" '
-        .'true to print the units\' names; "rivers", "lakes"; "lang" the language of the test. Number each map from 1. '
+        .'true to print the units\' names; "rivers", "lakes"; "borders" true, false only to show the land without '
+        .'borders between countries or regions; "lang" the language of the test. Number each map from 1. '
         .'Every number or letter the question mentions is on its map. Never print, highlight with a name or mark by '
         .'its label what the student must name: ask about a numbered place or a marker labelled with a letter on a '
         .'map without names, and keep the answer to the answer. '
@@ -357,8 +362,8 @@ class OpenRouterService
         .'the value axis in "ylabel" with its unit ("Ağciyər həcmi, l") and the categories in "xlabel" when useful. '
         .'For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
-        .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for an '
-        .'openly licensed photo or diagram ("human heart diagram", "volcano eruption"); the picture is found for you, '
+        .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for a '
+        .'web image search, the subject itself ("human heart diagram", "volcano eruption"); the picture is found for you, '
         .'so write the question so that any typical picture of that subject fits it. Never ask for a picture of the '
         .'answer itself: "which organ is this?" can show a heart, "which organ pumps the blood?" cannot. Leave the '
         .'unused parts of '
@@ -382,6 +387,7 @@ class OpenRouterService
      *   instructions: string — teacher's free-text extras
      *   curriculum_context: array{toc, chapters} — official-curriculum grounding
      *   exemplars: array — real exam questions to imitate in style (never copy)
+     *   reference: array — the teacher's own earlier tests to model this one on (never copy)
      *
      * @param  Collection<int, Document>  $documents
      * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
@@ -577,6 +583,14 @@ class OpenRouterService
             if (! empty($spec[$key])) {
                 $context[] = "{$label}: {$spec[$key]}";
             }
+        }
+        // A test written for a standardized exam stays in that exam's format
+        // through every revision, including the questions the teacher adds.
+        if ($exam = self::exam($spec)) {
+            $context[] = 'Exam: practice for the '.$exam['name'].'. Keep every question, new or revised, in that exam\'s format: '
+                .implode(' ', $exam['format'])
+                .(isset($exam['mcq']) ? ' Multiple choice: '.$exam['mcq'].'.'
+                    : (isset($exam['options']) ? " Multiple-choice questions have exactly {$exam['options']} options." : ''));
         }
         $contextRule = $context === [] ? '' : "\n\nThe exam's context, unchanged by this request:\n- ".implode("\n- ", $context);
 
@@ -1379,8 +1393,11 @@ PROMPT;
         $figureRule = config('features.figures') ? "\n        - ".self::FIGURE_RULE : '';
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
+        // An exam may fix its own choice count (DİM: 5, A–E) or item shapes.
+        $exam = self::exam($spec);
+        $options = (int) ($exam['options'] ?? 4);
         $typeNames = [
-            'mcq' => 'multiple-choice ("mcq": exactly 4 plausible options, one correct)',
+            'mcq' => $exam['mcq'] ?? 'multiple-choice ("mcq": exactly '.$options.' plausible options, one correct)',
             'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
             'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
@@ -1413,7 +1430,13 @@ PROMPT;
         if (! empty($spec['topic'])) {
             $context[] = 'Topic: '.$spec['topic'];
         }
-        if (! empty($spec['curriculum'])) {
+        // A standardized exam replaces the curriculum line with that exam's
+        // own format; old sets keep their free-text curriculum ("SAT").
+        if ($exam !== null) {
+            $context[] = 'EXAM FORMAT – this test is practice for the '.$exam['name']
+                .'. Write every question the way that exam writes them:'
+                ."\n    - ".implode("\n    - ", $exam['format']);
+        } elseif (! empty($spec['curriculum'])) {
             $context[] = 'Curriculum: '.$spec['curriculum'];
         }
         if (! empty($spec['assessment_type'])) {
@@ -1490,6 +1513,17 @@ PROMPT;
                 .'  that appear in that list. Treat the attached lesson excerpts as the authoritative source.'."\n"
             : '';
 
+        // The teacher's own earlier test(s): the closest thing to "what I want",
+        // so it ranks above the generic exemplars — but below their own words.
+        $referenceRule = ! empty($spec['reference'])
+            ? "- REFERENCE EXAM(S): the teacher's own earlier test(s), attached below. Model the new exam on them: the same\n"
+                ."  kinds and mix of questions, difficulty, wording conventions, notation, kinds of figures (draw new figures of\n"
+                ."  the same kind where the reference had them) and answer formats. Write NEW questions: never copy, translate or\n"
+                ."  lightly reword a reference question; change numbers, contexts and wording. The teacher's instructions\n"
+                ."  override the reference (rule 1): asked for another grade or level, pitch every question at that level\n"
+                ."  (harder numbers, the next steps of the topic), not the reference's.\n"
+            : '';
+
         $exemplarRule = ! empty($spec['exemplars'])
             ? '- STYLE EXEMPLARS: real Azerbaijani exam questions'
                 .(! empty($spec['subject']) ? ' in '.$spec['subject'] : '')
@@ -1508,7 +1542,7 @@ PROMPT;
           The question-type mix below has already been set from them.
         {$langRule}
         {$countRule}
-        {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$exemplarRule}
+        {$contextRule}{$bloomRule}{$theoryRule}{$curriculumRule}{$referenceRule}{$exemplarRule}
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
@@ -1564,7 +1598,10 @@ PROMPT;
                 .implode("\n- ", array_map(fn ($p) => mb_substr(strip_tags((string) $p), 0, 300), $spec['avoid_prompts']));
         }
 
-        if ($documents->isEmpty() && empty($spec['curriculum_context'])) {
+        if ($documents->isEmpty() && empty($spec['curriculum_context']) && ! empty($spec['reference'])) {
+            $intro .= "\n\n(No files were attached – the REFERENCE EXAM below is the model: cover the same topic at the same level, "
+                .'unless the instructions above say otherwise.)';
+        } elseif ($documents->isEmpty() && empty($spec['curriculum_context'])) {
             $intro .= empty($spec['passage_text'])
                 ? "\n\n(No files were attached – base the questions on the topic and instructions above.)"
                 : "\n\n(No files were attached – base the questions on the reading text, topic and instructions above.)";
@@ -1580,7 +1617,7 @@ PROMPT;
             ];
         }
 
-        return array_merge($content, $this->curriculumParts($spec), $this->exemplarParts($spec), $this->documentParts($documents));
+        return array_merge($content, $this->referenceParts($spec), $this->curriculumParts($spec), $this->exemplarParts($spec), $this->documentParts($documents));
     }
 
     /**
@@ -1589,6 +1626,74 @@ PROMPT;
      *
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * The standardized exam a spec is written for (config/exams.php), or
+     * null for an ordinary test – including one whose slug has since gone.
+     *
+     * @return array{name: string, format: list<string>, options?: int|null, mcq?: string}|null
+     */
+    private static function exam(array $spec): ?array
+    {
+        $slug = $spec['exam'] ?? null;
+        $exam = is_string($slug) && $slug !== '' ? config('exams.'.$slug) : null;
+
+        return is_array($exam) && ! empty($exam['name']) ? $exam : null;
+    }
+
+    /**
+     * The teacher's reference exam(s) as text parts, compact like the
+     * exemplars: a header with what each test was, then its questions —
+     * figures as their settings, so the model can draw new ones of the kind.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function referenceParts(array $spec): array
+    {
+        $parts = [];
+        foreach ($spec['reference'] ?? [] as $ref) {
+            $about = array_filter([
+                $ref['subject'] ?? null,
+                ! empty($ref['grade']) ? 'grade '.$ref['grade'] : null,
+                $ref['exam'] ?? null,
+                $ref['language'] ?? null,
+            ]);
+            $mix = [];
+            foreach ($ref['counts'] ?? [] as $type => $n) {
+                $mix[] = "{$n} {$type}";
+            }
+            $lines = [];
+            foreach ($ref['questions'] ?? [] as $i => $q) {
+                $line = ($i + 1).'. ['.($q['type'] ?? '').'] '.($q['prompt'] ?? '');
+                if (! empty($q['passage'])) {
+                    $line .= "\n  Passage: ".$q['passage'];
+                }
+                foreach (array_values($q['options'] ?? []) as $k => $o) {
+                    $line .= "\n  ".chr(65 + ($k % 26)).') '.$o;
+                }
+                foreach ($q['pairs'] ?? [] as $pair) {
+                    $line .= "\n  ".($pair['l'] ?? '').' – '.($pair['r'] ?? '');
+                }
+                foreach ($q['figures'] ?? [] as $f) {
+                    $line .= "\n  Figure: ".json_encode($f, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                }
+                if (($q['answer'] ?? '') !== '') {
+                    $line .= "\n  Answer: ".$q['answer'];
+                }
+                if (($q['explanation'] ?? '') !== '') {
+                    $line .= "\n  Explanation: ".$q['explanation'];
+                }
+                $lines[] = $line;
+            }
+            $header = 'REFERENCE EXAM – «'.($ref['title'] ?? '').'»'.($about !== [] ? ' ('.implode(', ', $about).')' : '')
+                .($mix !== [] ? '. Question mix: '.implode(', ', $mix) : '')
+                .". The teacher's own earlier test: model the new exam on it, but write NEW questions – never copy, "
+                .'translate or lightly reword these.';
+            $parts[] = ['type' => 'text', 'text' => $header."\n\n".implode("\n\n", $lines)];
+        }
+
+        return $parts;
+    }
+
     private function exemplarParts(array $spec): array
     {
         $exemplars = $spec['exemplars'] ?? [];
@@ -1921,6 +2026,101 @@ PROMPT;
     }
 
     /**
+     * Stored questions in the shape the model reads — a refine's current
+     * exam, or a teacher's earlier test given as a reference for a new one.
+     *
+     * A refine gets everything back as it was: pictures in the text as
+     * [[picture N]] markers ($inline holds them by question), figures in the
+     * model's full shape. A reference is only something to look at: text
+     * pictures become "[picture]", figures keep their kind and settings but
+     * no stored file, long text is trimmed, and the questions stop before
+     * $budget characters (later ones go first).
+     *
+     * @param  Collection<int, Question>  $questions
+     * @param  array<int, array{prompt: array, explanation: array}>|null  $inline
+     * @return list<array<string, mixed>>
+     */
+    public static function questionsForModel(Collection $questions, bool $forReference = false, ?array &$inline = null, int $budget = 12000): array
+    {
+        $inline = [];
+        $out = [];
+        $used = 0;
+        $text = fn (?string $s, int $max) => Str::limit(trim(InlinePictures::describe((string) $s)), $max, '…');
+        foreach ($questions->values() as $i => $q) {
+            if ($forReference) {
+                $item = array_filter([
+                    'type' => $q->type,
+                    'prompt' => $text($q->prompt, 700),
+                    'passage' => $text($q->passage, 400),
+                    'figures' => array_map([self::class, 'figureForReference'], self::figuresForModel($q->figure, $q->option_figures, $q->answer_figure)),
+                    'options' => $q->type === 'matching' ? [] : array_map(fn ($o) => $text((string) $o, 200), $q->options ?? []),
+                    'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
+                    'answer' => $text($q->answer, 300),
+                    'explanation' => $text($q->explanation, 250),
+                    'difficulty' => $q->meta['difficulty'] ?? '',
+                    'points' => $q->points,
+                ], fn ($v) => $v !== '' && $v !== [] && $v !== null);
+                $used += mb_strlen((string) json_encode($item, JSON_UNESCAPED_UNICODE));
+                if ($used > $budget && $out !== []) {
+                    break;
+                }
+                $out[] = $item;
+
+                continue;
+            }
+
+            $out[] = [
+                'type' => $q->type,
+                'prompt' => InlinePictures::aside((string) $q->prompt, $inline[$i]['prompt']),
+                'passage' => $q->passage ?? '',
+                'figures' => self::figuresForModel($q->figure, $q->option_figures, $q->answer_figure),
+                'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
+                'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
+                'answer' => $q->answer ?? '',
+                'accept' => $q->meta['accept'] ?? [],
+                'explanation' => InlinePictures::aside((string) ($q->explanation ?? ''), $inline[$i]['explanation']),
+                'bloom' => $q->meta['bloom'] ?? '',
+                'difficulty' => $q->meta['difficulty'] ?? '',
+                'skill' => $q->meta['skill'] ?? '',
+                'points' => $q->points,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * A stored figure for a reference: its kind and the settings that make
+     * it what it is, the unused parts of the model's shape left out. A
+     * picture is only what it shows — never its file, which would read as
+     * "keep this picture".
+     *
+     * @return array<string, mixed>
+     */
+    private static function figureForReference(array $figure): array
+    {
+        if ($figure['kind'] === 'image') {
+            return ['slot' => $figure['slot'], 'kind' => 'image', 'alt' => $figure['alt']];
+        }
+        // Empty settings go; a list keeps every item (a 0 in a chart is data).
+        $prune = function ($v) use (&$prune) {
+            if (! is_array($v) || array_is_list($v)) {
+                return is_array($v) ? array_map($prune, $v) : $v;
+            }
+
+            return array_filter(array_map($prune, $v), fn ($x) => $x !== '' && $x !== [] && $x !== null && $x !== false && $x !== 'none');
+        };
+        // Only the part of the model's shape this kind of figure uses.
+        $keys = [
+            'graph' => ['functions', 'points', 'areas', 'segments', 'lines', 'xlabel', 'ylabel'],
+            'chart' => ['chart', 'xlabel', 'ylabel'],
+            'construction' => ['objects'],
+        ][$figure['kind']] ?? [$figure['kind']];
+
+        return ['slot' => $figure['slot'], 'kind' => $figure['kind']] + $prune(array_intersect_key($figure, array_flip([...$keys, 'alt'])));
+    }
+
+    /**
      * A question's stored figures as the model's "figures" list (refines).
      *
      * @return list<array<string, mixed>>
@@ -1989,6 +2189,7 @@ PROMPT;
                 'markers' => $kind === 'map' ? array_map(fn ($m) => ['label' => $m['label'] ?? '', 'lon' => $m['lon'], 'lat' => $m['lat'], 'kind' => $m['kind'] ?? 'city'], $figure['markers'] ?? []) : [],
                 'rivers' => $kind === 'map' && ! empty($figure['rivers']),
                 'lakes' => $kind === 'map' && ! empty($figure['lakes']),
+                'borders' => $kind !== 'map' || ($figure['borders'] ?? true) !== false,
                 'lang' => $kind === 'map' ? ($figure['lang'] ?? 'az') : 'az',
             ],
             'chart' => [
@@ -2119,6 +2320,7 @@ PROMPT;
             'markers' => array_map(fn ($k) => is_array($k) ? ['lon' => $k['lon'] ?? null, 'lat' => $k['lat'] ?? null, 'label' => $k['label'] ?? null, 'kind' => $k['kind'] ?? null] : null, (array) ($m['markers'] ?? [])),
             'rivers' => ($m['rivers'] ?? false) === true,
             'lakes' => ($m['lakes'] ?? false) === true,
+            'borders' => ($m['borders'] ?? true) === false ? false : null,
             'lang' => $m['lang'] ?? null,
             'alt' => $figure['alt'] ?? null,
         ]);
@@ -2182,6 +2384,36 @@ PROMPT;
     }
 
     /**
+     * The options in their printed order when they are one of the fixed
+     * choice sets standardized exams use, else null. Matched loosely (case,
+     * a trailing full stop), returned as the model wrote them.
+     *
+     * @param  list<mixed>  $options
+     * @return list<string>|null
+     */
+    private static function fixedOrder(array $options): ?array
+    {
+        $sets = [
+            ['true', 'false', 'not given'],
+            ['yes', 'no', 'not given'],
+            ['quantity a is greater', 'quantity b is greater', 'the two quantities are equal', 'the relationship cannot be determined from the information given'],
+        ];
+        $norm = fn ($o) => is_string($o) ? rtrim(mb_strtolower(trim(strip_tags($o))), '.') : '';
+        $byKey = [];
+        foreach ($options as $o) {
+            $byKey[$norm($o)] = $o;
+        }
+
+        foreach ($sets as $set) {
+            if (count($options) === count($set) && count($byKey) === count($set) && array_diff($set, array_keys($byKey)) === []) {
+                return array_map(fn ($key) => $byKey[$key], $set);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Where each multiple-choice answer goes: dealt evenly over the letters
      * within the exam, in random order, the way a careful teacher lays out a
      * test. Models put the right option first far more often than not — one
@@ -2204,15 +2436,31 @@ PROMPT;
             fn ($q) => ($q['type'] ?? '') === 'mcq' && is_array($q['options'] ?? null) && count($q['options']) >= 2,
         ));
 
-        // Whole rounds of A–D, plus a random few for the remainder: no letter
-        // is the answer more than once more often than any other.
+        // Choices an exam always prints in one order (IELTS True / False /
+        // Not Given, GRE Quantity A / B / equal / cannot be determined) are
+        // put in that order and left out of the dealing.
+        $mcq = array_values(array_filter($mcq, function ($k) use (&$questions) {
+            $fixed = self::fixedOrder($questions[$k]['options']);
+            if ($fixed !== null) {
+                $questions[$k]['options'] = self::carryFigures($questions[$k], $questions[$k]['options'], $fixed);
+            }
+
+            return $fixed === null;
+        }));
+
+        // Whole rounds of A–D (A–E when the exam's questions have five
+        // choices, as DİM's do), plus a random few for the remainder: no
+        // letter is the answer more than once more often than any other.
+        $sizes = array_count_values(array_map(fn ($k) => count($questions[$k]['options']), $mcq));
+        arsort($sizes);
+        $width = max(4, min(5, (int) (array_key_first($sizes) ?? 4)));
         $slots = [];
-        for ($r = 0; $r < intdiv(count($mcq), 4); $r++) {
-            array_push($slots, 0, 1, 2, 3);
+        for ($r = 0; $r < intdiv(count($mcq), $width); $r++) {
+            array_push($slots, ...range(0, $width - 1));
         }
-        $extra = [0, 1, 2, 3];
+        $extra = range(0, $width - 1);
         shuffle($extra);
-        $slots = [...$slots, ...array_slice($extra, 0, count($mcq) % 4)];
+        $slots = [...$slots, ...array_slice($extra, 0, count($mcq) % $width)];
         shuffle($slots);
 
         foreach ($mcq as $i => $k) {
