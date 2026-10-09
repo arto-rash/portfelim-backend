@@ -188,4 +188,5 @@ return [
         'gunorta' => 'Günorta',
         'axsam' => 'Axşam',
     ],
+    'copy_of' => ':title (nüsxə)',
 ];

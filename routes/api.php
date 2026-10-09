@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\PublicOrgController;
 use App\Http\Controllers\Api\PublicPostController;
 use App\Http\Controllers\Api\PublicQuizController;
 use App\Http\Controllers\Api\PublicTeacherController;
+use App\Http\Controllers\Api\QuestionBankController;
 use App\Http\Controllers\Api\QuestionSetController;
 use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\ReferralController;
@@ -166,6 +167,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/question-sets/{id}/refine', [QuestionSetController::class, 'refine']);
         Route::post('/question-sets/{id}/undo-refine', [QuestionSetController::class, 'undoRefine']);
         Route::delete('/question-sets/{id}', [QuestionSetController::class, 'destroy']);
+        // The question bank: every question the teacher made, reused by copying.
+        Route::get('/question-bank', [QuestionBankController::class, 'index']);
+        Route::get('/question-bank/facets', [QuestionBankController::class, 'facets']);
+        Route::post('/question-bank/new-set', [QuestionBankController::class, 'newSet']);
+        Route::post('/question-sets/{id}/add-questions', [QuestionBankController::class, 'addTo']);
+        Route::post('/question-sets/{id}/copy', [QuestionBankController::class, 'copySet']);
 
         Route::get('/question-sets/{id}/pdf/test', [PdfController::class, 'test']);
         Route::get('/question-sets/{id}/pdf/answers', [PdfController::class, 'answers']);

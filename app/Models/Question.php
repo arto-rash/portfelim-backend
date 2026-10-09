@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Support\SearchText;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'meta',
     'points',
 ])]
+#[Hidden(['search'])]
 class Question extends Model
 {
     public const TYPE_MCQ = 'mcq';
@@ -39,6 +42,14 @@ class Question extends Model
 
     /** Types the quiz player grades deterministically (no teacher/AI needed). */
     public const AUTO_GRADED = ['mcq', 'true_false', 'fill_blank', 'matching', 'ordering'];
+
+    /** The bank's search text follows the question (SearchText). */
+    protected static function booted(): void
+    {
+        static::saving(function (Question $q) {
+            $q->search = SearchText::forQuestion($q->prompt, $q->options, $q->answer);
+        });
+    }
 
     protected function casts(): array
     {
