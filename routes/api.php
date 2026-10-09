@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\LessonController;
 use App\Http\Controllers\Api\MaterialController;
 use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\OrgInviteController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PhotoCheckController;
 use App\Http\Controllers\Api\PremiumController;
@@ -42,9 +43,12 @@ use App\Http\Controllers\Api\TeacherDashboardController;
 use App\Http\Controllers\Api\TeacherProfileController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/auth/google', [AuthController::class, 'google']);
+// Rate limits: AppServiceProvider::registerRateLimits.
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/auth/google', [AuthController::class, 'google'])->middleware('throttle:google');
+Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot');
+Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset');
 
 // Email confirmation. The verify link arrives by mail, so it must work with no
 // bearer token — the signed URL is the credential. Signature and throttle are
@@ -55,9 +59,11 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
 
 // Public student quiz (no auth — students have no account). The id identifies
 // the quiz; a password (verified in the controller) gates entry.
-Route::get('/public/quiz/{id}', [PublicQuizController::class, 'info']);
-Route::post('/public/quiz/{id}/start', [PublicQuizController::class, 'start']);
-Route::post('/public/quiz/{id}/submit', [PublicQuizController::class, 'submit']);
+Route::middleware('throttle:quiz')->group(function () {
+    Route::get('/public/quiz/{id}', [PublicQuizController::class, 'info']);
+    Route::post('/public/quiz/{id}/start', [PublicQuizController::class, 'start']);
+    Route::post('/public/quiz/{id}/submit', [PublicQuizController::class, 'submit']);
+});
 
 // The directory's vocabulary (subjects/grades/cities/modes), already localised
 // via Accept-Language so neither frontend has to keep its own label copies.
@@ -78,8 +84,7 @@ Route::get('/public/teachers/{slug}/cv', [PublicTeacherController::class, 'cv'])
 Route::get('/public/teachers/{slug}/certificates/{certificate}', [PublicTeacherController::class, 'certificateFile']);
 
 // Contact reveal. Throttled because it is the one endpoint worth walking to
-// harvest every teacher's phone number, and nothing else in this API is rate
-// limited. 20/min per IP is generous for a human clicking "show number" and
+// harvest every teacher's phone number. 20/min per IP is generous for a human clicking "show number" and
 // hostile to a scraper enumerating the directory.
 Route::middleware('throttle:20,1')
     ->get('/public/teachers/{slug}/contact', [PublicTeacherController::class, 'contact']);
@@ -105,7 +110,7 @@ Route::get('/public/orgs/{slug}/logo', [PublicOrgController::class, 'logo']);
 // Class join-code preview (public — shown on the student join form).
 Route::get('/class-invites/{code}', [ClassInviteController::class, 'show']);
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
     // Tight throttle: each send is a real outbound email through Resend.

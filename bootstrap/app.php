@@ -7,6 +7,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Exceptions\InvalidSignatureException;
 
@@ -47,6 +48,21 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*'),
         );
+
+        // A rate limit hit, said in the person's language and with the wait.
+        // The limiter runs before SetLocale, so the language is read here.
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
+            if ($request->is('api/*')) {
+                app()->setLocale(SetLocale::localeFor($request));
+                $seconds = (int) ($e->getHeaders()['Retry-After'] ?? 60);
+
+                return response()->json(
+                    ['message' => trans('auth.too_many', ['seconds' => $seconds]), 'retry_after' => $seconds],
+                    429,
+                    $e->getHeaders(),
+                );
+            }
+        });
 
         // The email-confirmation link is browser navigation, not an API call:
         // when its signature is stale or tampered the person must land on a
