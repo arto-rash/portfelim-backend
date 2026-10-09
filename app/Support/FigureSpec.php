@@ -19,7 +19,11 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map'];
+
+    public const MAP_STYLES = ['political', 'blank', 'physical'];
+
+    public const MAP_MARKERS = ['capital', 'city', 'point'];
 
     public const SHAPES = ['triangle', 'right_triangle', 'circle', 'rectangle', 'square', 'parallelogram', 'trapezoid', 'polygon'];
 
@@ -91,6 +95,7 @@ final class FigureSpec
             'construction' => self::construction($figure),
             'chart' => self::chart($figure),
             'circuit' => self::circuit($figure),
+            'map' => self::map($figure),
         };
         if ($clean === null) {
             return null;
@@ -356,6 +361,68 @@ final class FigureSpec
             'series' => $series,
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             'ylabel' => self::text($f['ylabel'] ?? null, 30),
+        ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A map (frontend lib/figures/map.ts): an area — "world", a named area or
+     * a country's code — known to MapUnits, by countries, its regions or
+     * Azerbaijan's economic regions;
+     * units coloured or numbered by id; markers by longitude and latitude.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function map(array $f): ?array
+    {
+        $area = is_string($f['area'] ?? null) ? $f['area'] : null;
+        if ($area === null || ! MapUnits::isArea($area)) {
+            return null;
+        }
+        $detail = MapUnits::detail($area, $f['detail'] ?? null);
+        $units = MapUnits::units($area, $detail);
+
+        $fills = [];
+        foreach (array_slice(self::list($f['fills'] ?? []), 0, 60) as $x) {
+            $id = is_array($x) && is_string($x['id'] ?? null) ? $x['id'] : null;
+            $fill = is_array($x) ? self::fill($x['fill'] ?? null) : null;
+            if ($id !== null && isset($units[$id]) && $fill !== null) {
+                $fills[$id] = ['id' => $id, 'fill' => $fill];
+            }
+        }
+        $numbered = [];
+        foreach (array_slice(self::list($f['numbered'] ?? []), 0, 30) as $x) {
+            $id = is_array($x) && is_string($x['id'] ?? null) ? $x['id'] : null;
+            $n = is_array($x) && is_int($x['n'] ?? null) ? $x['n'] : null;
+            if ($id !== null && isset($units[$id]) && $n !== null && $n >= 1 && $n <= 99) {
+                $numbered[$id] = ['id' => $id, 'n' => $n];
+            }
+        }
+        $markers = [];
+        foreach (array_slice(self::list($f['markers'] ?? []), 0, 20) as $m) {
+            $lon = is_array($m) ? self::number($m['lon'] ?? null) : null;
+            $lat = is_array($m) ? self::number($m['lat'] ?? null) : null;
+            if ($lon === null || $lat === null || abs($lon) > 180 || abs($lat) > 90) {
+                continue;
+            }
+            $markers[] = array_filter([
+                'lon' => $lon,
+                'lat' => $lat,
+                'label' => self::text($m['label'] ?? null, 40),
+                'kind' => in_array($m['kind'] ?? null, self::MAP_MARKERS, true) ? $m['kind'] : null,
+            ], fn ($v) => $v !== null);
+        }
+
+        return array_filter([
+            'area' => $area,
+            'detail' => $detail !== 'countries' ? $detail : null,
+            'style' => in_array($f['style'] ?? null, self::MAP_STYLES, true) ? $f['style'] : null,
+            'names' => ($f['names'] ?? null) === true ? true : null,
+            'fills' => $fills ? array_values($fills) : null,
+            'numbered' => $numbered ? array_values($numbered) : null,
+            'markers' => $markers ?: null,
+            'rivers' => ($f['rivers'] ?? null) === true ? true : null,
+            'lakes' => ($f['lakes'] ?? null) === true ? true : null,
+            'lang' => in_array($f['lang'] ?? null, ['az', 'ru', 'en'], true) ? $f['lang'] : null,
         ], fn ($v) => $v !== null);
     }
 

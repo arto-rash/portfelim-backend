@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureSpec;
+use App\Support\MapUnits;
 use App\Support\PhysicsScene;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
@@ -59,7 +60,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -202,11 +203,45 @@ class OpenRouterService
                 ],
                 'required' => ['scene', 'angle', 'angle_label', 'body_label', 'forces', 'lens', 'focal', 'distance', 'height', 'rays', 'show_image'],
             ],
+            // A map by its places' names; MapUnits matches them to the map data.
+            'map' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'area' => ['type' => 'string'],
+                    'detail' => ['type' => 'string', 'enum' => ['countries', 'regions', 'economic']],
+                    'style' => ['type' => 'string', 'enum' => ['political', 'blank', 'physical']],
+                    'names' => ['type' => 'boolean'],
+                    'highlight' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['place' => ['type' => 'string'], 'color' => ['type' => 'string', 'enum' => ['red', 'blue', 'green', 'yellow', 'purple', 'gray']]],
+                        'required' => ['place', 'color'],
+                    ]],
+                    'numbered' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['place' => ['type' => 'string'], 'n' => ['type' => 'integer']],
+                        'required' => ['place', 'n'],
+                    ]],
+                    'markers' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => [
+                            'label' => ['type' => 'string'],
+                            'lon' => ['type' => 'number'],
+                            'lat' => ['type' => 'number'],
+                            'kind' => ['type' => 'string', 'enum' => ['capital', 'city', 'point']],
+                        ],
+                        'required' => ['label', 'lon', 'lat', 'kind'],
+                    ]],
+                    'rivers' => ['type' => 'boolean'],
+                    'lakes' => ['type' => 'boolean'],
+                    'lang' => ['type' => 'string', 'enum' => ['az', 'ru', 'en']],
+                ],
+                'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'rivers', 'lakes', 'lang'],
+            ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -284,6 +319,21 @@ class OpenRouterService
         .'series ([] when nothing is in parallel); "meters" the voltmeters, each "across" the label of the part it is '
         .'connected across ("" for the source). Parts: battery, resistor, rheostat, lamp, switch ("open" true when '
         .'open), ammeter, capacitor; labelled as in the problem (R_1, L, K, ε), with no value the student must find. '
+        .'A map (geography: where a place is, borders, regions, relief, rivers) is kind "map": "area" "world", '
+        .'"europe", "asia", "africa", "north_america", "south_america", "oceania", "caucasus", "central_asia", '
+        .'"middle_east" or a country\'s two-letter code ("AZ"); "detail" "regions" to divide a country into its regions '
+        .'(rayons of Azerbaijan; provinces, states, oblasts – for AZ, TR, GE, AM, IR, RU, KZ, UA, UZ, TM, US, CN, DE, FR, '
+        .'IT, ES, JP, IN, BR, CA, AU, EG, PK), "economic" for Azerbaijan\'s 14 economic regions (iqtisadi rayonlar), else '
+        .'"countries"; "style" "political" (coloured units), "blank" (outlines '
+        .'to read or fill in) or "physical" (relief, for mountains, plains, rivers); "highlight" places coloured (their '
+        .'names as on a map: "Şəki rayonu", "Almaniya"); "numbered" countries or regions marked 1, 2, 3… for "which '
+        .'number is…"; "markers" cities or points by "lon", "lat" ("capital", "city" or "point") – anything that is not '
+        .'a country or region (a mountain range, a lowland, a sea, a lake, a river, a city) is pointed at by a marker of '
+        .'kind "point" at its place, labelled with its number or letter, which is drawn as a numbered circle; "names" '
+        .'true to print the units\' names; "rivers", "lakes"; "lang" the language of the test. Number each map from 1. '
+        .'Every number or letter the question mentions is on its map. Never print, highlight with a name or mark by '
+        .'its label what the student must name: ask about a numbered place or a marker labelled with a letter on a '
+        .'map without names, and keep the answer to the answer. '
         .'A usual physics drawing is kind "physics", described, not '
         .'placed: "scene" "incline" (a body on a slope of "angle" degrees, "angle_label" "30°" or "α" or ""), "floor" '
         .'(a body on a horizontal surface) or "hanging" (a body on a thread), with "forces" on the body – each a '
@@ -1901,7 +1951,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -1927,6 +1977,19 @@ PROMPT;
                 'main' => $kind === 'circuit' ? array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $figure['main'] ?? []) : [],
                 'branches' => $kind === 'circuit' ? array_map(fn ($b) => ['parts' => array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $b)], $figure['branches'] ?? []) : [],
                 'meters' => $kind === 'circuit' ? array_map(fn ($m) => ['across' => $m['across'], 'label' => $m['label'] ?? ''], $figure['meters'] ?? []) : [],
+            ],
+            // Places by id: MapUnits::find takes an id as readily as a name.
+            'map' => [
+                'area' => $kind === 'map' ? $figure['area'] : '',
+                'detail' => $kind === 'map' ? ($figure['detail'] ?? 'countries') : 'countries',
+                'style' => $kind === 'map' ? ($figure['style'] ?? 'political') : 'political',
+                'names' => $kind === 'map' && ! empty($figure['names']),
+                'highlight' => $kind === 'map' ? array_map(fn ($f) => ['place' => $f['id'], 'color' => $f['fill']], $figure['fills'] ?? []) : [],
+                'numbered' => $kind === 'map' ? array_map(fn ($n) => ['place' => $n['id'], 'n' => $n['n']], $figure['numbered'] ?? []) : [],
+                'markers' => $kind === 'map' ? array_map(fn ($m) => ['label' => $m['label'] ?? '', 'lon' => $m['lon'], 'lat' => $m['lat'], 'kind' => $m['kind'] ?? 'city'], $figure['markers'] ?? []) : [],
+                'rivers' => $kind === 'map' && ! empty($figure['rivers']),
+                'lakes' => $kind === 'map' && ! empty($figure['lakes']),
+                'lang' => $kind === 'map' ? ($figure['lang'] ?? 'az') : 'az',
             ],
             'chart' => [
                 'type' => $kind === 'chart' ? $figure['chart'] : 'none',
@@ -1993,6 +2056,7 @@ PROMPT;
                 'alt' => $figure['alt'] ?? null,
             ]),
             'circuit' => self::circuitFrom($figure),
+            'map' => self::mapFrom($figure),
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',
@@ -2026,6 +2090,38 @@ PROMPT;
                 : null,
             default => null,
         };
+    }
+
+    /**
+     * The model's map, stored: its area and places by name, matched to the
+     * map data's ids (MapUnits); a place it cannot match is left out.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function mapFrom(array $figure): ?array
+    {
+        $m = is_array($figure['map'] ?? null) ? $figure['map'] : [];
+        $area = is_string($m['area'] ?? null) ? MapUnits::findArea(trim($m['area'])) : null;
+        if ($area === null) {
+            return null;
+        }
+        $detail = MapUnits::detail($area, $m['detail'] ?? null);
+        $place = fn ($name) => is_string($name) ? MapUnits::find(trim($name), $area, $detail) : null;
+
+        return FigureSpec::clean([
+            'kind' => 'map',
+            'area' => $area,
+            'detail' => $detail,
+            'style' => $m['style'] ?? null,
+            'names' => ($m['names'] ?? false) === true,
+            'fills' => array_map(fn ($h) => is_array($h) ? ['id' => $place($h['place'] ?? null), 'fill' => $h['color'] ?? null] : null, (array) ($m['highlight'] ?? [])),
+            'numbered' => array_map(fn ($n) => is_array($n) ? ['id' => $place($n['place'] ?? null), 'n' => $n['n'] ?? null] : null, (array) ($m['numbered'] ?? [])),
+            'markers' => array_map(fn ($k) => is_array($k) ? ['lon' => $k['lon'] ?? null, 'lat' => $k['lat'] ?? null, 'label' => $k['label'] ?? null, 'kind' => $k['kind'] ?? null] : null, (array) ($m['markers'] ?? [])),
+            'rivers' => ($m['rivers'] ?? false) === true,
+            'lakes' => ($m['lakes'] ?? false) === true,
+            'lang' => $m['lang'] ?? null,
+            'alt' => $figure['alt'] ?? null,
+        ]);
     }
 
     /**

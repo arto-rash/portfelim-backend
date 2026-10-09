@@ -627,6 +627,59 @@ class FigureTest extends TestCase
         $this->assertSame($stored, $again);
     }
 
+    public function test_a_map_keeps_only_places_its_data_knows(): void
+    {
+        $clean = FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'detail' => 'regions', 'style' => 'blank', 'names' => 'yes',
+            'numbered' => [['id' => 'AZ-SUS', 'n' => 1], ['id' => 'XX-1', 'n' => 2], ['id' => 'AZ-QAB', 'n' => 100]],
+            'fills' => [['id' => 'AZ-SAK', 'fill' => 'red'], ['id' => 'AZ-SA', 'fill' => 'pink']],
+            'markers' => [['lon' => 49.87, 'lat' => 40.41, 'label' => 'Bakı', 'kind' => 'capital'], ['lon' => 200, 'lat' => 0]],
+        ]);
+
+        $this->assertSame(['v' => 1, 'kind' => 'map', 'area' => 'AZ', 'detail' => 'regions', 'style' => 'blank',
+            'fills' => [['id' => 'AZ-SAK', 'fill' => 'red']],
+            'numbered' => [['id' => 'AZ-SUS', 'n' => 1]],
+            'markers' => [['lon' => 49.87, 'lat' => 40.41, 'label' => 'Bakı', 'kind' => 'capital']],
+        ], $clean);
+        $this->assertNull(FigureSpec::clean(['kind' => 'map', 'area' => 'Atlantis']));
+        // Regions only where the data has them: Malta's map is by countries.
+        $this->assertArrayNotHasKey('detail', FigureSpec::clean(['kind' => 'map', 'area' => 'MT', 'detail' => 'regions']));
+        // A country's regions are not a map of Europe's units.
+        $this->assertArrayNotHasKey('fills', FigureSpec::clean(['kind' => 'map', 'area' => 'europe', 'fills' => [['id' => 'AZ-SAK', 'fill' => 'red']]]));
+    }
+
+    public function test_the_models_map_names_places_and_they_are_matched_in_any_language(): void
+    {
+        $model = ['kind' => 'map', 'alt' => 'Azərbaycanın rayonları', 'map' => [
+            'area' => 'Azərbaycan', 'detail' => 'regions', 'style' => 'blank', 'names' => false,
+            'highlight' => [['place' => 'Şəki rayonu', 'color' => 'green'], ['place' => 'Narnia', 'color' => 'red']],
+            'numbered' => [['place' => 'Шушинский район', 'n' => 1], ['place' => 'Lachin District', 'n' => 2], ['place' => 'qəbələ', 'n' => 3]],
+            'markers' => [['label' => 'A', 'lon' => 47.17, 'lat' => 41.19, 'kind' => 'point']],
+            'rivers' => true, 'lakes' => false, 'lang' => 'az',
+        ]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame('AZ', $stored['area']);
+        $this->assertSame([['id' => 'AZ-SAK', 'fill' => 'green']], $stored['fills']);    // the district, not the city of Şəki
+        $this->assertSame([['id' => 'AZ-SUS', 'n' => 1], ['id' => 'AZ-LAC', 'n' => 2], ['id' => 'AZ-QAB', 'n' => 3]], $stored['numbered']);
+        $this->assertTrue($stored['rivers']);
+        $this->assertSame('az', $stored['lang']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+
+        $this->assertSame('europe', OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['area' => 'Avropa'] + $model['map']])['area']);
+
+        // Azerbaijan's economic regions, by their names in either form.
+        $economic = OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['area' => 'AZ', 'detail' => 'economic', 'highlight' => [],
+            'numbered' => [['place' => 'Qarabağ', 'n' => 1], ['place' => 'Şərqi Zəngəzur iqtisadi rayonu', 'n' => 2], ['place' => 'Mil-Mughan Economic Region', 'n' => 3],
+                ['place' => 'Naxçıvan Muxtar Respublikası iqtisadi rayonu', 'n' => 4]]] + $model['map']]);
+        $this->assertSame('economic', $economic['detail']);
+        $this->assertSame(['AZ-E-qarabag', 'AZ-E-serqi-zengezur', 'AZ-E-mil-mugan', 'AZ-E-naxcivan'], array_column($economic['numbered'], 'id'));
+        $this->assertSame('RU', OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['area' => 'caucasus', 'detail' => 'countries', 'highlight' => [], 'markers' => [],
+            'numbered' => [['place' => 'Rusiya Federasiyası', 'n' => 1]]] + $model['map']])['numbered'][0]['id']);
+        $this->assertArrayNotHasKey('detail', FigureSpec::clean(['kind' => 'map', 'area' => 'TR', 'detail' => 'economic']));
+        $this->assertNull(OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['area' => 'Mordor'] + $model['map']]));
+    }
+
     private function png(int $w, int $h): string
     {
         $im = imagecreatetruecolor($w, $h);
