@@ -54,6 +54,11 @@ final class FigureSpec
 
     private const MAX_FUNCTIONS = 5;
 
+    /** A curve's line and colour as the teacher chose them (lib/figures/svg.ts LINE_DASHES, CURVE_COLORS). */
+    private const LINES = ['solid', 'dashed', 'dotted'];
+
+    private const CURVE_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'black'];
+
     private const MAX_SEGMENT_POINTS = 20;
 
     private const MAX_POINTS = 30;
@@ -142,6 +147,8 @@ final class FigureSpec
                 'expr' => $expr,
                 'label' => self::text($fn['label'] ?? null, 40),
                 'dashed' => ($fn['dashed'] ?? false) === true ? true : null,
+                'line' => in_array($fn['line'] ?? null, self::LINES, true) ? $fn['line'] : null,
+                'color' => in_array($fn['color'] ?? null, self::CURVE_COLORS, true) ? $fn['color'] : null,
                 'domain' => self::range($fn['domain'] ?? null),
             ], fn ($v) => $v !== null);
         }
@@ -203,6 +210,8 @@ final class FigureSpec
                 'points' => $pts,
                 'label' => self::text($seg['label'] ?? null, 40),
                 'dashed' => ($seg['dashed'] ?? false) === true ? true : null,
+                'line' => in_array($seg['line'] ?? null, self::LINES, true) ? $seg['line'] : null,
+                'color' => in_array($seg['color'] ?? null, self::CURVE_COLORS, true) ? $seg['color'] : null,
             ], fn ($v) => $v !== null);
         }
 

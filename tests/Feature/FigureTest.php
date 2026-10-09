@@ -557,6 +557,19 @@ class FigureTest extends TestCase
         $this->assertFalse(GenerateExamJob::refersToTable('Mendeleyev cədvəli kim tərəfindən tərtib edilib?'));
     }
 
+    public function test_a_curve_keeps_the_line_and_colour_chosen_for_it(): void
+    {
+        $clean = FigureSpec::clean(['kind' => 'graph', 'functions' => [
+            ['expr' => 'x^2', 'line' => 'dotted', 'color' => 'black'],
+            ['expr' => 'x', 'line' => 'wavy', 'color' => '#ff0000'],
+        ], 'segments' => [['points' => [[0, 0], [1, 1]], 'line' => 'dashed', 'color' => 'red']]]);
+
+        $this->assertSame(['expr' => 'x^2', 'line' => 'dotted', 'color' => 'black'], $clean['functions'][0]);
+        $this->assertSame(['expr' => 'x'], $clean['functions'][1]);
+        $this->assertSame('dashed', $clean['segments'][0]['line']);
+        $this->assertSame('red', $clean['segments'][0]['color']);
+    }
+
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void
     {
         $clean = FigureSpec::clean(['kind' => 'construction', 'objects' => [
