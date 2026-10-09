@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\QuizSubmission;
 use App\Services\OpenRouterService;
 use App\Support\Credits;
+use App\Support\InlinePictures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -44,7 +45,7 @@ class GradeOpenAnswersJob implements ShouldQueue
             ->where('type', 'open')
             ->map(fn ($q) => [
                 'id' => $q->id,
-                'prompt' => $q->prompt,
+                'prompt' => InlinePictures::describe((string) $q->prompt),
                 'model_answer' => (string) $q->answer,
                 'points' => $q->points,
                 'student_answer' => is_string($answers[$q->id] ?? null) ? $answers[$q->id] : '',

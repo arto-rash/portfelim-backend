@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ExemplarQuestion;
+use App\Support\InlinePictures;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -128,7 +129,7 @@ class ExemplarBank
             }
             $out[] = [
                 'type' => $r->type,
-                'prompt' => (string) $r->prompt,
+                'prompt' => InlinePictures::describe((string) $r->prompt),
                 'options' => $options,
                 'answer' => (string) ($r->answer ?? ''),
             ];

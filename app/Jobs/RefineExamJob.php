@@ -7,6 +7,7 @@ use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Support\FigureImages;
 use App\Support\FigureSpec;
+use App\Support\InlinePictures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -61,21 +62,25 @@ class RefineExamJob implements ShouldQueue
             return;
         }
 
-        $current = $set->questions->map(fn ($q) => [
-            'type' => $q->type,
-            'prompt' => $q->prompt,
-            'passage' => $q->passage ?? '',
-            'figures' => OpenRouterService::figuresForModel($q->figure, $q->option_figures, $q->answer_figure),
-            'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
-            'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
-            'answer' => $q->answer ?? '',
-            'accept' => $q->meta['accept'] ?? [],
-            'explanation' => $q->explanation ?? '',
-            'bloom' => $q->meta['bloom'] ?? '',
-            'difficulty' => $q->meta['difficulty'] ?? '',
-            'skill' => $q->meta['skill'] ?? '',
-            'points' => $q->points,
-        ])->all();
+        // Pictures in the text go to the model as [[picture N]] markers and come back from them.
+        $inline = [];
+        $current = $set->questions->values()->map(function ($q, $i) use (&$inline) {
+            return [
+                'type' => $q->type,
+                'prompt' => InlinePictures::aside((string) $q->prompt, $inline[$i]['prompt']),
+                'passage' => $q->passage ?? '',
+                'figures' => OpenRouterService::figuresForModel($q->figure, $q->option_figures, $q->answer_figure),
+                'options' => $q->type === 'matching' ? [] : ($q->options ?? []),
+                'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
+                'answer' => $q->answer ?? '',
+                'accept' => $q->meta['accept'] ?? [],
+                'explanation' => InlinePictures::aside((string) ($q->explanation ?? ''), $inline[$i]['explanation']),
+                'bloom' => $q->meta['bloom'] ?? '',
+                'difficulty' => $q->meta['difficulty'] ?? '',
+                'skill' => $q->meta['skill'] ?? '',
+                'points' => $q->points,
+            ];
+        })->all();
 
         if ($current === []) {
             $this->giveUp($set, 'This exam has no questions to refine.');
@@ -123,6 +128,12 @@ class RefineExamJob implements ShouldQueue
             return FigurePictures::find($figure['query'], $figure['alt'], $ai, $answer);
         };
         foreach ($result['questions'] as $i => $q) {
+            // The teacher's pictures back in place — each question keeps its own, even if the model left one out.
+            $result['questions'][$i]['prompt'] = InlinePictures::back((string) $q['prompt'], $inline[$i]['prompt'] ?? []);
+            if (isset($q['explanation']) || ($inline[$i]['explanation'] ?? []) !== []) {
+                $result['questions'][$i]['explanation'] = InlinePictures::back((string) ($q['explanation'] ?? ''), $inline[$i]['explanation'] ?? []);
+            }
+            $q = $result['questions'][$i];
             $answer = strip_tags((string) $q['answer']);
             // A figure the model drew anew is checked as at generation; one it returned unchanged is the teacher's.
             $checked = function (?array $figure, ?array $was) use ($ai, $q) {

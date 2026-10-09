@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\FigurePictures;
 use Illuminate\Support\Str;
 
 /**
@@ -51,6 +52,17 @@ class ExamMarkup
             $html = preg_replace_callback('/%%TABLE(\d+)%%/', fn (array $m): string => $tables[(int) $m[1]] ?? '', self::toHtml($text)) ?? '';
 
             return preg_replace(['#<br />\s*(?=<table)#', '#(</table>)\s*<br />#'], ['', '$1'], $html) ?? $html;
+        }
+
+        // Pictures written as [[pic:{sha1}.jpg|280]] (text the AI rewrote keeps them so): set aside, embedded at the end.
+        $pictures = [];
+        $source = preg_replace_callback('/\[\[pic:('.InlinePictures::NAME.')(?:\|(\d+))?\]\]/', function (array $m) use (&$pictures): string {
+            $pictures[] = self::pictureImg($m[1], (int) ($m[2] ?? 0), '');
+
+            return '%%PIC'.(count($pictures) - 1).'%%';
+        }, $source) ?? $source;
+        if ($pictures !== []) {
+            return self::tidyBreaks(preg_replace_callback('/%%PIC(\d+)%%/', fn (array $m): string => $pictures[(int) $m[1]] ?? '', self::toHtml($source)) ?? '');
         }
 
         // 0) Code first: nothing below may read inside it.
@@ -223,7 +235,7 @@ class ExamMarkup
      */
     private static function looksLikeHtml(string $content): bool
     {
-        return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p|pre|code)\b/i', CodeMarkup::without($content));
+        return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p|pre|code)\b|<img\b[^>]*data-picture=/i', CodeMarkup::without($content));
     }
 
     /** Turn editor HTML into export HTML: equation nodes -> images, safe inline tags only. */
@@ -246,6 +258,20 @@ class ExamMarkup
             $html,
         ) ?? $html;
 
+        // Pictures in the text: only ours (named by their hash) are kept, set aside and embedded
+        // after the tags are filtered; any other <img> — an outside address, a handler — is dropped.
+        $pictures = [];
+        $html = preg_replace_callback('/<img\b[^>]*>/i', function (array $m) use (&$pictures): string {
+            if (preg_match('/\bdata-picture="([^"]+)"/', $m[0], $file) !== 1 || ! FigurePictures::validName($file[1])) {
+                return '';
+            }
+            preg_match('/\bwidth="(\d+)"/', $m[0], $width);
+            preg_match('/\balt="([^"]*)"/', $m[0], $alt);
+            $pictures[] = self::pictureImg($file[1], (int) ($width[1] ?? 0), html_entity_decode($alt[1] ?? '', ENT_QUOTES, 'UTF-8'));
+
+            return '%%PIC'.(count($pictures) - 1).'%%';
+        }, $html) ?? $html;
+
         $html = preg_replace_callback(
             '/<span[^>]*\bdata-latex="([^"]*)"[^>]*>.*?<\/span>/s',
             fn (array $m): string => self::mathImg(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8')),
@@ -264,7 +290,49 @@ class ExamMarkup
                 .'<ul><ol><li><blockquote><a><table><thead><tbody><tr><td><th><hr>',
         );
 
+        $html = preg_replace_callback('/%%PIC(\d+)%%/', fn (array $m): string => $pictures[(int) $m[1]] ?? '', $html) ?? $html;
+        $html = self::tidyBreaks($html);
+
         return preg_replace_callback('/%%CODE(\d+)%%/', fn (array $m): string => $code[(int) $m[1]] ?? '', $html) ?? $html;
+    }
+
+    /**
+     * The breaks a picture brings, not doubled where it meets a line end
+     * already there, and none after one that closes the text (one that opens
+     * it keeps its break: the question's number stands above it). A teacher's
+     * own blank lines elsewhere stay.
+     */
+    private static function tidyBreaks(string $html): string
+    {
+        $img = '<img [^>]*src="data:image/[^>]*/>';
+
+        return preg_replace([
+            '#(?:<br\s*/?>\s*)+(<br />'.$img.')#i',
+            '#('.$img.'<br />)(?:\s*<br\s*/?>)+#i',
+            '#('.$img.')<br />\s*$#i',
+        ], ['$1', '$1', '$1'], $html) ?? $html;
+    }
+
+    /**
+     * One of our pictures, embedded (PDF and Word take no outside address), at
+     * the width the teacher chose — at most a column's width — and in proportion,
+     * on a line of its own.
+     */
+    private static function pictureImg(string $file, int $width, string $alt): string
+    {
+        $bytes = FigurePictures::bytes($file);
+        $size = $bytes !== null ? @getimagesizefromstring($bytes) : false;
+        if ($bytes === null || $size === false) {
+            return '';
+        }
+        [$w, $h] = [max(1, (int) $size[0]), max(1, (int) $size[1])];
+        $width = min($width > 0 ? $width : 280, 440, $w);
+        $height = (int) round($h * $width / $w);
+        $mime = str_ends_with($file, '.png') ? 'image/png' : 'image/jpeg';
+
+        // On a line of its own: PDF engines lay a tall picture inside a line of text over the words around it.
+        return '<br />'.'<img width="'.$width.'" height="'.$height.'" style="width:'.$width.'px;height:'.$height.'px"'
+            .' alt="'.htmlspecialchars($alt, ENT_QUOTES, 'UTF-8').'" src="data:'.$mime.';base64,'.base64_encode($bytes).'" />'.'<br />';
     }
 
     /** One formula as an export image (or readable text) — see MathImages. */

@@ -462,32 +462,43 @@ class OpenRouterService
             ),
         ];
 
-        try {
-            $response = Http::withHeaders([
-                'Authorization' => 'Bearer '.$apiKey,
-                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
-                'X-Title' => (string) config('services.openrouter.app_name'),
-            ])
-                ->connectTimeout(15)
-                ->timeout((int) config('services.openrouter.timeout', 240))
-                ->acceptJson()
-                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
-        } catch (ConnectionException $e) {
-            throw new RuntimeException('The AI service took too long to respond. Try a shorter instruction.');
+        // A reply cut off mid-way (the provider drops one now and then) is asked for once more.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $response = Http::withHeaders([
+                    'Authorization' => 'Bearer '.$apiKey,
+                    'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                    'X-Title' => (string) config('services.openrouter.app_name'),
+                ])
+                    ->connectTimeout(15)
+                    ->timeout((int) config('services.openrouter.timeout', 240))
+                    ->acceptJson()
+                    ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+            } catch (ConnectionException $e) {
+                throw new RuntimeException('The AI service took too long to respond. Try a shorter instruction.');
+            }
+
+            if ($response->failed()) {
+                $message = $response->json('error.message') ?? $response->body();
+                throw new RuntimeException('OpenRouter request failed: '.$message);
+            }
+
+            $content = $response->json('choices.0.message.content');
+
+            if (! is_string($content) || $content === '') {
+                throw new RuntimeException('OpenRouter returned an empty response.');
+            }
+
+            try {
+                $parsed = $this->decodeJson($content);
+                break;
+            } catch (RuntimeException $e) {
+                Log::warning('refine: unparseable reply', ['attempt' => $attempt, 'finish' => $response->json('choices.0.finish_reason')]);
+                if ($attempt >= 2 || $response->json('choices.0.finish_reason') === 'length') {
+                    throw $e;
+                }
+            }
         }
-
-        if ($response->failed()) {
-            $message = $response->json('error.message') ?? $response->body();
-            throw new RuntimeException('OpenRouter request failed: '.$message);
-        }
-
-        $content = $response->json('choices.0.message.content');
-
-        if (! is_string($content) || $content === '') {
-            throw new RuntimeException('OpenRouter returned an empty response.');
-        }
-
-        $parsed = $this->decodeJson($content);
         $refined = $parsed['questions'] ?? null;
 
         if (! is_array($refined) || $refined === []) {
@@ -521,6 +532,9 @@ class OpenRouterService
 Mathematics and formulas: write them the way the exam already does — inline LaTeX between single dollar signs, e.g. $x^2 + 3x - 4 = 0$. Never invent a different notation for a question you are leaving alone.
 MATH;
         $mathRule .= "\n\n".self::CODE_RULE;
+        $mathRule .= "\n\nA question's text may hold markers like [[picture 1]]: a picture the teacher put there. Keep each "
+            .'marker exactly as written, once, in the same place in the sentence – move it only if the instruction asks – '
+            .'and never add markers of your own. A translation leaves the markers as they are.';
         if (config('features.figures')) {
             $mathRule .= "\n\n".self::FIGURE_RULE
                 ."\n\nThe instruction may ask to add, change or remove figures, graphs or pictures: do it in that "
