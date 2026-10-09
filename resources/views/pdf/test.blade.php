@@ -54,11 +54,13 @@
         // Always render in the teacher's chosen order with continuous numbering,
         // so questions number 1..N regardless of type and reordering is honored.
         $questions = $set->questions->values();
+        // Variants are told apart on paper by their number (and the answer sheet's).
+        $variants = $set->group_id ? \App\Models\QuestionSet::where('group_id', $set->group_id)->count() : 1;
     @endphp
 
     <div class="header">
         <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
-        <div class="title">{{ $set->title }}</div>
+        <div class="title">{{ $set->title }}@if ($variants > 1) · {{ $t['variant'] }} {{ $set->variant_number }}@endif</div>
         <div class="meta">{{ $t['total_points'] }}: {{ $totalPoints }}</div>
         <div class="fields">
             <span>{{ $t['name'] }}: ______________________________</span>
@@ -140,8 +142,9 @@
                     @endphp
                     <div class="hint">{{ $t['order_hint'] }}</div>
                     <div class="options">
-                        @foreach ($shuffle as $ci)
-                            <div class="option"><span class="box"></span>&nbsp; {!! \App\Support\ExamMarkup::render($items[$ci] ?? '') !!}</div>
+                        {{-- Lettered in this order, which the answer sheet's grid uses. --}}
+                        @foreach ($shuffle as $di => $ci)
+                            <div class="option"><span class="box"></span>&nbsp; {{ $letters[$di] ?? ($di + 1) }}. {!! \App\Support\ExamMarkup::render($items[$ci] ?? '') !!}</div>
                         @endforeach
                     </div>
                 @else

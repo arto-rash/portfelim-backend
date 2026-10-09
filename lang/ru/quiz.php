@@ -21,4 +21,9 @@ return [
         'note' => 'Заметка', 'flag_hard' => 'трудный', 'flag_easy' => 'лёгкий', 'flag_suspicious' => 'проверьте: сильные ошиблись',
         'file' => 'rezultaty',
     ],
+    'paper' => [
+        'sheets_file' => 'blanki-otvetov',
+        'unknown_sheet' => 'Этот бланк не из этого экзамена.',
+        'online_closed' => 'Этот экзамен пишется на бумаге.',
+    ],
 ];

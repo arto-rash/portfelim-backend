@@ -13,7 +13,11 @@ class GroupController extends Controller
 {
     public function __construct(private ExamExport $export) {}
 
-    /** Zip every variant's test + answer key for a group, in the chosen format. */
+    /**
+     * Zip every variant's test + answer key for a group, in the chosen format —
+     * or, with ?only=tests, the tests alone (what goes to the printer for a
+     * class: no answer key slipped in among them).
+     */
     public function download(Request $request, string $group, string $format): Response
     {
         abort_unless(in_array($format, ['pdf', 'docx'], true), 404);
@@ -34,11 +38,14 @@ class GroupController extends Controller
         $zip = new ZipArchive;
         $zip->open($tmp, ZipArchive::OVERWRITE);
 
+        $testsOnly = $request->query('only') === 'tests';
         foreach ($sets as $set) {
             $test = $format === 'pdf' ? $this->export->pdf($set, false) : $this->export->docx($set, false);
-            $answers = $format === 'pdf' ? $this->export->pdf($set, true) : $this->export->docx($set, true);
             $zip->addFromString($this->export->filename($set, false, $format), $test);
-            $zip->addFromString($this->export->filename($set, true, $format), $answers);
+            if (! $testsOnly) {
+                $answers = $format === 'pdf' ? $this->export->pdf($set, true) : $this->export->docx($set, true);
+                $zip->addFromString($this->export->filename($set, true, $format), $answers);
+            }
         }
 
         $zip->close();

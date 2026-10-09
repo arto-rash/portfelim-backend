@@ -128,7 +128,8 @@ class ExamExport
             $section->addImage($mark, ['height' => 26, 'alignment' => Jc::END]);
         }
 
-        $section->addText($set->title, ['size' => 18, 'bold' => true]);
+        $variants = $set->group_id ? QuestionSet::where('group_id', $set->group_id)->count() : 1;
+        $section->addText($set->title.($variants > 1 ? ' · '.$t['variant'].' '.$set->variant_number : ''), ['size' => 18, 'bold' => true]);
         $section->addText(
             $withAnswers ? $t['answer_key'] : $t['total_points'].': '.$totalPoints,
             ['size' => 10, 'color' => '555555'],
@@ -236,15 +237,16 @@ class ExamExport
                     $items = $q->options ?? [];
                     if ($withAnswers) {
                         $ordered = [];
+                        $shown = array_flip($q->shuffledIndexes(count($items)));
                         foreach ($items as $oi => $item) {
-                            $ordered[] = ($oi + 1).'. '.ExamMarkup::render($item);
+                            $ordered[] = ($oi + 1).'. ('.($this->letters[$shown[$oi]] ?? '?').') '.ExamMarkup::render($item);
                         }
                         $html .= '<p><strong>'.$t['answer'].':</strong> '.implode(' → ', $ordered).'</p>';
                     } else {
                         $shuffle = $q->shuffledIndexes(count($items));
                         $html .= '<p><em>'.$t['order_hint'].'</em></p>';
-                        foreach ($shuffle as $ci) {
-                            $html .= $pad.'[&nbsp;&nbsp;&nbsp;] '.ExamMarkup::render($items[$ci] ?? '').'</p>';
+                        foreach ($shuffle as $di => $ci) {
+                            $html .= $pad.'[&nbsp;&nbsp;&nbsp;] '.($this->letters[$di] ?? ($di + 1)).'. '.ExamMarkup::render($items[$ci] ?? '').'</p>';
                         }
                     }
                     break;

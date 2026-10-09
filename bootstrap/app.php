@@ -35,6 +35,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('accounts:purge')
             ->dailyAt('04:00')
             ->withoutOverlapping();
+        // Answer-sheet photos after PaperExams::KEEP_SCANS_DAYS.
+        $schedule->command('paper:prune-scans')
+            ->dailyAt('04:15')
+            ->withoutOverlapping();
         $schedule->command('analytics:prune')
             ->dailyAt('03:30')
             ->timezone(config('analytics.timezone'));

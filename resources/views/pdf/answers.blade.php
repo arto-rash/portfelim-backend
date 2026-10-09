@@ -39,11 +39,12 @@
         $t = \App\Support\ExamLabels::for($set);
         // Continuous numbering in the teacher's chosen order (see test.blade).
         $questions = $set->questions->values();
+        $variants = $set->group_id ? \App\Models\QuestionSet::where('group_id', $set->group_id)->count() : 1;
     @endphp
 
     <div class="header">
         <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
-        <div class="title">{{ $set->title }} <span class="badge">{{ $t['answer_key'] }}</span></div>
+        <div class="title">{{ $set->title }}@if ($variants > 1) · {{ $t['variant'] }} {{ $set->variant_number }}@endif <span class="badge">{{ $t['answer_key'] }}</span></div>
         <div class="clear"></div>
     </div>
 
@@ -95,8 +96,10 @@
                 @elseif ($q->type === 'ordering')
                     <div class="answer">
                         <span class="label">{{ $t['answer'] }}:</span>
+                        {{-- With the letter each item has on the test (its shuffled place). --}}
+                        @php $shown = array_flip($q->shuffledIndexes(count($q->options ?? []))); @endphp
                         @foreach (($q->options ?? []) as $oi => $item)
-                            {{ $oi + 1 }}. {!! \App\Support\ExamMarkup::render($item) !!}@if (! $loop->last) → @endif
+                            {{ $oi + 1 }}. ({{ $letters[$shown[$oi]] ?? '?' }}) {!! \App\Support\ExamMarkup::render($item) !!}@if (! $loop->last) → @endif
                         @endforeach
                     </div>
                 @else
