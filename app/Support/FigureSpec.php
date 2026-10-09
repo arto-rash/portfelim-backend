@@ -291,6 +291,7 @@ final class FigureSpec
                 'hidden' => ($o['style']['hidden'] ?? false) === true ? true : null,
                 'arrow' => ($o['style']['arrow'] ?? false) === true ? true : null,
                 'fill' => self::fill($o['style']['fill'] ?? null),
+                'measure' => ($o['style']['measure'] ?? false) === true ? true : null,
             ]) : [];
 
             $ids[$id] = true;
@@ -319,7 +320,10 @@ final class FigureSpec
             $view = $x && $y ? ['xmin' => $x[0], 'xmax' => $x[1], 'ymin' => $y[0], 'ymax' => $y[1]] : null;
         }
 
-        return array_filter(['objects' => $objects, 'view' => $view], fn ($v) => $v !== null);
+        // A physics scene's settings, so the physics editor can open the drawing again.
+        $scene = is_array($f['scene'] ?? null) ? PhysicsScene::params($f['scene']) : null;
+
+        return array_filter(['objects' => $objects, 'view' => $view, 'scene' => $scene], fn ($v) => $v !== null);
     }
 
     /**

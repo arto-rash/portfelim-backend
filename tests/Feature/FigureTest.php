@@ -570,6 +570,18 @@ class FigureTest extends TestCase
         $this->assertSame('red', $clean['segments'][0]['color']);
     }
 
+    public function test_physics_scenes_match_the_shared_fixtures_and_keep_their_settings(): void
+    {
+        // The same file as the frontend's lib/figures/fixtures/physics-scenes.json: both builders draw a scene alike.
+        foreach (json_decode((string) file_get_contents(base_path('tests/fixtures/physics-scenes.json')), true) as $case) {
+            $built = PhysicsScene::build($case['input']);
+            $this->assertEquals($case['objects'], $built['objects'], $case['input']['scene']);
+            $this->assertSame($case['input']['scene'], $built['scene']['scene']);
+        }
+        $this->assertNull(PhysicsScene::params(['scene' => 'volcano']));
+        $this->assertSame(['scene' => 'incline', 'angle' => 70.0], PhysicsScene::params(['scene' => 'incline', 'angle' => 95, 'forces' => [['direction' => 'sideways']]]));
+    }
+
     public function test_a_construction_keeps_only_what_is_built_from_earlier_objects(): void
     {
         $clean = FigureSpec::clean(['kind' => 'construction', 'objects' => [

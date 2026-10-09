@@ -27,7 +27,41 @@ final class PhysicsScene
             default => null,
         };
 
-        return $objects === null ? null : FigureSpec::clean(['kind' => 'construction', 'objects' => $objects, 'alt' => $alt]);
+        return $objects === null ? null : FigureSpec::clean(['kind' => 'construction', 'objects' => $objects, 'scene' => $p, 'alt' => $alt]);
+    }
+
+    /**
+     * A scene's settings, cleaned (kept on the figure for the physics editor):
+     * known fields only, numbers in range, at most six forces.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function params(array $p): ?array
+    {
+        if (! in_array($p['scene'] ?? null, self::SCENES, true)) {
+            return null;
+        }
+        $num = fn ($v, float $min, float $max) => is_numeric($v) && (float) $v > 0 ? round(max($min, min($max, (float) $v)), 3) : null;
+        $forces = [];
+        foreach (array_slice(is_array($p['forces'] ?? null) ? array_values($p['forces']) : [], 0, 6) as $f) {
+            if (is_array($f) && in_array($f['direction'] ?? null, self::DIRECTIONS, true)) {
+                $forces[] = array_filter(['label' => mb_substr(self::text($f['label'] ?? ''), 0, 20), 'direction' => $f['direction'], 'size' => $num($f['size'] ?? null, 0.6, 5)], fn ($v) => $v !== null && $v !== '');
+            }
+        }
+
+        return array_filter([
+            'scene' => $p['scene'],
+            'angle' => $num($p['angle'] ?? null, 5, 70),
+            'angle_label' => mb_substr(self::text($p['angle_label'] ?? ''), 0, 20) ?: null,
+            'body_label' => mb_substr(self::text($p['body_label'] ?? ''), 0, 20) ?: null,
+            'forces' => $forces ?: null,
+            'lens' => in_array($p['lens'] ?? null, ['converging', 'diverging'], true) ? $p['lens'] : null,
+            'focal' => $num($p['focal'] ?? null, 0.5, 20),
+            'distance' => $num($p['distance'] ?? null, 0.2, 60),
+            'height' => $num($p['height'] ?? null, 0.1, 30),
+            'rays' => is_bool($p['rays'] ?? null) ? $p['rays'] : null,
+            'show_image' => is_bool($p['show_image'] ?? null) ? $p['show_image'] : null,
+        ], fn ($v) => $v !== null);
     }
 
     /** A body on a slope (or on a floor), and the forces on it from its centre. */
