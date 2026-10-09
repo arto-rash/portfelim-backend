@@ -188,4 +188,8 @@ return [
         'gunorta' => 'Günorta',
         'axsam' => 'Axşam',
     ],
+    'photo' => [
+        'no_credits' => 'Bu iş üçün :n kredit lazımdır.',
+        'failed' => 'Şəkil oxunmadı. Daha aydın şəkil çəkib yenidən yoxlayın.',
+    ],
 ];

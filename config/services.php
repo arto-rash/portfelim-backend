@@ -97,6 +97,10 @@ return [
         'key' => env('OPENROUTER_API_KEY'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
         'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+        // Photo check: reading students' handwriting. The everyday model, and a
+        // stronger one asked again only when a page reads poorly.
+        'vision_model' => env('OPENROUTER_VISION_MODEL', 'google/gemini-2.5-flash'),
+        'vision_strong_model' => env('OPENROUTER_VISION_STRONG_MODEL', 'google/gemini-3.8-flash'),
         // PDF parsing engine: 'native' (model reads the PDF itself — free for Gemini/Claude,
         // billed only as input tokens), 'cloudflare-ai' (free OCR), or 'mistral-ocr'
         // ($2/1k pages, best for scanned/handwritten PDFs).

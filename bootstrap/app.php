@@ -35,6 +35,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('accounts:purge')
             ->dailyAt('04:00')
             ->withoutOverlapping();
+        // Photo-check page photos after PhotoChecks::KEEP_DAYS.
+        $schedule->command('photo:prune')
+            ->dailyAt('04:15')
+            ->withoutOverlapping();
         $schedule->command('analytics:prune')
             ->dailyAt('03:30')
             ->timezone(config('analytics.timezone'));

@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\MaterialController;
 use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\OrgInviteController;
 use App\Http\Controllers\Api\PdfController;
+use App\Http\Controllers\Api\PhotoCheckController;
 use App\Http\Controllers\Api\PremiumController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\PublicJobController;
@@ -183,6 +184,15 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/groups/{group}/download/{format}', [GroupController::class, 'download']);
 
         Route::post('/groups/{group}/share', [QuizController::class, 'share']);
+        // Photo check: students' written tests read and graded from photos.
+        Route::get('/photo-checks', [PhotoCheckController::class, 'index']);
+        Route::post('/photo-checks', [PhotoCheckController::class, 'store']);
+        Route::get('/photo-checks/{id}', [PhotoCheckController::class, 'show']);
+        Route::post('/photo-checks/{id}/papers', [PhotoCheckController::class, 'addPaper'])->middleware('throttle:60,1');
+        Route::patch('/photo-checks/{id}/papers/{paper}', [PhotoCheckController::class, 'update']);
+        Route::post('/photo-checks/{id}/papers/{paper}/retry', [PhotoCheckController::class, 'retry']);
+        Route::delete('/photo-checks/{id}/papers/{paper}', [PhotoCheckController::class, 'destroyPaper']);
+        Route::get('/photo-checks/{id}/papers/{paper}/pages/{page}', [PhotoCheckController::class, 'image']);
         Route::get('/quizzes', [QuizController::class, 'index']);
         Route::get('/quizzes/{id}', [QuizController::class, 'results']);
         Route::get('/quizzes/{id}/analysis', [QuizController::class, 'analysis']);

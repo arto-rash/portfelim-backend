@@ -186,4 +186,8 @@ return [
         'gunorta' => 'Afternoon',
         'axsam' => 'Evening',
     ],
+    'photo' => [
+        'no_credits' => 'This paper needs :n credits.',
+        'failed' => 'The photo could not be read. Take a clearer one and try again.',
+    ],
 ];

@@ -68,4 +68,7 @@ return [
         ['id' => 'pro', 'credits' => 500, 'bonus' => 100, 'price_azn' => 40, 'best_value' => true],
     ],
 
+    // Photo check: reading and grading a student's written test from photos,
+    // per page photographed, charged when the reading succeeds.
+    'photo_check_per_page' => (int) env('CREDITS_PHOTO_CHECK_PER_PAGE', 2),
 ];
