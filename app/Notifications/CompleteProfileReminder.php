@@ -17,7 +17,8 @@ class CompleteProfileReminder extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public int $spotsLeft) {}
+    /** @param  string|null  $call  how to address them when the account name won't do ("Namiq müəllim") */
+    public function __construct(public int $spotsLeft, public ?string $call = null) {}
 
     /** @return array<int, string> */
     public function via(object $notifiable): array
@@ -27,9 +28,11 @@ class CompleteProfileReminder extends Notification implements ShouldQueue
 
     public function toMail(User $notifiable): MailMessage
     {
+        $name = $this->call ?? $notifiable->name;
+
         return (new MailMessage)
-            ->subject("{$notifiable->name}, profiliniz sizi gözləyir 🎁")
-            ->greeting('Salam, '.$notifiable->name.'! 👋')
+            ->subject("{$name}, profiliniz sizi gözləyir 🎁")
+            ->greeting('Salam, '.$name.'! 👋')
             ->line('Jabish-də hesabınızı görürük, amma profiliniz hələ dərc olunmayıb — tamamlamağa cəmi bir neçə dəqiqə qalıb.')
             ->line("Xatırladırıq: profilini dərc edən ilk 25 müəllimə AI alətləri ömürlük pulsuzdur. Hazırda cəmi {$this->spotsLeft} yer qalıb.")
             ->line('Bu arada yeniliklərimiz də var ✨ İmtahanlarınıza qrafiklər, həndəsi fiqurlar, fizika çertyojları (qüvvələr, linzalar, elektrik dövrələri), diaqramlar, cədvəllər və şəkillər əlavə edə bilərsiniz — AI bunları özü də hazırlaya bilir.')
