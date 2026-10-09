@@ -108,6 +108,18 @@ class QuestionBankTest extends TestCase
         $this->assertSame('completed', $set['status']);
     }
 
+    public function test_each_question_shows_once_and_not_what_the_test_already_has(): void
+    {
+        $this->actingAs($this->teacher, 'sanctum')->postJson("/api/question-sets/{$this->algebra->id}/copy")->assertCreated();
+        $this->assertSame(3, $this->bank()['total'], 'a copied test adds no repeats');
+        $this->assertSame(3, $this->actingAs($this->teacher, 'sanctum')->getJson('/api/question-bank/facets')->json('total'));
+
+        $river = $this->geography->questions()->first();
+        $this->postJson("/api/question-sets/{$this->algebra->id}/add-questions", ['question_ids' => [$river->id]])->assertOk();
+        $into = $this->bank(['exclude_set' => $this->algebra->id]);
+        $this->assertSame(0, $into['total'], 'the test already has all three');
+    }
+
     public function test_someone_elses_questions_cannot_be_taken(): void
     {
         $theirs = Question::where('prompt', 'Əsas kök nədir?')->first();

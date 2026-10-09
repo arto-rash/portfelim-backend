@@ -55,8 +55,17 @@ class QuestionBankController extends Controller
         if (! empty($data['figure'])) {
             $query->whereNotNull('questions.figure');
         }
+        // Each question once: copies and repeats of the same text show as the newest one.
+        $query->whereIn('questions.id', fn ($q) => $q->selectRaw('max(questions.id)')
+            ->from('questions')
+            ->join('question_sets', 'question_sets.id', '=', 'questions.question_set_id')
+            ->where('question_sets.user_id', $request->user()->id)
+            ->where('question_sets.status', 'completed')
+            ->groupBy('questions.type', 'questions.search'));
+        // Adding to a test: what it already has is left out.
         if (! empty($data['exclude_set'])) {
-            $query->where('questions.question_set_id', '!=', $data['exclude_set']);
+            $query->where('questions.question_set_id', '!=', $data['exclude_set'])
+                ->whereNotIn('questions.search', fn ($q) => $q->select('search')->from('questions')->where('question_set_id', $data['exclude_set'])->whereNotNull('search'));
         }
         foreach (['subject', 'grade'] as $field) {
             if (! empty($data[$field])) {
@@ -81,7 +90,7 @@ class QuestionBankController extends Controller
             'skills' => $this->mine($request)->get(['questions.meta'])
                 ->map(fn ($q) => is_string($q->meta['skill'] ?? null) ? trim($q->meta['skill']) : null)
                 ->filter()->countBy()->sortDesc()->keys()->take(80)->values(),
-            'total' => $this->mine($request)->count(),
+            'total' => $this->mine($request)->distinct()->count(DB::raw("questions.type || '|' || coalesce(questions.search, '')")),
         ]);
     }
 
