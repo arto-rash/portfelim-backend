@@ -12,4 +12,13 @@ return [
     'name_taken' => 'Bu adla iş artıq göndərilib. Yenidən yazmaq üçün müəllimə müraciət edin.',
     'time_up' => 'Vaxt bitdi – bu cəhdi artıq təhvil vermək mümkün deyil.',
     'results_hidden' => 'Bu tapşırığın nəticələri göstərilmir.',
+
+    'export' => [
+        'students' => 'Şagirdlər', 'questions' => 'Suallar', 'student' => 'Şagird', 'variant' => 'Variant',
+        'submitted_at' => 'Göndərilib', 'minutes' => 'Dəqiqə', 'q' => 'S', 'total' => 'Bal', 'max' => 'Maks.',
+        'left_page' => 'Səhifədən çıxma', 'pasted' => 'Yapışdırma', 'question' => 'Sual', 'points' => 'Bal',
+        'correct' => 'Düzgün, %', 'blank' => 'Boş', 'trap' => 'Ən çox seçilən səhv', 'discrimination' => 'Ayırdetmə',
+        'note' => 'Qeyd', 'flag_hard' => 'çətin', 'flag_easy' => 'asan', 'flag_suspicious' => 'yoxlayın: güclülər səhv edib',
+        'file' => 'netice',
+    ],
 ];

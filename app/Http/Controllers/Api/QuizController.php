@@ -7,9 +7,13 @@ use App\Jobs\GradeOpenAnswersJob;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Support\QuestionGrading;
+use App\Support\QuizAnalysis;
+use App\Support\QuizExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class QuizController extends Controller
 {
@@ -147,6 +151,23 @@ class QuizController extends Controller
         return response()->json($query->get());
     }
 
+    /** The class's numbers, question by question (QuizAnalysis). */
+    public function analysis(Request $request, int $id): JsonResponse
+    {
+        return response()->json(QuizAnalysis::of($request->user()->quizzes()->findOrFail($id)));
+    }
+
+    /** The results as an Excel file. */
+    public function export(Request $request, int $id): BinaryFileResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        $path = tempnam(sys_get_temp_dir(), 'quiz').'.xlsx';
+        QuizExport::xlsx($quiz, $path);
+        $name = (Str::slug($quiz->title) ?: 'quiz').'-'.trans('quiz.export.file').'.xlsx';
+
+        return response()->download($path, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
+    }
+
     public function results(Request $request, int $id): JsonResponse
     {
         $quiz = $request->user()->quizzes()
@@ -155,6 +176,8 @@ class QuizController extends Controller
                 ->with('questionSet.questions')])
             ->findOrFail($id);
 
+        // A key corrected since counts for everyone.
+        QuizAnalysis::regrade($quiz->submissions);
         $quiz->submissions->each(function (QuizSubmission $sub) {
             foreach ($this->totals($sub) as $k => $v) {
                 $sub->setAttribute($k, $v);

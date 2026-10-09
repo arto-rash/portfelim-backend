@@ -178,6 +178,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/groups/{group}/share', [QuizController::class, 'share']);
         Route::get('/quizzes', [QuizController::class, 'index']);
         Route::get('/quizzes/{id}', [QuizController::class, 'results']);
+        Route::get('/quizzes/{id}/analysis', [QuizController::class, 'analysis']);
+        Route::get('/quizzes/{id}/export', [QuizController::class, 'export']);
         Route::get('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'submission']);
         Route::patch('/quizzes/{quiz}/submissions/{submission}', [QuizController::class, 'gradeSubmission']);
         Route::post('/quizzes/{quiz}/submissions/{submission}/ai-grade', [QuizController::class, 'retryAiGrading']);

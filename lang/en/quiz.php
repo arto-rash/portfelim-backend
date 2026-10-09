@@ -12,4 +12,13 @@ return [
     'name_taken' => 'Work under this name has already been handed in. Ask your teacher to take it again.',
     'time_up' => 'Time is up – this attempt can no longer be submitted.',
     'results_hidden' => 'Results for this assignment are not visible.',
+
+    'export' => [
+        'students' => 'Students', 'questions' => 'Questions', 'student' => 'Student', 'variant' => 'Variant',
+        'submitted_at' => 'Submitted', 'minutes' => 'Minutes', 'q' => 'Q', 'total' => 'Points', 'max' => 'Max',
+        'left_page' => 'Left the page', 'pasted' => 'Pasted', 'question' => 'Question', 'points' => 'Points',
+        'correct' => 'Correct, %', 'blank' => 'Blank', 'trap' => 'Most chosen wrong answer', 'discrimination' => 'Discrimination',
+        'note' => 'Note', 'flag_hard' => 'hard', 'flag_easy' => 'easy', 'flag_suspicious' => 'check: strong students got it wrong',
+        'file' => 'results',
+    ],
 ];
