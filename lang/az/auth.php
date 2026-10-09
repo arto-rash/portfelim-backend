@@ -19,5 +19,6 @@ return [
     'wrong_role' => 'Bu bölmə sizin hesab növünüz üçün əlçatan deyil.',
     'password' => 'Daxil edilmiş parol yanlışdır.',
     'throttle' => 'Çox sayda giriş cəhdi. Lütfən :seconds saniyə sonra yenidən cəhd edin.',
+    'too_many' => 'Çox tez-tez cəhd etdiniz. :seconds saniyə sonra yenidən yoxlayın.',
 
 ];

@@ -19,5 +19,6 @@ return [
     'wrong_role' => 'Not available for your account type.',
     'password' => 'The provided password is incorrect.',
     'throttle' => 'Too many login attempts. Please try again in :seconds seconds.',
+    'too_many' => 'Too many attempts. Please try again in :seconds seconds.',
 
 ];

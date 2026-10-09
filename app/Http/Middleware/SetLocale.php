@@ -23,8 +23,14 @@ class SetLocale
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $locale = self::SUPPORTED[0];
+        app()->setLocale(self::localeFor($request));
 
+        return $next($request);
+    }
+
+    /** The supported language a request asks for, else "az". */
+    public static function localeFor(Request $request): string
+    {
         $header = $request->header('Accept-Language');
 
         if (is_string($header) && $header !== '') {
@@ -32,12 +38,10 @@ class SetLocale
             $primary = explode('-', $tag)[0];
 
             if (in_array($primary, self::SUPPORTED, true)) {
-                $locale = $primary;
+                return $primary;
             }
         }
 
-        app()->setLocale($locale);
-
-        return $next($request);
+        return self::SUPPORTED[0];
     }
 }
