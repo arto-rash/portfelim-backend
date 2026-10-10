@@ -21,7 +21,8 @@ use Illuminate\Support\Str;
  */
 class ExamMarkup
 {
-    public static function toHtml(string $source): string
+    /** $codeLang: the question's code language (CodeLanguage), which colours its `inline code`. */
+    public static function toHtml(string $source, ?string $codeLang = null): string
     {
         if ($source === '') {
             return '';
@@ -31,7 +32,7 @@ class ExamMarkup
         // rows and cells alone, each cell rendered as markup — escaped, with its equations.
         if (preg_match('#<table[^>]*>.*?</table>#is', $source) === 1) {
             $tables = [];
-            $text = preg_replace_callback('#<table[^>]*>(.*?)</table>#is', function (array $m) use (&$tables): string {
+            $text = preg_replace_callback('#<table[^>]*>(.*?)</table>#is', function (array $m) use (&$tables, $codeLang): string {
                 preg_match_all('#<tr[^>]*>(.*?)</tr>#is', $m[1], $rows);
                 $body = '';
                 foreach ($rows[1] as $row) {
@@ -40,7 +41,7 @@ class ExamMarkup
                         continue;
                     }
                     $body .= '<tr>'.implode('', array_map(
-                        fn (array $c): string => sprintf('<%1$s style="border: 1px solid #555; padding: 3px 8px;">%2$s</%1$s>', strtolower($c[1]), self::toHtml(trim($c[2]))),
+                        fn (array $c): string => sprintf('<%1$s style="border: 1px solid #555; padding: 3px 8px;">%2$s</%1$s>', strtolower($c[1]), self::toHtml(trim($c[2]), $codeLang)),
                         $cells,
                     )).'</tr>';
                 }
@@ -49,7 +50,7 @@ class ExamMarkup
                 return '%%TABLE'.(count($tables) - 1).'%%';
             }, $source) ?? $source;
 
-            $html = preg_replace_callback('/%%TABLE(\d+)%%/', fn (array $m): string => $tables[(int) $m[1]] ?? '', self::toHtml($text)) ?? '';
+            $html = preg_replace_callback('/%%TABLE(\d+)%%/', fn (array $m): string => $tables[(int) $m[1]] ?? '', self::toHtml($text, $codeLang)) ?? '';
 
             return preg_replace(['#<br />\s*(?=<table)#', '#(</table>)\s*<br />#'], ['', '$1'], $html) ?? $html;
         }
@@ -62,7 +63,7 @@ class ExamMarkup
             return '%%PIC'.(count($pictures) - 1).'%%';
         }, $source) ?? $source;
         if ($pictures !== []) {
-            return self::tidyBreaks(preg_replace_callback('/%%PIC(\d+)%%/', fn (array $m): string => $pictures[(int) $m[1]] ?? '', self::toHtml($source)) ?? '');
+            return self::tidyBreaks(preg_replace_callback('/%%PIC(\d+)%%/', fn (array $m): string => $pictures[(int) $m[1]] ?? '', self::toHtml($source, $codeLang)) ?? '');
         }
 
         // 0) Code first: nothing below may read inside it.
@@ -97,7 +98,7 @@ class ExamMarkup
         ) ?? $text;
 
         // A block is on its own lines already; the breaks around it would be blank lines.
-        $text = CodeMarkup::restore($text, $code);
+        $text = CodeMarkup::restore($text, $code, $codeLang);
 
         return preg_replace(['#<br />\s*(?=<pre class="code")#', '#(</code></pre>)<br />\s*#'], ['', '$1'], $text) ?? $text;
     }
@@ -177,12 +178,13 @@ class ExamMarkup
      * Render stored content to export HTML. The editor saves rich HTML (bold,
      * italic, sup/sub + <span data-latex> equation nodes); the AI and untouched
      * fields use the lightweight markup. Auto-detects which and renders both.
+     * $codeLang colours inline code (the question's language, CodeLanguage).
      */
-    public static function render(string $content): string
+    public static function render(string $content, ?string $codeLang = null): string
     {
         return self::looksLikeHtml($content)
-            ? self::htmlToExport($content)
-            : self::toHtml($content);
+            ? self::htmlToExport($content, $codeLang)
+            : self::toHtml($content, $codeLang);
     }
 
     /**
@@ -233,13 +235,13 @@ class ExamMarkup
      * Editor HTML, as opposed to markup. Code is set aside first: a question
      * about HTML has "<p>" in its code and is still markup.
      */
-    private static function looksLikeHtml(string $content): bool
+    public static function looksLikeHtml(string $content): bool
     {
         return (bool) preg_match('/<(strong|b|em|i|sup|sub|br|span|p|pre|code)\b|<img\b[^>]*data-picture=/i', CodeMarkup::without($content));
     }
 
     /** Turn editor HTML into export HTML: equation nodes -> images, safe inline tags only. */
-    private static function htmlToExport(string $html): string
+    private static function htmlToExport(string $html, ?string $codeLang): string
     {
         // The editor's code: <pre><code class="language-python"> blocks and
         // inline <code>, both holding escaped text. Set aside as placeholders,
@@ -247,11 +249,11 @@ class ExamMarkup
         $code = [];
         $html = preg_replace_callback(
             '#<pre[^>]*>\s*(?:<code([^>]*)>)?(.*?)(?:</code>)?\s*</pre>|<code[^>]*>(.*?)</code>#s',
-            function (array $m) use (&$code): string {
+            function (array $m) use (&$code, $codeLang): string {
                 $block = ! array_key_exists(3, $m);
                 $raw = html_entity_decode(strip_tags(preg_replace('#<br\s*/?>#i', "\n", $block ? $m[2] : $m[3]) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 preg_match('/language-([A-Za-z0-9_+#-]+)/', $m[1] ?? '', $lang);
-                $code[] = $block ? CodeMarkup::block($raw, $lang[1] ?? null) : CodeMarkup::inline($raw);
+                $code[] = $block ? CodeMarkup::block($raw, $lang[1] ?? null) : CodeMarkup::inline($raw, $codeLang);
 
                 return '%%CODE'.(count($code) - 1).'%%';
             },

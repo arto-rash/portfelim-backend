@@ -54,6 +54,8 @@
         // Always render in the teacher's chosen order with continuous numbering,
         // so questions number 1..N regardless of type and reordering is honored.
         $questions = $set->questions->values();
+        // The language each question's inline code is coloured in, as on screen.
+        $codeLangs = \App\Support\CodeLanguage::forQuestions($questions);
         // Variants are told apart on paper by their number (and the answer sheet's).
         $variants = $set->group_id ? \App\Models\QuestionSet::where('group_id', $set->group_id)->count() : 1;
     @endphp
@@ -72,10 +74,11 @@
 
     @php $prevPassage = null; @endphp
     @foreach ($questions as $i => $q)
+            @php $lang = $codeLangs[$i] ?? null; @endphp
             @if ($q->passage && $q->passage !== $prevPassage)
                 <div class="passage">
                     <div class="passage-title">{{ $t['passage_title'] }}</div>
-                    {!! \App\Support\ExamMarkup::render($q->passage) !!}
+                    {!! \App\Support\ExamMarkup::render($q->passage, $lang) !!}
                 </div>
             @endif
             @php $prevPassage = $q->passage; @endphp
@@ -83,7 +86,7 @@
             <div class="q">
                 {{-- A question's text and its figure stay on one page. --}}
                 <div class="keep">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}
+                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt, $lang) !!}
                         <span class="q-points">({{ $q->points }} {{ $t['points_short'] }})</span>
                     </div>
 
@@ -101,7 +104,7 @@
                                     @foreach ($row as $oi => $opt)
                                         <td>
                                             {{-- A bare "II" beside its letter only repeats it. --}}
-                                            <div>{{ $letters[$oi] ?? ($oi + 1) }}.@unless (! empty($q->option_figures[$oi]) && preg_match('/^\s*[IVX]+\s*$/', $opt)) {!! \App\Support\ExamMarkup::render($opt) !!}@endunless</div>
+                                            <div>{{ $letters[$oi] ?? ($oi + 1) }}.@unless (! empty($q->option_figures[$oi]) && preg_match('/^\s*[IVX]+\s*$/', $opt)) {!! \App\Support\ExamMarkup::render($opt, $lang) !!}@endunless</div>
                                             @if (! empty($q->option_figures[$oi]))
                                                 {!! \App\Support\FigureImages::html($q->option_figures[$oi], 230) !!}
                                             @endif
@@ -113,7 +116,7 @@
                     @else
                         <div class="options">
                             @foreach (($q->options ?? []) as $oi => $opt)
-                                <div class="option">{{ $letters[$oi] ?? ($oi + 1) }}. {!! \App\Support\ExamMarkup::render($opt) !!}</div>
+                                <div class="option">{{ $letters[$oi] ?? ($oi + 1) }}. {!! \App\Support\ExamMarkup::render($opt, $lang) !!}</div>
                             @endforeach
                         </div>
                     @endif
@@ -130,8 +133,8 @@
                     <table class="match">
                         @foreach ($pairs as $pi => $pair)
                             <tr>
-                                <td style="width: 55%;">{{ $pi + 1 }}. {!! \App\Support\ExamMarkup::render($pair['l'] ?? '') !!} <span class="box"></span></td>
-                                <td>{{ $letters[$loop->index] ?? ($loop->index + 1) }}. {!! \App\Support\ExamMarkup::render($pairs[$shuffle[$pi]]['r'] ?? '') !!}</td>
+                                <td style="width: 55%;">{{ $pi + 1 }}. {!! \App\Support\ExamMarkup::render($pair['l'] ?? '', $lang) !!} <span class="box"></span></td>
+                                <td>{{ $letters[$loop->index] ?? ($loop->index + 1) }}. {!! \App\Support\ExamMarkup::render($pairs[$shuffle[$pi]]['r'] ?? '', $lang) !!}</td>
                             </tr>
                         @endforeach
                     </table>
@@ -144,7 +147,7 @@
                     <div class="options">
                         {{-- Lettered in this order, which the answer sheet's grid uses. --}}
                         @foreach ($shuffle as $di => $ci)
-                            <div class="option"><span class="box"></span>&nbsp; {{ $letters[$di] ?? ($di + 1) }}. {!! \App\Support\ExamMarkup::render($items[$ci] ?? '') !!}</div>
+                            <div class="option"><span class="box"></span>&nbsp; {{ $letters[$di] ?? ($di + 1) }}. {!! \App\Support\ExamMarkup::render($items[$ci] ?? '', $lang) !!}</div>
                         @endforeach
                     </div>
                 @else
