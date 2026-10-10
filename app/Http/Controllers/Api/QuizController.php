@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\GradeOpenAnswersJob;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
+use App\Support\CodeLanguage;
 use App\Support\QuestionGrading;
 use App\Support\QuizAnalysis;
 use App\Support\QuizExport;
@@ -101,7 +102,10 @@ class QuizController extends Controller
         $aiFeedback = $submission->ai_feedback ?? [];
         $effective = $submission->effectiveGrades();
 
-        $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $grades, $aiGrades, $aiFeedback, $effective) {
+        // The language inline code is coloured in, as in the editor (the passages are not sent).
+        $codeLangs = CodeLanguage::forQuestions($submission->questionSet->questions);
+
+        $questions = $submission->questionSet->questions->map(function ($q, $k) use ($answers, $grades, $aiGrades, $aiFeedback, $effective, $codeLangs) {
             $studentVal = $answers[$q->id] ?? null;
             $isOpen = $q->type === 'open';
 
@@ -113,6 +117,7 @@ class QuizController extends Controller
                 'points' => $q->points,
                 'correct_answer' => $q->answer,
                 'explanation' => $q->explanation,
+                'code_lang' => $codeLangs[$k] ?? null,
                 // Per-type view fields: correct/student indexes, texts, lists,
                 // earned points and correctness for every auto-graded type.
                 ...QuestionGrading::detailFields($q, $studentVal),

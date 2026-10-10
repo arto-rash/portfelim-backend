@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\QuestionSet;
+use App\Services\AnswerChecker;
 use App\Services\CurriculumGrounding;
 use App\Services\ExemplarBank;
 use App\Services\FigurePictures;
@@ -157,6 +158,15 @@ class GenerateExamJob implements ShouldQueue
         $language = strtolower(trim($this->requestedLanguage)) === 'auto'
             ? ($result['language'] ?: 'English')
             : $this->requestedLanguage;
+
+        // The key checked before anyone sees it: Python output questions run,
+        // the other closed ones solved again without the key, rambling
+        // explanations rewritten. Never fails the exam (AnswerChecker).
+        try {
+            $questions = app(AnswerChecker::class)->check($questions, $language, $ai, $set->id);
+        } catch (Throwable $e) {
+            Log::warning('generation: answer check failed', ['set' => $set->id, 'error' => $e->getMessage()]);
+        }
 
         DB::transaction(function () use ($set, $result, $language, $questions) {
             foreach ($questions as $i => $q) {

@@ -43,6 +43,17 @@ class OpenRouterService
         .'any language and alphabet (Azerbaijani, Cyrillic…), e.g. print("Salam, " + ad).';
 
     /**
+     * How an explanation reads: the settled reasoning, never the working. A
+     * model that thinks aloud in this field ("Wait…", "Let me re-check…")
+     * leaves students a page that argues with its own answer key.
+     */
+    private const EXPLANATION_RULE = 'Each "explanation" is 1-3 short sentences giving only the final reasoning for the '
+        .'correct answer (and, for multiple choice, the key misconception behind a tempting wrong option). Work the '
+        .'question out fully BEFORE you write the answer and options, so the explanation agrees with the answer key. '
+        .'Never think aloud there: no self-corrections, no "wait", "let me re-check", "hmm", "I miscalculated" or '
+        .'"actually" - if the working changes your mind, fix the answer and write the explanation for the corrected one.';
+
+    /**
      * A question's figure, as the model writes it: always present (strict
      * schemas have no optional fields), kind "none" when there is none.
      * FigureSpec turns it into the stored shape.
@@ -599,6 +610,7 @@ class OpenRouterService
 Mathematics and formulas: write them the way the exam already does — inline LaTeX between single dollar signs, e.g. $x^2 + 3x - 4 = 0$. Never invent a different notation for a question you are leaving alone.
 MATH;
         $mathRule .= "\n\n".self::CODE_RULE;
+        $explanationRule = self::EXPLANATION_RULE;
         $mathRule .= "\n\nA question's text may hold markers like [[picture 1]]: a picture the teacher put there. Keep each "
             .'marker exactly as written, once, in the same place in the sentence – move it only if the instruction asks – '
             .'and never add markers of your own. A translation leaves the markers as they are.';
@@ -621,6 +633,7 @@ Rules:
 - Keep the same number of questions unless the instruction asks you to add or remove some.
 - A non-empty "passage" is a shared reading text, often the teacher's own words. Return it byte-for-byte on every question that already carries it, even when you rewrite the question itself, and never move it onto a question that has an empty passage.
 - Every question you do rewrite must still obey its type's shape: multiple choice needs 2-6 options with the answer copied verbatim from them; true/false needs exactly two options; a fill-in-the-blank prompt contains ____ and a non-empty answer; matching needs 3-6 pairs with distinct right-hand sides; ordering lists its items already in the correct order; an open question carries model-answer guidance in its answer field.
+- For any question you write or rewrite: {$explanationRule}
 - {$langRule}{$contextRule}{$mathRule}
 
 Return ONLY the JSON object described by the schema. No prose, and no fences around the JSON itself (code fences inside a string, as described for code, are expected).
@@ -983,6 +996,121 @@ PROMPT;
         }
 
         return $out;
+    }
+
+    /**
+     * The answer-key check after generation (AnswerChecker), in one call per
+     * exam: the model solves the "solve" items itself, never shown the key,
+     * and writes a clean explanation for each "explain" item, whose correct
+     * answer it is given. A solve item marked "explain" gets an explanation
+     * of the model's own answer, used only when that answer agrees with the key.
+     *
+     * @param  list<array<string, mixed>>  $solve  each with an integer "id"
+     * @param  list<array<string, mixed>>  $explain  each with an integer "id" and its "answer"
+     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     */
+    public function reviewAnswers(array $solve, array $explain, string $language): array
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set.');
+        }
+
+        $system = "You are checking the answer key of a school exam written in {$language}.\n\n"
+            .'SOLVE: answer each item yourself, carefully, as an expert would. Work it out step by step in "work" '
+            .'(short notes, at most about 60 words), then give "answer": for "choice" the letter of the one correct '
+            .'option; for "fill_blank" the word, number or phrase that goes in the blank; for "matching" the letters '
+            .'of the right-hand items in the order of the left-hand items, comma-separated (e.g. "B,A,C"); for '
+            .'"ordering" the item letters in the correct order, comma-separated. "confidence" is "high" only when you '
+            .'are certain – a question that is ambiguous, opinion-based or depends on a source you cannot see is '
+            ."\"low\". Copy the item's \"id\".\n\n"
+            .'EXPLAIN: the correct answer is given; write only the explanation of it.'."\n\n"
+            ."Every explanation you write (EXPLAIN items, and SOLVE items marked \"explain\": true – for your own answer) is 1-3 short sentences in {$language}, "
+            .'giving only the final reasoning – never thinking aloud, self-corrections, "wait", "let me re-check" or '
+            .'"actually". It must agree with the answer. Write maths as inline LaTeX between single dollar signs and '
+            .'code in backticks. For SOLVE items not marked "explain", set "explanation" to "".';
+
+        $user = json_encode(['solve' => $solve, 'explain' => $explain], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+
+        $payload = [
+            'model' => config('services.openrouter.model'),
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $user],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'key_check',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => [
+                            'solved' => ['type' => 'array', 'items' => [
+                                'type' => 'object',
+                                'additionalProperties' => false,
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'work' => ['type' => 'string'],
+                                    'answer' => ['type' => 'string'],
+                                    'confidence' => ['type' => 'string', 'enum' => ['high', 'medium', 'low']],
+                                    'explanation' => ['type' => 'string'],
+                                ],
+                                'required' => ['id', 'work', 'answer', 'confidence', 'explanation'],
+                            ]],
+                            'explained' => ['type' => 'array', 'items' => [
+                                'type' => 'object',
+                                'additionalProperties' => false,
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'explanation' => ['type' => 'string'],
+                                ],
+                                'required' => ['id', 'explanation'],
+                            ]],
+                        ],
+                        'required' => ['solved', 'explained'],
+                    ],
+                ],
+            ],
+            // Solving is reasoning: the model thinks first (billed, not returned).
+            'reasoning' => ['effort' => 'medium', 'exclude' => true],
+            'max_tokens' => min(32000, 6000 + 300 * count($solve) + 200 * count($explain)),
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(15)->timeout((int) config('services.openrouter.timeout', 240))->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            throw new RuntimeException('The key check timed out.');
+        }
+        if ($response->failed()) {
+            throw new RuntimeException('Key check failed: '.($response->json('error.message') ?? $response->status()));
+        }
+
+        $parsed = $this->decodeJson((string) $response->json('choices.0.message.content'));
+        $solved = [];
+        foreach ((array) ($parsed['solved'] ?? []) as $row) {
+            if (is_array($row) && is_int($row['id'] ?? null)) {
+                $solved[$row['id']] = [
+                    'answer' => trim((string) ($row['answer'] ?? '')),
+                    'confidence' => (string) ($row['confidence'] ?? 'low'),
+                    'explanation' => trim((string) ($row['explanation'] ?? '')),
+                ];
+            }
+        }
+        $explained = [];
+        foreach ((array) ($parsed['explained'] ?? []) as $row) {
+            if (is_array($row) && is_int($row['id'] ?? null)) {
+                $explained[$row['id']] = trim((string) ($row['explanation'] ?? ''));
+            }
+        }
+
+        return ['solved' => $solved, 'explained' => $explained];
     }
 
     /**
@@ -1390,6 +1518,7 @@ PROMPT;
             .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
 
         $codeRule = self::CODE_RULE;
+        $explanationRule = self::EXPLANATION_RULE;
         $figureRule = config('features.figures') ? "\n        - ".self::FIGURE_RULE : '';
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
@@ -1551,8 +1680,8 @@ PROMPT;
           in the exam language, e.g. "problem solving", "analysis").
         - Ground questions in the supplied materials. Only if the materials are insufficient, fall back to the
           teacher's topic/instructions.
-        - Keep each "explanation" short (one or two sentences). Set "points" to a sensible positive integer
-          (default 1; harder questions may earn more).
+        - {$explanationRule} Set "points" to a sensible positive integer (default 1; harder questions may
+          earn more).
         - For a SINGLE standalone superscript/subscript in ordinary prose, use this lightweight markup:
           ^{...} superscript and _{...} subscript – e.g. x^{2}, H_{2}O, Fe^{3+}, 10^{-9}, CO_{2}. Always mark
           it – never leave an index/power as plain text.

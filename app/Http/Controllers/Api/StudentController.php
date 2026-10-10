@@ -3,10 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Classroom;
 use App\Models\Lesson;
+use App\Models\Material;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\RosterStudent;
+use App\Support\CodeLanguage;
+use App\Support\ExamMarkup;
+use App\Support\QuestionGrading;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -81,7 +86,7 @@ class StudentController extends Controller
     {
         $student = $request->user();
 
-        $classroomIds = \App\Models\Classroom::query()
+        $classroomIds = Classroom::query()
             ->whereHas('students', fn ($q) => $q->where('linked_user_id', $student->id))
             ->pluck('id');
 
@@ -149,7 +154,10 @@ class StudentController extends Controller
         $effective = $submission->effectiveGrades();
         $aiFeedback = $submission->ai_feedback ?? [];
 
-        $questions = $submission->questionSet->questions->map(function ($q) use ($answers, $effective, $aiFeedback) {
+        // The language inline code is coloured in, as in the editor (the passages are not sent).
+        $codeLangs = CodeLanguage::forQuestions($submission->questionSet->questions);
+
+        $questions = $submission->questionSet->questions->map(function ($q, $k) use ($answers, $effective, $aiFeedback, $codeLangs) {
             $studentVal = $answers[$q->id] ?? null;
             $isOpen = $q->type === 'open';
 
@@ -161,8 +169,9 @@ class StudentController extends Controller
                 'points' => $q->points,
                 'correct_answer' => $q->answer,
                 'explanation' => $q->explanation,
+                'code_lang' => $codeLangs[$k] ?? null,
                 // Per-type view fields (indexes, texts, lists, earned, correctness).
-                ...\App\Support\QuestionGrading::detailFields($q, $studentVal),
+                ...QuestionGrading::detailFields($q, $studentVal),
                 // The grade that counts (teacher override or AI suggestion).
                 'awarded' => $isOpen && array_key_exists($q->id, $effective) ? $effective[$q->id] : null,
                 'feedback' => $isOpen ? ($aiFeedback[$q->id] ?? null) : null,
@@ -186,8 +195,8 @@ class StudentController extends Controller
     {
         $classroomIds = $this->studentClassroomIds($request->user()->id);
 
-        $materials = \App\Models\Material::query()
-            ->where('status', \App\Models\Material::STATUS_COMPLETED)
+        $materials = Material::query()
+            ->where('status', Material::STATUS_COMPLETED)
             ->whereHas('classrooms', fn ($q) => $q->whereIn('classrooms.id', $classroomIds))
             ->with(['user:id,name', 'classrooms:id,name'])
             ->latest()
@@ -213,8 +222,8 @@ class StudentController extends Controller
     {
         $classroomIds = $this->studentClassroomIds($request->user()->id);
 
-        $material = \App\Models\Material::query()
-            ->where('status', \App\Models\Material::STATUS_COMPLETED)
+        $material = Material::query()
+            ->where('status', Material::STATUS_COMPLETED)
             ->whereHas('classrooms', fn ($q) => $q->whereIn('classrooms.id', $classroomIds))
             ->with('user:id,name')
             ->findOrFail($id);
@@ -225,7 +234,7 @@ class StudentController extends Controller
             'kind' => $material->kind,
             'language' => $material->language,
             'teacher' => $material->user?->name,
-            'content_html' => \App\Support\ExamMarkup::markdownToHtml((string) $material->content),
+            'content_html' => ExamMarkup::markdownToHtml((string) $material->content),
             'created_at' => $material->created_at->toIso8601String(),
         ]);
     }
@@ -233,7 +242,7 @@ class StudentController extends Controller
     /** Ids of the classes this student account belongs to (via linked roster). */
     private function studentClassroomIds(int $userId)
     {
-        return \App\Models\Classroom::query()
+        return Classroom::query()
             ->whereHas('students', fn ($q) => $q->where('linked_user_id', $userId))
             ->pluck('id');
     }

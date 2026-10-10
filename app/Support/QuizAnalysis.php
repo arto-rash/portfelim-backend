@@ -66,13 +66,15 @@ final class QuizAnalysis
         $variants = $subs->groupBy('question_set_id')->map(function (Collection $group) use ($share) {
             /** @var QuestionSet $set */
             $set = $group->first()->questionSet;
+            // The language inline code is coloured in (the screen has only prompts and choices to go by).
+            $codeLangs = CodeLanguage::forQuestions($set->questions);
 
             return [
                 'question_set_id' => $set->id,
                 'variant_number' => $set->variant_number,
                 'submissions' => $group->count(),
                 'average' => self::pct(collect($group)->avg(fn ($s) => $share[$s->id])),
-                'questions' => $set->questions->map(fn (Question $q) => self::question($q, $group, $share))->values(),
+                'questions' => $set->questions->map(fn (Question $q, $k) => [...self::question($q, $group, $share), 'code_lang' => $codeLangs[$k] ?? null])->values(),
             ];
         })->sortBy('variant_number')->values();
 

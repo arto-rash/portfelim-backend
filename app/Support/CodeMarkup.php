@@ -109,20 +109,23 @@ final class CodeMarkup
         }, $source) ?? $source;
     }
 
-    /** Put the code back, rendered. Works on escaped HTML: placeholders survive escaping. */
-    public static function restore(string $html, array $slots): string
+    /**
+     * Put the code back, rendered. Works on escaped HTML: placeholders survive
+     * escaping. Inline code is coloured in $inlineLang (the question's, see CodeLanguage).
+     */
+    public static function restore(string $html, array $slots, ?string $inlineLang = null): string
     {
         if ($slots === []) {
             return $html;
         }
 
-        return preg_replace_callback('/\x00C(\d+)\x00/', function (array $m) use ($slots): string {
+        return preg_replace_callback('/\x00C(\d+)\x00/', function (array $m) use ($slots, $inlineLang): string {
             $slot = $slots[(int) $m[1]] ?? null;
             if ($slot === null) {
                 return '';
             }
 
-            return $slot['block'] ? self::block($slot['code'], $slot['lang']) : self::inline($slot['code']);
+            return $slot['block'] ? self::block($slot['code'], $slot['lang']) : self::inline($slot['code'], $inlineLang);
         }, $html) ?? $html;
     }
 
@@ -202,16 +205,40 @@ final class CodeMarkup
             .self::highlight($code, $lang).'</code></pre>';
     }
 
-    public static function inline(string $code): string
+    /**
+     * Inline code, coloured only in a language it was given: a snippet like
+     * `x = 5` is too short to guess, so without one it stays plain.
+     */
+    public static function inline(string $code, ?string $lang = null): string
     {
-        return '<code style="'.self::MONO.' font-size: 0.92em; font-weight: normal; background-color: #f0f2f5;">'.e($code).'</code>';
+        $body = self::language($lang) !== null ? self::highlight($code, $lang) : e($code);
+
+        return '<code style="'.self::MONO.' font-size: 0.92em; font-weight: normal; background-color: #f0f2f5;">'.$body.'</code>';
+    }
+
+    /** The highlighter's name for a fence language or alias (py, c++, C#…), or null. */
+    public static function language(?string $lang): ?string
+    {
+        return self::ALIASES[strtolower(trim((string) $lang))] ?? null;
+    }
+
+    /** The language a code block with none is coloured as (the guess highlight() makes), or null. */
+    public static function guess(string $code): ?string
+    {
+        try {
+            $result = self::highlighter()->highlightAuto(str_replace("\t", '    ', rtrim($code, "\r\n")), self::AUTO);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $result->relevance >= self::AUTO_MIN_RELEVANCE ? ($result->language ?: null) : null;
     }
 
     /** Escaped code with coloured spans; plain escaped text for an unknown language. */
     public static function highlight(string $code, ?string $lang): string
     {
         $code = str_replace("\t", '    ', rtrim($code, "\r\n"));
-        $language = self::ALIASES[strtolower(trim((string) $lang))] ?? null;
+        $language = self::language($lang);
 
         try {
             $highlighter = self::highlighter();
@@ -236,12 +263,46 @@ final class CodeMarkup
         if (! $registered) {
             $dir = dirname((string) (new \ReflectionClass(Highlighter::class))->getFileName()).'/languages/';
             foreach (array_unique(self::ALIASES) as $language) {
-                Highlighter::registerLanguage($language, $dir.$language.'.json');
+                Highlighter::registerLanguage($language, $language === 'python' ? self::python($dir.'python.json') : $dir.$language.'.json', true);
             }
             $registered = true;
         }
 
         return new Highlighter(false);
+    }
+
+    /**
+     * Python's words as the web colours them (highlight.js 11): print, int,
+     * input… are built-ins there, and highlight.php's 9.x grammar knew none of
+     * them — `int(input())` printed plain beside a coloured screen.
+     */
+    private const PYTHON_WORDS = [
+        'keyword' => 'and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal|10 not or pass raise return try while with yield',
+        'built_in' => '__import__ abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile complex delattr dict dir divmod enumerate eval exec filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len list locals map max memoryview min next object oct open ord pow print property range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip',
+        'literal' => '__debug__ Ellipsis False None NotImplemented True',
+        'type' => 'Any Callable Coroutine Dict List Literal Generic Optional Sequence Set Tuple Type Union',
+    ];
+
+    /** The bundled Python grammar with PYTHON_WORDS, written once to a temp file (highlight.php reads grammars from files). */
+    private static function python(string $bundled): string
+    {
+        $mode = json_decode((string) file_get_contents($bundled));
+        if (! is_object($mode)) {
+            return $bundled;
+        }
+        $mode->keywords = (object) self::PYTHON_WORDS;
+        // Its last mode kept Python 2's statement apart from a print() call, leaving the call plain.
+        $mode->contains = array_values(array_filter($mode->contains ?? [], fn ($m): bool => ($m->begin ?? null) !== '\b(print|exec)\('));
+        $json = (string) json_encode($mode, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        $file = sys_get_temp_dir().'/highlight-python-'.md5($json).'.json';
+        if (! is_file($file)) {
+            $tmp = $file.'.'.getmypid();
+            file_put_contents($tmp, $json);
+            rename($tmp, $file);
+        }
+
+        return $file;
     }
 
     /** highlight.php's class spans as inline-styled spans. */

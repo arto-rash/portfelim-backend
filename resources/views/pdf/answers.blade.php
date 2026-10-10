@@ -39,6 +39,8 @@
         $t = \App\Support\ExamLabels::for($set);
         // Continuous numbering in the teacher's chosen order (see test.blade).
         $questions = $set->questions->values();
+        // The language each question's inline code is coloured in, as on screen.
+        $codeLangs = \App\Support\CodeLanguage::forQuestions($questions);
         $variants = $set->group_id ? \App\Models\QuestionSet::where('group_id', $set->group_id)->count() : 1;
     @endphp
 
@@ -49,10 +51,11 @@
     </div>
 
     @foreach ($questions as $i => $q)
+            @php $lang = $codeLangs[$i] ?? null; @endphp
             <div class="q">
                 {{-- A question's text and its figure stay on one page. --}}
                 <div class="keep">
-                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt) !!}</div>
+                    <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt, $lang) !!}</div>
 
                     @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure)) !== '')
                         <div class="figure">{!! $figure !!}</div>
@@ -67,11 +70,11 @@
                     @endphp
                     <div class="answer">
                         <span class="label">{{ $t['answer'] }}:</span>
-                        @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer) !!}
+                        @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}
                     </div>
                 @elseif ($q->type === 'fill_blank')
                     <div class="answer">
-                        <span class="label">{{ $t['answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}
+                        <span class="label">{{ $t['answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}
                         @if (!empty($q->meta['accept']))
                             <span class="explanation">({{ $t['accepted'] }}: {{ implode(', ', $q->meta['accept']) }})</span>
                         @endif
@@ -89,7 +92,7 @@
                             {{ $pi + 1 }}–{{ $letters[$displayOf[$pi] ?? $pi] ?? '?' }}@if (! $loop->last), @endif
                         @endforeach
                         <div class="explanation">
-                            @foreach ($pairs as $pair){!! \App\Support\ExamMarkup::render($pair['l'] ?? '') !!} → {!! \App\Support\ExamMarkup::render($pair['r'] ?? '') !!}@if (! $loop->last); @endif
+                            @foreach ($pairs as $pair){!! \App\Support\ExamMarkup::render($pair['l'] ?? '', $lang) !!} → {!! \App\Support\ExamMarkup::render($pair['r'] ?? '', $lang) !!}@if (! $loop->last); @endif
                             @endforeach
                         </div>
                     </div>
@@ -99,18 +102,18 @@
                         {{-- With the letter each item has on the test (its shuffled place). --}}
                         @php $shown = array_flip($q->shuffledIndexes(count($q->options ?? []))); @endphp
                         @foreach (($q->options ?? []) as $oi => $item)
-                            {{ $oi + 1 }}. ({{ $letters[$shown[$oi]] ?? '?' }}) {!! \App\Support\ExamMarkup::render($item) !!}@if (! $loop->last) → @endif
+                            {{ $oi + 1 }}. ({{ $letters[$shown[$oi]] ?? '?' }}) {!! \App\Support\ExamMarkup::render($item, $lang) !!}@if (! $loop->last) → @endif
                         @endforeach
                     </div>
                 @else
-                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer) !!}</div>
+                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}</div>
                 @endif
 
                 @if ($q->answer_figure && ($answerFigure = \App\Support\FigureImages::html($q->answer_figure, 300)) !== '')
                     <div class="figure">{!! $answerFigure !!}</div>
                 @endif
                 @if ($q->explanation)
-                    <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation) !!}</div>
+                    <div class="explanation">{!! \App\Support\ExamMarkup::render($q->explanation, $lang) !!}</div>
                 @endif
                 @php $metaLine = \App\Support\ExamLabels::metaLine($q->meta, $t); @endphp
                 @if ($metaLine !== '')

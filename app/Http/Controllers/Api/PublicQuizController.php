@@ -9,6 +9,7 @@ use App\Models\QuestionSet;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Models\User;
+use App\Support\CodeLanguage;
 use App\Support\Credits;
 use App\Support\QuestionGrading;
 use App\Support\QuizLayout;
@@ -327,7 +328,10 @@ class PublicQuizController extends Controller
      */
     private function questionPayload(QuestionSet $set)
     {
-        return $set->questions->map(function ($q) {
+        // The language inline code is coloured in, worked out with the explanations students never get.
+        $codeLangs = CodeLanguage::forQuestions($set->questions);
+
+        return $set->questions->map(function ($q, $k) use ($codeLangs) {
             $base = [
                 'id' => $q->id,
                 'type' => $q->type,
@@ -339,6 +343,7 @@ class PublicQuizController extends Controller
                 'options' => $q->options ?? [],
                 'left' => [],
                 'points' => $q->points,
+                'code_lang' => $codeLangs[$k] ?? null,
             ];
 
             if ($q->type === Question::TYPE_MATCHING) {

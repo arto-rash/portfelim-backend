@@ -134,6 +134,10 @@ class RefineExamTest extends TestCase
 
         Http::assertSent(function ($request) {
             $sent = $request->data();
+            // The answer-key check after the rewrite is a call of its own.
+            if (($sent['response_format']['json_schema']['name'] ?? null) === 'key_check') {
+                return false;
+            }
             // The instruction and the exam as it stands both reach the model.
             $this->assertStringContainsString('Make them harder', $sent['messages'][1]['content']);
             $this->assertStringContainsString('Original one', $sent['messages'][1]['content']);

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\QuestionSet;
+use App\Support\CodeLanguage;
 use App\Support\CodeMarkup;
 use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
@@ -159,15 +160,18 @@ class ExamExport
     private function addMixedQuestions(Section $section, $questions, bool $withAnswers, array $t): void
     {
         $prevPassage = null;
+        // The language each question's inline code is coloured in, as on screen.
+        $codeLangs = CodeLanguage::forQuestions($questions);
 
         foreach ($questions as $i => $q) {
+            $lang = $codeLangs[$i] ?? null;
             if (! $withAnswers && $q->passage && $q->passage !== $prevPassage) {
                 $section->addTextBreak();
-                $this->addHtml($section, '<p><strong>'.$t['passage_title'].'</strong></p><p>'.ExamMarkup::render($q->passage).'</p>');
+                $this->addHtml($section, '<p><strong>'.$t['passage_title'].'</strong></p><p>'.ExamMarkup::render($q->passage, $lang).'</p>');
             }
             $prevPassage = $q->passage;
 
-            $html = $this->promptHtml($i, $q, $withAnswers, $t);
+            $html = $this->promptHtml($i, $q, $withAnswers, $t, $lang);
             $pad = '<p>&nbsp;&nbsp;&nbsp;';
 
             switch ($q->type) {
@@ -176,7 +180,7 @@ class ExamExport
                     $options = $q->options ?? [];
                     $correctIndex = array_search($q->answer, $options, true);
                     foreach ($options as $oi => $opt) {
-                        $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt);
+                        $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt, $lang);
                         if ($withAnswers && $oi === $correctIndex) {
                             $line = '<strong>'.$line.'</strong>';
                         }
@@ -195,13 +199,13 @@ class ExamExport
                         $letter = $correctIndex !== false
                             ? ($this->letters[$correctIndex] ?? ($correctIndex + 1)).'. '
                             : '';
-                        $html .= '<p><strong>'.$t['answer'].':</strong> '.$letter.ExamMarkup::render($q->answer).'</p>';
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.$letter.ExamMarkup::render($q->answer, $lang).'</p>';
                     }
                     break;
 
                 case 'fill_blank':
                     if ($withAnswers) {
-                        $html .= '<p><strong>'.$t['answer'].':</strong> '.ExamMarkup::render($q->answer).'</p>';
+                        $html .= '<p><strong>'.$t['answer'].':</strong> '.ExamMarkup::render($q->answer, $lang).'</p>';
                         if (! empty($q->meta['accept'])) {
                             $html .= '<p><em>'.$t['accepted'].': '.e(implode(', ', $q->meta['accept'])).'</em></p>';
                         }
@@ -221,13 +225,13 @@ class ExamExport
                         }
                         $html .= '<p><strong>'.$t['answer'].':</strong> '.implode(', ', $key).'</p>';
                         foreach ($pairs as $pair) {
-                            $html .= $pad.ExamMarkup::render($pair['l'] ?? '').' → '.ExamMarkup::render($pair['r'] ?? '').'</p>';
+                            $html .= $pad.ExamMarkup::render($pair['l'] ?? '', $lang).' → '.ExamMarkup::render($pair['r'] ?? '', $lang).'</p>';
                         }
                     } else {
                         $html .= '<p><em>'.$t['match_hint'].'</em></p>';
                         foreach ($pairs as $pi => $pair) {
-                            $left = ($pi + 1).'. '.ExamMarkup::render($pair['l'] ?? '').' [&nbsp;&nbsp;&nbsp;]';
-                            $right = ($this->letters[$pi] ?? ($pi + 1)).'. '.ExamMarkup::render($pairs[$shuffle[$pi]]['r'] ?? '');
+                            $left = ($pi + 1).'. '.ExamMarkup::render($pair['l'] ?? '', $lang).' [&nbsp;&nbsp;&nbsp;]';
+                            $right = ($this->letters[$pi] ?? ($pi + 1)).'. '.ExamMarkup::render($pairs[$shuffle[$pi]]['r'] ?? '', $lang);
                             $html .= $pad.$left.'&nbsp;&nbsp;&nbsp;&nbsp;'.$right.'</p>';
                         }
                     }
@@ -239,21 +243,21 @@ class ExamExport
                         $ordered = [];
                         $shown = array_flip($q->shuffledIndexes(count($items)));
                         foreach ($items as $oi => $item) {
-                            $ordered[] = ($oi + 1).'. ('.($this->letters[$shown[$oi]] ?? '?').') '.ExamMarkup::render($item);
+                            $ordered[] = ($oi + 1).'. ('.($this->letters[$shown[$oi]] ?? '?').') '.ExamMarkup::render($item, $lang);
                         }
                         $html .= '<p><strong>'.$t['answer'].':</strong> '.implode(' → ', $ordered).'</p>';
                     } else {
                         $shuffle = $q->shuffledIndexes(count($items));
                         $html .= '<p><em>'.$t['order_hint'].'</em></p>';
                         foreach ($shuffle as $di => $ci) {
-                            $html .= $pad.'[&nbsp;&nbsp;&nbsp;] '.($this->letters[$di] ?? ($di + 1)).'. '.ExamMarkup::render($items[$ci] ?? '').'</p>';
+                            $html .= $pad.'[&nbsp;&nbsp;&nbsp;] '.($this->letters[$di] ?? ($di + 1)).'. '.ExamMarkup::render($items[$ci] ?? '', $lang).'</p>';
                         }
                     }
                     break;
 
                 default: // open
                     if ($withAnswers) {
-                        $html .= '<p><strong>'.$t['model_answer'].':</strong> '.ExamMarkup::render($q->answer).'</p>';
+                        $html .= '<p><strong>'.$t['model_answer'].':</strong> '.ExamMarkup::render($q->answer, $lang).'</p>';
                     }
             }
 
@@ -261,7 +265,7 @@ class ExamExport
                 $html .= '<p>'.$answerFigure.'</p>';
             }
             if ($withAnswers && $q->explanation) {
-                $html .= '<p><em>'.ExamMarkup::render($q->explanation).'</em></p>';
+                $html .= '<p><em>'.ExamMarkup::render($q->explanation, $lang).'</em></p>';
             }
             if ($withAnswers) {
                 $metaLine = ExamLabels::metaLine($q->meta, $t);
@@ -281,13 +285,13 @@ class ExamExport
     }
 
     /** @param  array<string, string>  $t */
-    private function promptHtml(int $index, mixed $q, bool $withAnswers, array $t): string
+    private function promptHtml(int $index, mixed $q, bool $withAnswers, array $t, ?string $lang): string
     {
         $points = $withAnswers ? '' : ' ('.$q->points.' '.$t['points_short'].')';
 
         $figure = $q->figure ? FigureImages::html($q->figure) : '';
 
-        return '<p><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt).$points.'</p>'
+        return '<p><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt, $lang).$points.'</p>'
             .($figure !== '' ? '<p>'.$figure.'</p>' : '');
     }
 
