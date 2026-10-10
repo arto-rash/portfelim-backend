@@ -167,6 +167,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         Route::get('/question-sets', [QuestionSetController::class, 'index']);
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
+        // One sentence read into the new-exam form's fields, as the teacher types.
+        Route::post('/question-sets/interpret', [QuestionSetController::class, 'interpret'])->middleware('throttle:30,1');
         Route::get('/question-sets/{id}', [QuestionSetController::class, 'show']);
         Route::put('/question-sets/{id}', [QuestionSetController::class, 'update']);
         Route::post('/question-sets/{id}/retry', [QuestionSetController::class, 'retry']);

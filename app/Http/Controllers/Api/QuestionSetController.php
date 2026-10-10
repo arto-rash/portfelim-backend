@@ -9,6 +9,7 @@ use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
+use App\Services\ExamRequestInterpreter;
 use App\Services\QuestionMixResolver;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
@@ -42,6 +43,27 @@ class QuestionSetController extends Controller
         $set = $request->user()->questionSets()->with('questions')->findOrFail($id);
 
         return response()->json($set);
+    }
+
+    /**
+     * The new-exam page's one sentence read into the form's fields ("9-cu
+     * sinif, kvadratik funksiya, 15 sual") – shown as chips while the teacher
+     * types, never required: understood=false means "keep your defaults".
+     */
+    public function interpret(Request $request, ExamRequestInterpreter $interpreter): JsonResponse
+    {
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:2000'],
+            'locale' => ['nullable', 'string', 'in:az,ru,en'],
+            'purpose' => ['nullable', 'in:exam,homework'],
+        ]);
+
+        return response()->json($interpreter->interpret(
+            $request->user(),
+            $data['text'],
+            $data['locale'] ?? 'az',
+            $data['purpose'] ?? QuestionSet::PURPOSE_EXAM,
+        ));
     }
 
     /**

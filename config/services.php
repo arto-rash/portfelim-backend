@@ -103,6 +103,9 @@ return [
         'key' => env('OPENROUTER_API_KEY'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
         'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+        // Reading the new-exam page's one sentence into its fields: a small,
+        // fast model – the call runs as the teacher types.
+        'interpret_model' => env('OPENROUTER_INTERPRET_MODEL', 'google/gemini-2.5-flash-lite'),
         // Photo check: reading students' handwriting. The everyday model, and a
         // stronger one asked again only when a page reads poorly.
         'vision_model' => env('OPENROUTER_VISION_MODEL', 'google/gemini-2.5-flash'),

@@ -1182,6 +1182,64 @@ PROMPT;
     }
 
     /**
+     * One small structured call: a system brief, a user message and a strict
+     * JSON schema in; the decoded object out, or null on any failure (no key,
+     * timeout, refusal, malformed JSON). For quick helper reads, not for
+     * generation: short timeouts, low token cap, temperature 0.
+     *
+     * @param  array<string, mixed>  $schema
+     * @return array{data: array<string, mixed>, usage: array<string, mixed>}|null
+     */
+    public function structured(string $model, string $system, string $user, string $name, array $schema, int $maxTokens = 600, int $timeout = 12): ?array
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey)) {
+            return null;
+        }
+
+        $payload = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $user],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => ['name' => $name, 'strict' => true, 'schema' => $schema],
+            ],
+            'temperature' => 0,
+            'max_tokens' => $maxTokens,
+        ];
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(4)->timeout($timeout)->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException $e) {
+            Log::warning("{$name}: no answer", ['error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if ($response->failed()) {
+            Log::warning("{$name}: request failed", ['status' => $response->status()]);
+
+            return null;
+        }
+
+        try {
+            $data = $this->decodeJson((string) $response->json('choices.0.message.content'));
+        } catch (Throwable) {
+            return null;
+        }
+
+        return ['data' => $data, 'usage' => (array) ($response->json('usage') ?? [])];
+    }
+
+    /**
      * Which of these pictures (thumbnail URLs) best shows the subject for a
      * school test — clearly, without clutter, watermarks or unrelated text —
      * or null for none of them. One small vision call.
