@@ -130,6 +130,14 @@ return [
         'spell' => env('EMBED_SPELL', true),
     ],
 
+    // Answer-key check after generation: Python "what does this print"
+    // questions are run (resources/python/run_snippet.py), the other closed
+    // questions solved once more by the model without seeing the key.
+    'answer_check' => [
+        'enabled' => env('ANSWER_CHECK', true),
+        'python' => env('ANSWER_CHECK_PYTHON', 'python3'),
+    ],
+
     /*
     | Google Identity Services. Only the client id is needed: the browser gets
     | an ID token and the API verifies its signature against Google's public

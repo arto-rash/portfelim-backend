@@ -512,6 +512,11 @@ class QuestionSetController extends Controller
             'questions.*.meta.skill' => ['nullable', 'string', 'max:100'],
             'questions.*.meta.accept' => ['nullable', 'array'],
             'questions.*.meta.accept.*' => ['string', 'max:500'],
+            // The answer check's marks (AnswerChecker), kept through saves.
+            'questions.*.meta.verified' => ['nullable', 'in:run'],
+            'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
+            'questions.*.meta.check_key' => ['nullable', 'boolean'],
+            'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
             'questions.*.points' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -566,6 +571,15 @@ class QuestionSetController extends Controller
                     Arr::except($q['meta'] ?? [], ['standard', 'minutes']),
                     fn ($v) => $v !== null && $v !== '' && $v !== [],
                 );
+
+                // A key the answer check flagged is settled once the teacher
+                // changes that answer (confirming it drops the flag in the editor).
+                $was = isset($q['id']) ? $existing->get((int) $q['id']) : null;
+                if ($was && ! empty($meta['check_key']) && (in_array($type, ['matching', 'ordering'], true)
+                    ? $was->options != $options
+                    : $was->answer !== ($q['answer'] ?? ''))) {
+                    unset($meta['check_key'], $meta['key_suggestion']);
+                }
 
                 $attributes = [
                     'type' => $type,

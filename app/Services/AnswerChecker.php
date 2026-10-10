@@ -1,0 +1,695 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Checks the answer key of a freshly generated exam before the teacher sees it.
+ *
+ * A model writing "what does this code print?" works the output out in its
+ * head and is sometimes wrong — in production one key said 11 where the code
+ * prints 9, and none of the four options was 9. So:
+ *
+ *   1. Python code-output questions are run (PythonRunner) and the key follows
+ *      what the code really does: another option, or the true result put in
+ *      place of a distractor. Marked meta.verified = "run" (+ key_fixed).
+ *   2. The other closed questions are solved once more by the model, without
+ *      the key. A confident disagreement is never applied silently: it marks
+ *      meta.check_key with the model's suggestion, for the teacher to decide.
+ *   3. Explanations that think aloud ("Wait…", "let me re-check") or no
+ *      longer match a fixed key are rewritten — in the same call as 2.
+ *
+ * Best-effort throughout: whatever fails here leaves the questions as they
+ * were, and generation goes on.
+ */
+class AnswerChecker
+{
+    /** Longer than this, an explanation is working, not an explanation. */
+    private const MAX_EXPLANATION = 700;
+
+    private const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+    public function __construct(private PythonRunner $runner) {}
+
+    /**
+     * @param  list<array<string, mixed>>  $questions  as normalised for saving
+     * @param  list<int>|null  $only  the indexes to check (a refine's new or changed questions); null for all
+     * @return list<array<string, mixed>>
+     */
+    public function check(array $questions, string $language, OpenRouterService $ai, ?int $setId = null, ?array $only = null): array
+    {
+        if (! config('services.answer_check.enabled', true)) {
+            return $questions;
+        }
+        $skip = $only === null ? [] : array_diff_key($questions, array_flip($only));
+
+        $stats = ['run' => 0, 'fixed' => 0, 'flagged' => 0, 'explained' => 0];
+        // index => what the explanation must say (a fixed key), or '' (rewrite only).
+        $explain = [];
+
+        foreach ($questions as $i => $q) {
+            if (isset($skip[$i])) {
+                continue;
+            }
+            try {
+                $questions[$i] = $this->runCode($q, $note);
+                if ($note !== null) {
+                    $stats['run']++;
+                    if (! empty($questions[$i]['meta']['key_fixed'])) {
+                        $stats['fixed']++;
+                        $explain[$i] = $note;
+                    }
+                }
+            } catch (Throwable $e) {
+                Log::warning('answer check: run failed', ['set' => $setId, 'error' => $e->getMessage()]);
+            }
+        }
+
+        try {
+            $questions = $this->review($questions, $explain, $language, $ai, $stats, $skip);
+        } catch (Throwable $e) {
+            Log::warning('answer check: review failed', ['set' => $setId, 'error' => $e->getMessage()]);
+            // No explanation beats one written for the old key, or one arguing with itself.
+            foreach ($questions as $i => $q) {
+                if (isset($explain[$i]) || (! isset($skip[$i]) && self::badExplanation($q['explanation'] ?? null))) {
+                    $questions[$i]['explanation'] = null;
+                }
+            }
+        }
+
+        Log::info('answer check', ['set' => $setId] + $stats);
+
+        return $questions;
+    }
+
+    // ---- 1. Running the code -------------------------------------------------
+
+    /**
+     * The question with its key checked against the code's real output, or
+     * unchanged when it is not a runnable code-output question. $note is set
+     * when the code ran and was compared: what the explanation must say.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function runCode(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        if (! in_array($type, ['mcq', 'fill_blank', 'open'], true) || ! empty($q['option_figures'])) {
+            return $q;
+        }
+        $prompt = (string) ($q['prompt'] ?? '');
+        $code = self::snippet($prompt);
+        if ($code === null) {
+            return $q;
+        }
+        $words = (string) preg_replace('/```.*?```/s', ' ', $prompt);
+        if (! self::asksForResult($words)) {
+            return $q;
+        }
+
+        $var = self::namedVariable($words);
+        $run = $this->runner->run($code, $var);
+        if (($run['status'] ?? null) !== 'ok') {
+            return $q;
+        }
+
+        $stdout = rtrim((string) ($run['stdout'] ?? ''), "\n");
+        $error = $run['error'] ?? null;
+        if (is_string($error) && $error !== '') {
+            // Output printed before the error makes "what is printed" a two-part answer: not ours to judge.
+            if ($stdout !== '' && ! self::asksForError($words)) {
+                return $q;
+            }
+            $result = $error;
+            $isError = true;
+        } elseif ($var !== null) {
+            if ($stdout !== '' || ! is_string($run['value'] ?? null)) {
+                return $q;
+            }
+            $result = (string) $run['value'];
+            $isError = false;
+        } else {
+            if ($stdout === '') {
+                return $q;
+            }
+            $result = $stdout;
+            $isError = false;
+        }
+
+        $fixed = match ($type) {
+            'mcq' => $this->fixChoice($q, $result, $isError, self::asksForError($words)),
+            default => $this->fixText($q, $result, $isError),
+        };
+        if ($fixed === null) {
+            return $q;
+        }
+
+        $fixed['meta'] = array_merge($fixed['meta'] ?? [], ['verified' => 'run']);
+        if ($fixed['answer'] !== $q['answer']) {
+            $fixed['meta']['key_fixed'] = true;
+        }
+        $note = $isError
+            ? "Running the code raises {$result}."
+            : ($var !== null ? "After running the code, `{$var}` is {$result}." : "Running the code prints:\n{$result}");
+
+        return $fixed;
+    }
+
+    /**
+     * An mcq keyed to the real result: the option that says it, or the result
+     * written into the options. Null when the options cannot be matched
+     * safely (two candidates, a boolean in words, a long output).
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>|null
+     */
+    private function fixChoice(array $q, string $result, bool $isError, bool $errorQuestion): ?array
+    {
+        $options = array_values($q['options']);
+        $key = array_search($q['answer'], $options, true);
+        if ($key === false) {
+            return null;
+        }
+
+        if ($isError) {
+            $hits = array_keys(array_filter($options, fn ($o) => preg_match('/\b'.preg_quote($result, '/').'\b/', (string) $o) === 1));
+            if (count($hits) > 1) {
+                return null;
+            }
+            $at = $hits[0] ?? null;
+            if ($at === null && ! $errorQuestion) {
+                return null;
+            }
+        } else {
+            $at = self::matchOption($options, $result);
+            if ($at === false) {
+                return null;
+            }
+        }
+
+        if ($at === $key) {
+            return $q;
+        }
+
+        if ($at !== null) {
+            // The true result is another option: it takes the key's place, so the dealt letters stay as they were.
+            [$options[$key], $options[$at]] = [$options[$at], $options[$key]];
+        } else {
+            $text = self::asOption($result, $options);
+            if ($text === null) {
+                return null;
+            }
+            // Not among the options: the result goes where the key was, and the
+            // old key — a plausible mistake — replaces the weakest distractor.
+            $drop = self::distractorToDrop($options, $key, $result);
+            if ($drop === null) {
+                return null;
+            }
+            $options[$drop] = $options[$key];
+            $options[$key] = $text;
+        }
+
+        $q['options'] = $options;
+        $q['answer'] = $options[$key];
+
+        return $q;
+    }
+
+    /**
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>|null
+     */
+    private function fixText(array $q, string $result, bool $isError): ?array
+    {
+        $answer = (string) $q['answer'];
+        $flat = self::flat($result);
+
+        if ($q['type'] === 'fill_blank') {
+            foreach ([$answer, ...($q['meta']['accept'] ?? [])] as $a) {
+                if (self::same((string) $a, $result)) {
+                    return $q;
+                }
+            }
+            if (mb_strlen($flat) > 200) {
+                return null;
+            }
+            $q['answer'] = $flat;
+            unset($q['meta']['accept']);
+
+            return $q;
+        }
+
+        // open: a model answer in prose is right when it states the result.
+        $prose = self::flat(str_replace('`', '', $answer));
+        if (self::same($answer, $result) || preg_match('/(?<![\w.])'.preg_quote($flat, '/').'(?![\w.])/u', $prose) === 1) {
+            return $q;
+        }
+        if (mb_strlen($flat) > 500) {
+            return null;
+        }
+        $q['answer'] = $isError ? $result : (str_contains($result, "\n") ? "```\n{$result}\n```" : $flat);
+
+        return $q;
+    }
+
+    /** The one ```python block in a prompt, or null. */
+    public static function snippet(string $prompt): ?string
+    {
+        if (preg_match_all('/```(?:python3?|py)[ \t]*\r?\n(.*?)```/is', $prompt, $m) !== 1) {
+            return null;
+        }
+        $code = html_entity_decode($m[1][0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim($code) === '' ? null : $code;
+    }
+
+    /** The prompt (code removed) asks what the code prints, returns, results in or which error it raises. */
+    public static function asksForResult(string $words): bool
+    {
+        return preg_match(
+            '/çap\s*(olun|ed)|ekrana|nəticə|çıxış|nə\s+(çıxacaq|qaytar|alına)|qiymət|dəyər|vəziyyət|xəta'
+            .'|output|print|result|display|return|error|exception|value|contents|final state'
+            .'|вывед|вывод|напечата|результат|ошибк|исключени|значени|содержим/iu',
+            $words,
+        ) === 1;
+    }
+
+    public static function asksForError(string $words): bool
+    {
+        return preg_match('/xəta|səhv|error|exception|ошибк|исключени/iu', $words) === 1;
+    }
+
+    /**
+     * The variable whose final value the prompt asks for, when it names
+     * exactly one in backticks: "`x`-in son qiyməti", "`my_dict` sözlüyünün
+     * son vəziyyəti", "the final value of `total`", "итоговое значение `s`".
+     */
+    public static function namedVariable(string $words): ?string
+    {
+        $patterns = [
+            '/`([A-Za-z_]\w*)`[^`\n]{0,40}?\b(son|yekun)\s+(qiymət|dəyər|vəziyyət|hal|məzmun)/iu',
+            '/\b(final|last)\s+(value|contents?|state)\s+of\s+(the\s+)?(\w+\s+){0,2}?`([A-Za-z_]\w*)`/iu',
+            '/\bvalue\s+of\s+`([A-Za-z_]\w*)`\s+(after|at the end)/iu',
+            '/(конечное|итоговое|последнее)\s+(значение|содержимое)\s+(\w+\s+)?`([A-Za-z_]\w*)`/iu',
+            '/(значение|содержимое)\s+(\w+\s+)?`([A-Za-z_]\w*)`\s+(после|в конце)/iu',
+        ];
+        $names = [];
+        foreach ($patterns as $p) {
+            if (preg_match_all($p, $words, $m, PREG_SET_ORDER)) {
+                foreach ($m as $hit) {
+                    foreach (array_slice($hit, 1) as $g) {
+                        if (preg_match('/^[A-Za-z_]\w*$/', $g) && preg_match('/`'.preg_quote($g, '/').'`/', $hit[0])) {
+                            $names[$g] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return count($names) === 1 ? (string) array_key_first($names) : null;
+    }
+
+    /**
+     * The index of the one option that says $result, null when none does,
+     * false when it cannot be told (two match, or a True/False written in words).
+     *
+     * @param  list<mixed>  $options
+     */
+    public static function matchOption(array $options, string $result): int|false|null
+    {
+        foreach ([fn ($s) => self::canon($s), fn ($s) => self::loose($s)] as $form) {
+            $want = $form($result);
+            $hits = array_keys(array_filter($options, fn ($o) => $form((string) $o) === $want));
+            if (count($hits) === 1) {
+                return $hits[0];
+            }
+            if (count($hits) > 1) {
+                return false;
+            }
+        }
+        // Several lines of output, written in one option as "0 1 2" or "0, 1, 2".
+        if (str_contains($result, "\n")) {
+            $want = self::tokens($result);
+            $hits = array_keys(array_filter($options, fn ($o) => self::tokens((string) $o) === $want));
+            if (count($hits) === 1) {
+                return $hits[0];
+            }
+            if (count($hits) > 1) {
+                return false;
+            }
+        }
+        // "Doğru"/"Yanlış" for True/False cannot be matched by text.
+        if (in_array(self::canon($result), ['True', 'False'], true)
+            && ! array_filter($options, fn ($o) => in_array(self::canon((string) $o), ['True', 'False'], true))) {
+            return false;
+        }
+
+        return null;
+    }
+
+    /** Whether a typed answer says $result. */
+    private static function same(string $answer, string $result): bool
+    {
+        return self::canon($answer) === self::canon($result)
+            || self::loose($answer) === self::loose($result)
+            || (str_contains($result, "\n") && self::tokens($answer) === self::tokens($result));
+    }
+
+    /** Text as a reader compares it: no markup, backticks or extra whitespace. */
+    private static function canon(string $s): string
+    {
+        $s = (string) preg_replace('/<br\s*\/?>/i', "\n", $s);
+        $s = html_entity_decode($s, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $s = (string) preg_replace('/^```\w*\s*|```$/', '', trim($s));
+
+        return trim((string) preg_replace('/\s+/u', ' ', str_replace('`', '', $s)));
+    }
+
+    /** As Python would print the same value: one quote style, no spacing in lists and dicts, no quotes around a lone string. */
+    private static function loose(string $s): string
+    {
+        $s = self::canon($s);
+        if (preg_match('/^(["\'])(.*)\1$/su', $s, $m) && ! str_contains($m[2], $m[1])) {
+            $s = $m[2];
+        }
+        $s = str_replace('\'', '"', $s);
+
+        return (string) preg_replace('/\s*([,:\[\]{}()])\s*/u', '$1', $s);
+    }
+
+    /** @return list<string> */
+    private static function tokens(string $s): array
+    {
+        return array_values(array_filter(preg_split('/[\s,;]+/u', self::canon($s)) ?: [], fn ($t) => $t !== ''));
+    }
+
+    private static function flat(string $s): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', $s));
+    }
+
+    /**
+     * The result written like the other options: in backticks when they are,
+     * several lines kept as lines only when another option has lines.
+     *
+     * @param  list<mixed>  $options
+     */
+    private static function asOption(string $result, array $options): ?string
+    {
+        if (mb_strlen($result) > 200) {
+            return null;
+        }
+        if (str_contains($result, "\n")) {
+            $lines = explode("\n", $result);
+            $multi = array_filter($options, fn ($o) => str_contains((string) $o, "\n"));
+            $commas = array_filter($options, fn ($o) => str_contains((string) $o, ', '));
+            $result = $multi ? $result : implode(count($commas) > count($options) / 2 ? ', ' : ' ', $lines);
+        }
+        $ticked = array_filter($options, fn ($o) => preg_match('/^`[^`]+`$/', trim((string) $o)) === 1);
+
+        return count($ticked) > count($options) / 2 && ! str_contains($result, "\n") ? '`'.$result.'`' : $result;
+    }
+
+    /**
+     * The distractor that goes to make room: the number furthest from the
+     * true result when the options are numbers, else the last one — never the
+     * key's place and never a catch-all ("Heç biri").
+     *
+     * @param  list<mixed>  $options
+     */
+    private static function distractorToDrop(array $options, int $key, string $result): ?int
+    {
+        $free = array_values(array_filter(array_keys($options), fn ($i) => $i !== $key && preg_match(
+            '/^\s*(hamısı|heç biri|yuxarıdakıların hamısı|all of the above|none of the above|все|ни один|xəta)/iu',
+            self::canon((string) $options[$i]),
+        ) !== 1));
+        if ($free === []) {
+            return null;
+        }
+        $num = self::canon($result);
+        if (is_numeric($num) && array_filter($free, fn ($i) => ! is_numeric(self::canon((string) $options[$i]))) === []) {
+            usort($free, fn ($a, $b) => abs((float) self::canon((string) $options[$b]) - (float) $num) <=> abs((float) self::canon((string) $options[$a]) - (float) $num));
+
+            return $free[0];
+        }
+
+        return $free[count($free) - 1];
+    }
+
+    // ---- 2 + 3. The model solves again; explanations rewritten ---------------
+
+    /** An explanation that is the model thinking aloud, or contradicting itself. */
+    public static function badExplanation(?string $text): bool
+    {
+        $text = trim((string) $text);
+        if ($text === '') {
+            return false;
+        }
+
+        return mb_strlen($text) > self::MAX_EXPLANATION || preg_match(
+            '/\b(wait|let me|let\'s re-?check|re-?check|re-?evaluat|re-?calculat|my bad|my mistake|i will assume|i\'ll assume|hmm+|miscalculat|oops)\b'
+            .'|(^|[\s.!])(ah|oh),|\bactually,'
+            .'|gözləyin|bir dəqiqə|yenidən (yoxla|hesabla)|səhv (etdim|hesabladım)|düzgün (nəticə|cavab)\s.{0,80}\bdeyil'
+            .'|подожд|перепровер|я ошиб|пересчита/iu',
+            $text,
+        ) === 1;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array<int, string>  $explain  index => what the explanation must say
+     * @param  array<string, int>  $stats
+     * @param  array<int, mixed>  $skip  questions left as they are
+     * @return list<array<string, mixed>>
+     */
+    private function review(array $questions, array $explain, string $language, OpenRouterService $ai, array &$stats, array $skip = []): array
+    {
+        $solve = [];
+        $views = [];
+        foreach ($questions as $i => $q) {
+            if (isset($skip[$i])) {
+                continue;
+            }
+            if (isset($explain[$i]) || ($q['meta']['verified'] ?? null) === 'run') {
+                if (! isset($explain[$i]) && self::badExplanation($q['explanation'] ?? null)) {
+                    $explain[$i] = '';
+                }
+
+                continue;
+            }
+            $view = $this->solvable($q);
+            if ($view !== null) {
+                $views[$i] = $view;
+                $solve[] = ['id' => $i] + $view['item'] + (self::badExplanation($q['explanation'] ?? null) ? ['explain' => true] : []);
+            } elseif (self::badExplanation($q['explanation'] ?? null)) {
+                $explain[$i] = '';
+            }
+        }
+        // Without a closed question to solve or an explanation to mend, no call is made.
+        if ($solve === [] && $explain === []) {
+            return $questions;
+        }
+
+        $explainItems = [];
+        foreach ($explain as $i => $note) {
+            $q = $questions[$i];
+            $explainItems[] = array_filter([
+                'id' => $i,
+                'question' => (string) $q['prompt'],
+                'passage' => $q['passage'] ?? null,
+                'options' => is_array($q['options'] ?? null) && $q['options'] !== [] ? $q['options'] : null,
+                'answer' => (string) $q['answer'],
+                'checked' => $note !== '' ? $note : null,
+            ], fn ($v) => $v !== null && $v !== '');
+        }
+
+        $reply = $ai->reviewAnswers($solve, $explainItems, $language);
+
+        foreach ($views as $i => $view) {
+            $q = $questions[$i];
+            $row = $reply['solved'][$i] ?? null;
+            $wanted = self::badExplanation($q['explanation'] ?? null);
+            if ($row === null) {
+                continue;
+            }
+            $verdict = ($view['judge'])($row['answer']);
+            if ($verdict['agrees'] === false && $row['confidence'] === 'high') {
+                $q['meta'] = array_merge($q['meta'] ?? [], [
+                    'check_key' => true,
+                    'key_suggestion' => mb_substr($verdict['suggestion'], 0, 300),
+                ]);
+                $stats['flagged']++;
+            }
+            if ($wanted) {
+                // The model's explanation is for its own answer: usable only when that is the key.
+                $q['explanation'] = $verdict['agrees'] === true && $this->usable($row['explanation']) ? $row['explanation'] : null;
+                $stats['explained'] += $q['explanation'] !== null ? 1 : 0;
+            }
+            $questions[$i] = $q;
+        }
+
+        foreach ($explain as $i => $note) {
+            $text = $reply['explained'][$i] ?? '';
+            $questions[$i]['explanation'] = $this->usable($text) ? $text : ($note !== '' || self::badExplanation($questions[$i]['explanation'] ?? null) ? null : $questions[$i]['explanation']);
+            $stats['explained'] += $this->usable($text) ? 1 : 0;
+        }
+
+        return $questions;
+    }
+
+    private function usable(string $text): bool
+    {
+        return trim($text) !== '' && ! self::badExplanation($text);
+    }
+
+    /**
+     * What the model is shown of a closed question (never the key), and how
+     * its answer is read against the key: agrees true/false, or null when the
+     * reply cannot be read; suggestion is its answer in the teacher's words.
+     * Null for questions it cannot judge from text (open ones, figures).
+     *
+     * @param  array<string, mixed>  $q
+     * @return array{item: array<string, mixed>, judge: callable(string): array{agrees: ?bool, suggestion: string}}|null
+     */
+    private function solvable(array $q): ?array
+    {
+        if (! empty($q['figure']) || ! empty($q['option_figures'])) {
+            return null;
+        }
+        $base = array_filter([
+            'question' => (string) $q['prompt'],
+            'passage' => isset($q['passage']) && $q['passage'] !== '' ? mb_substr((string) $q['passage'], 0, 4000) : null,
+        ]);
+        $options = array_values(is_array($q['options'] ?? null) ? $q['options'] : []);
+        $letter = fn (string $a) => strtoupper(trim($a, " \t\n.)"));
+
+        switch ($q['type'] ?? '') {
+            case 'mcq':
+            case 'true_false':
+                $key = array_search($q['answer'], $options, true);
+                if ($key === false || count($options) > count(self::LETTERS)) {
+                    return null;
+                }
+                $labelled = array_combine(array_slice(self::LETTERS, 0, count($options)), $options);
+
+                return [
+                    'item' => ['type' => 'choice'] + $base + ['options' => $labelled],
+                    'judge' => function (string $answer) use ($labelled, $key, $letter) {
+                        $l = $letter($answer);
+                        if (! isset($labelled[$l])) {
+                            return ['agrees' => null, 'suggestion' => ''];
+                        }
+
+                        return ['agrees' => $l === self::LETTERS[$key], 'suggestion' => $l.') '.$labelled[$l]];
+                    },
+                ];
+
+            case 'fill_blank':
+                $keys = [(string) $q['answer'], ...($q['meta']['accept'] ?? [])];
+
+                return [
+                    'item' => ['type' => 'fill_blank'] + $base,
+                    'judge' => function (string $answer) use ($keys) {
+                        $a = self::word($answer);
+                        if ($a === '') {
+                            return ['agrees' => null, 'suggestion' => ''];
+                        }
+                        foreach ($keys as $k) {
+                            $k = self::word((string) $k);
+                            if ($k === '') {
+                                continue;
+                            }
+                            if (is_numeric($k) && is_numeric($a)) {
+                                if (abs((float) $k - (float) $a) < 1e-9) {
+                                    return ['agrees' => true, 'suggestion' => $answer];
+                                }
+
+                                continue;
+                            }
+                            // A word inside a longer phrase ("1945" in "1945-ci il", "mitoxondri" in
+                            // "mitoxondrilər") is a synonym, not a disagreement: only clear misses are flagged.
+                            $short = mb_strlen($k) < mb_strlen($a) ? $k : $a;
+                            if ($k === $a || (mb_strlen($short) >= 3 && (str_contains($a, $k) || str_contains($k, $a)))) {
+                                return ['agrees' => true, 'suggestion' => $answer];
+                            }
+                        }
+
+                        return ['agrees' => false, 'suggestion' => $answer];
+                    },
+                ];
+
+            case 'matching':
+                $pairs = array_values(array_filter($options, 'is_array'));
+                if (count($pairs) < 2 || count($pairs) > count(self::LETTERS)) {
+                    return null;
+                }
+                $rights = array_keys($pairs);
+                shuffle($rights);
+                $left = [];
+                foreach ($pairs as $n => $p) {
+                    $left[(string) ($n + 1)] = (string) $p['l'];
+                }
+                $right = [];
+                foreach ($rights as $n => $pi) {
+                    $right[self::LETTERS[$n]] = (string) $pairs[$pi]['r'];
+                }
+
+                return [
+                    'item' => ['type' => 'matching'] + $base + ['left' => $left, 'right' => $right],
+                    'judge' => function (string $answer) use ($pairs, $right, $letter) {
+                        $picked = array_map($letter, preg_split('/[\s,;]+/', trim($answer)) ?: []);
+                        if (count($picked) !== count($pairs) || array_diff($picked, array_keys($right)) !== []) {
+                            return ['agrees' => null, 'suggestion' => ''];
+                        }
+                        $agrees = true;
+                        $lines = [];
+                        foreach ($pairs as $n => $p) {
+                            $r = $right[$picked[$n]];
+                            $agrees = $agrees && $r === (string) $p['r'];
+                            $lines[] = $p['l'].' → '.$r;
+                        }
+
+                        return ['agrees' => $agrees, 'suggestion' => implode('; ', $lines)];
+                    },
+                ];
+
+            case 'ordering':
+                if (count($options) < 2 || count($options) > count(self::LETTERS)) {
+                    return null;
+                }
+                $order = array_keys($options);
+                shuffle($order);
+                $items = [];
+                foreach ($order as $n => $oi) {
+                    $items[self::LETTERS[$n]] = (string) $options[$oi];
+                }
+
+                return [
+                    'item' => ['type' => 'ordering'] + $base + ['items' => $items],
+                    'judge' => function (string $answer) use ($options, $items, $letter) {
+                        $picked = array_map($letter, preg_split('/[\s,;>→-]+/u', trim($answer), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+                        if (count($picked) !== count($options) || count(array_unique($picked)) !== count($picked) || array_diff($picked, array_keys($items)) !== []) {
+                            return ['agrees' => null, 'suggestion' => ''];
+                        }
+                        $seq = array_map(fn ($l) => $items[$l], $picked);
+
+                        return ['agrees' => $seq === array_map('strval', $options), 'suggestion' => implode(' → ', $seq)];
+                    },
+                ];
+        }
+
+        return null;
+    }
+
+    /** A typed word as compared: lower case, no marks or end punctuation. */
+    private static function word(string $s): string
+    {
+        $s = mb_strtolower(self::canon(strip_tags($s)));
+
+        return trim((string) preg_replace('/\s+/u', ' ', $s), " \t.,;:!?\"'«»");
+    }
+}

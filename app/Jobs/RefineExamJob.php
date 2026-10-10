@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\QuestionSet;
+use App\Services\AnswerChecker;
 use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Support\FigureImages;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -139,6 +141,32 @@ class RefineExamJob implements ShouldQueue
             $result['questions'][$i]['answer_figure'] = $checked($resolve($q['answer_figure'] ?? null, $answer), $before[$i]->answer_figure ?? null);
             $result['questions'][$i]['option_figures'] = isset($q['option_figures']) ? array_map(fn ($f) => $resolve($f, $answer), $q['option_figures']) : null;
         }
+        // New and rewritten questions get the generation's key check; one that
+        // came back unchanged keeps its marks (verified, or the teacher's call
+        // on a flagged key) and is not asked about again.
+        // Options compared as a set: the choices are dealt again on every refine.
+        $sorted = function (?array $options) {
+            $options ??= [];
+            sort($options);
+
+            return $options;
+        };
+        $changed = [];
+        foreach ($result['questions'] as $i => $q) {
+            $same = $before->first(fn ($b) => $b->type === $q['type'] && $b->prompt === $q['prompt'] && $b->answer === $q['answer'] && $sorted($b->options) == $sorted($q['options']));
+            if ($same === null) {
+                $changed[] = $i;
+            } else {
+                $marks = array_intersect_key($same->meta ?? [], array_flip(['verified', 'key_fixed', 'check_key', 'key_suggestion']));
+                $result['questions'][$i]['meta'] = array_merge($q['meta'] ?? [], $marks) ?: null;
+            }
+        }
+        try {
+            $result['questions'] = app(AnswerChecker::class)->check($result['questions'], $result['language'] ?: ($set->language ?: 'English'), $ai, $set->id, $changed);
+        } catch (Throwable $e) {
+            Log::warning('refine: answer check failed', ['set' => $set->id, 'error' => $e->getMessage()]);
+        }
+
         $keep = fn (string $field, int $i) => ! $mentionsFigures && $sameCount ? $before[$i]->{$field} : null;
 
         DB::transaction(function () use ($set, $result, $before, $keep) {
