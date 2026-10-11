@@ -89,7 +89,66 @@ class CurriculumGrounding
         $toc = $book->topics ?? [];
         $query = trim(($topic ?? '').' '.($instructions ?? ''));
 
-        return ['toc' => $toc, 'chapters' => $query === '' ? [] : $this->matchChapters($book, $query)];
+        return ['toc' => $toc, 'chapters' => $query === '' ? [] : $this->matchChapters($book, $query, (string) $topic)];
+    }
+
+    /** Words that name no topic of their own: "sahəsi" fits every shape, "məsələlər" every chapter. */
+    private const GENERIC = ['mövzu', 'movzu', 'test', 'sual', 'dərs', 'ders', 'fəsil', 'fesil', 'tapşırıq', 'tapsiriq', 'məsələ', 'mesele',
+        'hesabla', 'xassə', 'xasse', 'tətbiq', 'tetbiq', 'anlayış', 'anlayis', 'təkrar', 'tekrar', 'sinif', 'sahə', 'sahe', 'həcm', 'hecm',
+        'uzunluq', 'qayda', 'tənlik', 'tenlik', 'ədəd', 'eded', 'nümunə', 'numune', 'həll', 'hell', 'üzrə', 'uzre', 'haqqında', 'haqqinda',
+        'тема', 'урок', 'задач', 'площад', 'объем', 'объём', 'свойств', 'правил', 'решени', 'класс', 'повтор',
+        'topic', 'lesson', 'problem', 'area', 'volume', 'propert', 'rule', 'review', 'grade', 'exercise'];
+
+    /**
+     * The stems of the topic's words that name it — folded, at most six
+     * letters (Azerbaijani endings and ğ/q alternate: üçbucağın, üçbucaq),
+     * generic words left out.
+     *
+     * @return list<string>
+     */
+    public static function topicStems(string $topic): array
+    {
+        $generic = array_map(self::fold(...), self::GENERIC);
+        $all = [];
+        $stems = [];
+        foreach (preg_split('/\s+/u', self::fold($topic)) ?: [] as $word) {
+            if (mb_strlen($word) < 4) {
+                continue;
+            }
+            $stem = mb_substr($word, 0, 6);
+            $all[] = $stem;
+            foreach ($generic as $g) {
+                if (str_starts_with($word, mb_substr($g, 0, 6)) || str_starts_with($g, $stem)) {
+                    continue 2;
+                }
+            }
+            $stems[] = $stem;
+        }
+
+        // A topic of generic words only ("Tənliklər") is named by them.
+        return array_values(array_unique($stems ?: $all));
+    }
+
+    /** Whether a chapter's title shares a topic-naming word stem with the teacher's topic. */
+    public static function titleMatches(string $title, array $stems): bool
+    {
+        foreach (preg_split('/\s+/u', self::fold($title)) ?: [] as $word) {
+            foreach ($stems as $stem) {
+                if (str_starts_with($word, $stem)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static function fold(string $s): string
+    {
+        $s = mb_strtolower($s, 'UTF-8');
+        $s = strtr($s, ['ə' => 'e', 'ı' => 'i', 'ö' => 'o', 'ü' => 'u', 'ş' => 's', 'ç' => 'c', 'ğ' => 'q', 'g' => 'q', "\u{0307}" => '', 'ё' => 'е']);
+
+        return trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', $s) ?? '');
     }
 
     /**
@@ -120,11 +179,15 @@ class CurriculumGrounding
      *
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChapters(CurriculumBook $book, string $query): array
+    private function matchChapters(CurriculumBook $book, string $query, string $topic = ''): array
     {
+        // Excerpts only when they are really about the teacher's topic: a
+        // grade-11 book has no triangle chapter, and "Üçbucaq" once pulled
+        // "Fəzada Dekart koordinat sistemi", which the model then wrote about.
+        $stems = self::topicStems($topic !== '' ? $topic : $query);
         if (DB::connection()->getDriverName() === 'pgsql' && $this->embedder?->enabled()) {
             try {
-                $semantic = $this->matchChaptersSemantic($book, $query);
+                $semantic = $this->matchChaptersSemantic($book, $query, $stems);
                 if ($semantic !== []) {
                     return $semantic;
                 }
@@ -133,7 +196,7 @@ class CurriculumGrounding
             }
         }
 
-        return $this->matchChaptersLexical($book, $query);
+        return $this->matchChaptersLexical($book, $query, $stems);
     }
 
     /**
@@ -142,7 +205,7 @@ class CurriculumGrounding
      *
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChaptersSemantic(CurriculumBook $book, string $query): array
+    private function matchChaptersSemantic(CurriculumBook $book, string $query, array $stems = []): array
     {
         $vector = $this->embedder->embedOne($query, 'query');
         if ($vector === []) {
@@ -150,19 +213,29 @@ class CurriculumGrounding
         }
 
         $max = (int) config('curriculum.max_chapters', 3);
+        $literal = Embedder::toVectorLiteral($vector);
         $chapters = $book->chapters()
             ->whereNotNull('embedding')
-            ->orderByRaw('embedding <=> ?', [Embedder::toVectorLiteral($vector)])
+            ->select('curriculum_chapters.*')
+            ->selectRaw('embedding <=> ? AS distance', [$literal])
+            ->orderByRaw('embedding <=> ?', [$literal])
             ->limit($max)
             ->get();
 
-        return $this->capChapters($chapters);
+        // The nearest chapter is always some chapter. Kept: a very close one,
+        // or a fairly close one whose title names the topic (cosine distance).
+        $close = (float) config('curriculum.semantic_close', 0.25);
+        $loose = (float) config('curriculum.semantic_loose', 0.5);
+        $kept = $chapters->filter(fn ($c) => (float) $c->distance <= $close
+            || ((float) $c->distance <= $loose && self::titleMatches((string) $c->title, $stems)));
+
+        return $this->capChapters($kept);
     }
 
     /**
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChaptersLexical(CurriculumBook $book, string $query): array
+    private function matchChaptersLexical(CurriculumBook $book, string $query, array $stems = []): array
     {
         $max = (int) config('curriculum.max_chapters', 3);
         $terms = array_values(array_filter(
@@ -192,9 +265,11 @@ class CurriculumGrounding
             });
         }
 
-        $chapters = $q->limit($max * 2)->get();
+        $chapters = $q->limit($max * 10)->get();
 
-        return $this->capChapters($chapters);
+        // A word in the text is not enough ("üçbucaq" turns up in many lessons):
+        // the chapter's title must name the topic.
+        return $this->capChapters($chapters->filter(fn ($c) => self::titleMatches((string) $c->title, $stems)));
     }
 
     /**

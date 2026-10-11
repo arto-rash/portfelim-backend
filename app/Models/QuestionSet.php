@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'credits_spent',
     'model_used',
     'error_message',
+    'progress',
 ])]
 class QuestionSet extends Model
 {
@@ -57,6 +58,7 @@ class QuestionSet extends Model
             'credits_spent' => 'integer',
             'blueprint' => 'array',
             'previous_questions' => 'array',
+            'progress' => 'array',
         ];
     }
 

@@ -102,14 +102,14 @@ final class FigurePictures
      *
      * @return list<array{id: string, title: string, thumbnail: string, url: string, web?: bool, credit: array<string, string>}>
      */
-    public static function search(string $query, int $limit = 12): array
+    public static function search(string $query, int $limit = 12, ?string $language = null): array
     {
         $query = trim(mb_substr($query, 0, 120));
         if ($query === '') {
             return [];
         }
         if ((string) config('services.serper.key') !== '') {
-            return self::searchWeb($query, $limit);
+            return self::searchWeb($query, $limit, $language);
         }
         try {
             $search = fn (bool $signed) => Http::acceptJson()->connectTimeout(4)->timeout(10)
@@ -153,17 +153,31 @@ final class FigurePictures
     }
 
     /**
-     * Google Images through serper.dev. The query's own letters choose the
-     * market: Azerbaijani letters search as Azerbaijan, Cyrillic as Russian,
-     * anything else (English, "C++ class") worldwide — Google matches the
-     * query's language by itself, so nothing narrower is asked.
+     * Google's market for a test language: Azerbaijani searches as Azerbaijan,
+     * Russian in Russian, English (and anything unknown) worldwide.
+     */
+    private const MARKETS = [
+        'azerbaijani' => ['gl' => 'az', 'hl' => 'az'], 'az' => ['gl' => 'az', 'hl' => 'az'],
+        'russian' => ['hl' => 'ru'], 'ru' => ['hl' => 'ru'],
+        'turkish' => ['hl' => 'tr'], 'german' => ['hl' => 'de'], 'french' => ['hl' => 'fr'], 'spanish' => ['hl' => 'es'], 'arabic' => ['hl' => 'ar'],
+    ];
+
+    /**
+     * Google Images through serper.dev. The test's language chooses the
+     * market (MARKETS); without one, the query's own letters do: Azerbaijani
+     * letters search as Azerbaijan, Cyrillic as Russian, anything else
+     * (English, "C++ class") worldwide — Google matches the query's language
+     * by itself, so nothing narrower is asked.
      *
      * @return list<array{id: string, title: string, thumbnail: string, url: string, web: bool, credit: array<string, string>}>
      */
-    private static function searchWeb(string $query, int $limit): array
+    private static function searchWeb(string $query, int $limit, ?string $language = null): array
     {
         $body = ['q' => $query, 'num' => 20];
-        if (preg_match('/[əğış]/iu', $query)) {
+        $language = strtolower(trim((string) $language));
+        if ($language !== '' && $language !== 'auto') {
+            $body += self::MARKETS[$language] ?? [];
+        } elseif (preg_match('/[əğış]/iu', $query)) {
             $body += ['gl' => 'az', 'hl' => 'az'];
         } elseif (preg_match('/\p{Cyrillic}/u', $query)) {
             $body += ['hl' => 'ru'];
@@ -270,19 +284,37 @@ final class FigurePictures
      * Find a picture for a generated question: search, let the model pick
      * the one that clearly shows the subject (or none), import it.
      *
+     * The model writes the query in the test's language, then " | " and the
+     * same in English ("строение сердца человека | human heart diagram"):
+     * the test's language is searched in its own market first, so labels
+     * come in that language, and the English words worldwide only when that
+     * finds nothing.
+     *
      * @return array<string, mixed>|null the figure, or null when nothing suitable was found
      */
-    public static function find(string $query, string $alt, OpenRouterService $ai, string $answer = ''): ?array
+    public static function find(string $query, string $alt, OpenRouterService $ai, string $answer = '', ?string $language = null): ?array
     {
+        [$query, $english] = self::split($query);
+        if ($query === '') {
+            return null;
+        }
+
         // The model's phrase first; then plainer ones, which open collections
         // answer far more often ("cross-section of a vein with valves diagram"
         // -> "vein valves" -> "vein").
-        foreach (self::queries($query) as $q) {
-            $candidates = array_slice(self::search($q, 8), 0, 6);
+        $attempts = array_map(fn ($q) => [$q, $language], self::queries($query));
+        if ($english !== '' && mb_strtolower($english) !== mb_strtolower($query)) {
+            foreach (array_slice(self::queries($english), 0, 2) as $q) {
+                $attempts[] = [$q, 'English'];
+            }
+        }
+
+        foreach ($attempts as [$q, $market]) {
+            $candidates = array_slice(self::search($q, 8, $market), 0, 6);
             if ($candidates === []) {
                 continue;
             }
-            $choice = $ai->pickPicture($query, array_map(self::preview(...), $candidates), $answer);
+            $choice = $ai->pickPicture($query, array_map(self::preview(...), $candidates), $answer, $language);
             if ($choice === null || ! isset($candidates[$choice])) {
                 continue;
             }
@@ -295,11 +327,27 @@ final class FigurePictures
         return null;
     }
 
+    /**
+     * The query in the test's language and its English twin, from "… | …".
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function split(string $query): array
+    {
+        $parts = array_map('trim', explode('|', $query, 2));
+
+        return [$parts[0], $parts[1] ?? ''];
+    }
+
     /** @return list<string> the phrase, then plainer versions of it */
     public static function queries(string $query): array
     {
-        $words = preg_split('/\s+/', strtolower(trim($query))) ?: [];
-        $noise = ['a', 'an', 'the', 'of', 'with', 'and', 'in', 'on', 'showing', 'shows', 'labeled', 'labelled', 'unlabeled', 'diagram', 'cross-section', 'section', 'picture', 'photo', 'image', 'illustration'];
+        $words = preg_split('/\s+/u', mb_strtolower(trim($query))) ?: [];
+        $noise = [
+            'a', 'an', 'the', 'of', 'with', 'and', 'in', 'on', 'showing', 'shows', 'labeled', 'labelled', 'unlabeled', 'diagram', 'cross-section', 'section', 'picture', 'photo', 'image', 'illustration',
+            'и', 'в', 'на', 'с', 'со', 'из', 'схема', 'схемы', 'диаграмма', 'рисунок', 'фото', 'изображение', 'картинка', 'разрез', 'строение', 'подписями',
+            'və', 'ilə', 'sxem', 'sxemi', 'diaqram', 'diaqramı', 'şəkil', 'şəkli', 'foto', 'təsvir', 'kəsik', 'kəsiyi', 'quruluşu',
+        ];
         $core = array_values(array_filter($words, fn ($w) => ! in_array($w, $noise, true)));
 
         return array_values(array_unique(array_filter([

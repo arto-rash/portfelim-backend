@@ -37,7 +37,7 @@ class ExamInterpretTest extends TestCase
         unset($fields['counts']);
 
         return array_merge([
-            'subject' => '', 'exam' => '', 'exam_subject' => '', 'grade' => '', 'topic' => '', 'total' => 0,
+            'subject' => '', 'course' => '', 'exam' => '', 'exam_subject' => '', 'grade' => '', 'topic' => '', 'total' => 0,
             'only' => [], 'difficulty' => '', 'assessment_type' => '', 'language' => '', 'written_in' => '', 'reference' => '',
             'instructions' => '', 'question' => '',
         ], $fields, ['counts' => $counts]);
@@ -109,6 +109,35 @@ class ExamInterpretTest extends TestCase
         $this->interpret(User::factory()->create(), 'Buraxılış imtahanı, ingilis dili, 30 sual')
             ->assertOk()
             ->assertJson(['exam' => 'buraxilis-11', 'exam_subject' => 'subj_english', 'subject' => null, 'grade' => null, 'total' => 30, 'counts' => null, 'needs' => null]);
+    }
+
+    public function test_the_word_imtahan_and_a_grade_are_not_a_named_exam(): void
+    {
+        $this->fake($this->answer([
+            'exam' => 'buraxilis-9', 'exam_subject' => 'subj_math', 'subject' => 'subj_geography', 'topic' => 'Ümumi',
+        ]));
+
+        $this->interpret(User::factory()->create(), 'imtahan yarat 9-lar üçün, coğrafiya, ümumi')
+            ->assertOk()
+            ->assertJson(['exam' => null, 'exam_subject' => null, 'subject' => 'subj_geography', 'grade' => '9']);
+    }
+
+    public function test_a_course_is_not_a_school_subject(): void
+    {
+        $this->fake($this->answer(['course' => 'Python', 'subject' => 'subj_informatics', 'total' => 10]));
+
+        $this->interpret(User::factory()->create(), '15 yaşlı uşaqlar üçün python 10 sual')
+            ->assertOk()
+            ->assertJson(['course' => 'Python', 'subject' => null, 'grade' => null]);
+    }
+
+    public function test_with_a_grade_python_stays_school_informatics(): void
+    {
+        $this->fake($this->answer(['course' => 'Python', 'subject' => 'subj_informatics', 'grade' => '9']));
+
+        $this->interpret(User::factory()->create(), '9-cu sinif, python')
+            ->assertOk()
+            ->assertJson(['course' => null, 'subject' => 'subj_informatics', 'grade' => '9']);
     }
 
     public function test_values_outside_the_allowed_ones_are_dropped(): void
@@ -246,5 +275,111 @@ class ExamInterpretTest extends TestCase
     {
         $this->assertSame('kesrler 6 ci sinif', ExamRequestInterpreter::fold('KƏSRLƏR — 6-cı sinif!'));
         $this->assertSame('istilik ve isiq', ExamRequestInterpreter::fold('İstilik və işıq'));
+    }
+
+    public function test_variants_are_read_and_the_total_is_per_variant(): void
+    {
+        $this->fake($this->answer([
+            'subject' => 'subj_math', 'grade' => '11', 'topic' => 'Интегралы', 'variants' => 2, 'total' => 5,
+            'counts' => ['open' => 5], 'only' => ['open'], 'difficulty' => 'hard', 'written_in' => 'Russian',
+        ]));
+
+        $this->interpret(User::factory()->create(), 'создай тест по интегралам, 11-ый класс. 2 варианта по 5 вопросов. но очень сложных только открытых вопросов.', ['locale' => 'ru'])
+            ->assertOk()
+            ->assertJson([
+                'variants' => 2, 'total' => 5, 'counts' => ['open' => 5], 'difficulty' => 'hard',
+                'grade' => '11', 'topic' => 'Интегралы', 'sentence_language' => 'Russian',
+            ]);
+
+        // The model is told that the total is per variant, and may answer a number of variants.
+        Http::assertSent(fn (Request $r) => str_contains($r['messages'][0]['content'], 'questions in EACH variant')
+            && isset($r['response_format']['json_schema']['schema']['properties']['variants']));
+    }
+
+    public function test_variants_in_azerbaijani_and_out_of_range(): void
+    {
+        $reply = fn (array $fields) => Http::response(['choices' => [['message' => ['content' => json_encode($this->answer($fields))]]]]);
+        Http::fake(['*' => Http::sequence()
+            ->pushResponse($reply(['topic' => 'Kəsrlər', 'variants' => 2, 'total' => 10]))
+            ->pushResponse($reply(['topic' => 'Kəsrlər', 'variants' => 1]))
+            ->pushResponse($reply(['topic' => 'Kəsrlər', 'variants' => 40]))]);
+        $teacher = User::factory()->create();
+
+        $this->interpret($teacher, 'Kəsrlər, 2 variant, hərəsində 10 sual')
+            ->assertOk()
+            ->assertJson(['variants' => 2, 'total' => 10, 'counts' => null]);
+
+        // One variant is no variants; too many are capped.
+        $this->interpret($teacher, 'Kəsrlər, 1 variant')->assertJsonPath('variants', null);
+        $this->interpret($teacher, 'Kəsrlər, 40 variant')->assertJsonPath('variants', 10);
+    }
+
+    public function test_the_figure_hint_fits_what_the_test_is_about(): void
+    {
+        $reply = fn (array $fields) => Http::response(['choices' => [['message' => ['content' => json_encode($this->answer($fields))]]]]);
+        Http::fake(['*' => Http::sequence()
+            ->pushResponse($reply(['subject' => 'subj_geography', 'grade' => '7']))
+            ->pushResponse($reply(['subject' => 'subj_biology', 'grade' => '8', 'topic' => 'Həzm sistemi']))
+            ->pushResponse($reply(['topic' => 'Həzm sistemi', 'grade' => '8']))
+            ->pushResponse($reply(['course' => 'Python', 'topic' => 'Funksiyalar']))
+            ->pushResponse($reply(['subject' => 'subj_math', 'grade' => '8', 'topic' => 'Üçbucaqlar']))
+            ->pushResponse($reply(['subject' => 'subj_math', 'grade' => '9', 'topic' => 'Kvadratik funksiya']))
+            ->pushResponse($reply(['subject' => 'subj_math', 'grade' => '7', 'topic' => 'Statistika və diaqramlar']))
+            ->pushResponse($reply(['subject' => 'subj_math', 'grade' => '5', 'topic' => 'Kəsrlər']))
+            ->pushResponse($reply(['subject' => 'subj_azlang', 'grade' => '5', 'topic' => 'İsim']))]);
+        $teacher = User::factory()->create();
+
+        $hint = fn (string $text) => $this->interpret($teacher, $text)->assertOk()->json('figure_hint');
+        $this->assertSame('map', $hint('Coğrafiya, 7-ci sinif'));
+        $this->assertSame('picture', $hint('Həzm sistemi, 8-ci sinif'));
+        // The topic alone says it: the body is shown in pictures.
+        $this->assertSame('picture', $hint('Həzm sistemi 8-ci sinif üçün'));
+        $this->assertNull($hint('python funksiyalar'));
+        $this->assertSame('figures', $hint('Üçbucaqlar, 8-ci sinif'));
+        $this->assertSame('graphs', $hint('Kvadratik funksiya, 9-cu sinif'));
+        $this->assertSame('graphs', $hint('Statistika və diaqramlar, 7-ci sinif'));
+        $this->assertNull($hint('Kəsrlər, 5-ci sinif'));
+        $this->assertNull($hint('İsim, 5-ci sinif'));
+    }
+
+    public function test_figures_asked_for_tick_the_item_and_reach_the_writer(): void
+    {
+        $reply = fn (array $fields) => Http::response(['choices' => [['message' => ['content' => json_encode($this->answer($fields))]]]]);
+        Http::fake(['*' => Http::sequence()
+            ->pushResponse($reply(['subject' => 'subj_biology', 'topic' => 'Həzm sistemi', 'instructions' => 'şəkillər olsun']))
+            ->pushResponse($reply(['subject' => 'subj_geography', 'topic' => 'Çaylar', 'written_in' => 'Azerbaijani']))
+            ->pushResponse($reply(['subject' => 'subj_biology', 'topic' => 'Клетка', 'written_in' => 'Russian']))
+            ->pushResponse($reply(['subject' => 'subj_math', 'topic' => 'Funksiyanın qrafiki']))
+            ->pushResponse($reply(['subject' => 'subj_biology', 'topic' => 'Həzm sistemi', 'instructions' => 'şəkilsiz']))]);
+        $teacher = User::factory()->create();
+
+        // Said and already in the instructions: kept as the model wrote it.
+        $this->interpret($teacher, 'Həzm sistemi, şəkillər olsun')
+            ->assertJson(['figure_hint' => 'picture', 'figures_asked' => true, 'instructions' => 'şəkillər olsun']);
+
+        // Said but left out of the instructions: added, so the writer draws them.
+        $this->interpret($teacher, 'Çaylar, xəritə ilə')
+            ->assertJson(['figure_hint' => 'map', 'figures_asked' => true, 'instructions' => 'xəritə ilə']);
+        $this->interpret($teacher, 'тест про клетку с картинками', ['locale' => 'ru'])
+            ->assertJson(['figure_hint' => 'picture', 'figures_asked' => true, 'instructions' => 'с картинками']);
+
+        // A topic that holds the word is not a request.
+        $this->interpret($teacher, 'Funksiyanın qrafiki, 9-cu sinif')
+            ->assertJson(['figure_hint' => 'graphs', 'figures_asked' => false, 'instructions' => null]);
+
+        // Refused is not asked.
+        $this->interpret($teacher, 'Həzm sistemi, şəkilsiz')
+            ->assertJson(['figures_asked' => false, 'instructions' => 'şəkilsiz']);
+    }
+
+    public function test_figures_asked_words_in_three_languages(): void
+    {
+        foreach (['şəkilli suallar', 'şəkillər olsun', 'xəritə ilə', 'qrafiklərlə', 'fiqurlarla', 'с картинками', 'с картой', 'with pictures', 'with a map'] as $said) {
+            $this->assertNotNull(\App\Support\FigureIntent::asked("Test, {$said}"), $said);
+            $this->assertTrue(\App\Services\OpenRouterService::mentionsFigures($said), $said);
+        }
+        foreach (['Kəsrlər, 10 sual', 'тест по истории', 'şəkilsiz olsun', 'без рисунков'] as $said) {
+            $this->assertNull(\App\Support\FigureIntent::asked($said), $said);
+        }
     }
 }

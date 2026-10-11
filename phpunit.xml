@@ -23,6 +23,7 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
+        <env name="CONCURRENCY_DRIVER" value="sync"/>
         <!-- Billing is metered under test so the pricing rules stay covered while
              the live platform runs its free-usage period. The free path has its
              own tests, which flip this back on per test. -->

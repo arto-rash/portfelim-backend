@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Services\FigurePictures;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The figure under a question — a function graph, a 3D solid… — as data, not
@@ -19,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction'];
 
     public const MAP_STYLES = ['political', 'blank', 'physical'];
 
@@ -102,6 +103,7 @@ final class FigureSpec
             'chart' => self::chart($figure),
             'circuit' => self::circuit($figure),
             'map' => self::map($figure),
+            'fraction' => self::fraction($figure),
         };
         if ($clean === null) {
             return null;
@@ -369,6 +371,27 @@ final class FigureSpec
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             'ylabel' => self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A fraction drawn (frontend lib/figures/fraction.ts): a strip or a circle
+     * cut into 1–24 equal parts, the first `shaded` shaded, 1–4 wholes side by
+     * side for a fraction above one. Null when nothing would be shaded or
+     * left to compare (no parts).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function fraction(array $f): ?array
+    {
+        $int = fn ($v) => is_numeric($v) ? (int) round((float) $v) : null;
+        $parts = $int($f['parts'] ?? null);
+        $wholes = max(1, min(4, $int($f['wholes'] ?? null) ?? 1));
+        $shaded = $int($f['shaded'] ?? null);
+        if ($parts === null || $parts < 1 || $parts > 24 || $shaded === null || $shaded < 0 || $shaded > $parts * $wholes) {
+            return null;
+        }
+
+        return ['shape' => ($f['shape'] ?? null) === 'circle' ? 'circle' : 'bar', 'parts' => $parts, 'shaded' => $shaded] + ($wholes > 1 ? ['wholes' => $wholes] : []);
     }
 
     /**
@@ -656,6 +679,26 @@ final class FigureSpec
         if (($figure['kind'] ?? null) !== 'shape' || empty($figure['sides']) || ! empty($figure['points'])) {
             return $figure;
         }
+        // A triangle's sides named a, b, c go opposite A, B, C, as textbooks name
+        // them (AB = c, BC = a, CA = b) – a model sometimes writes b on AB, or on
+        // a right triangle's hypotenuse when the legs are a and b.
+        $three = array_slice(array_pad($figure['sides'], 3, ''), 0, 3);
+        $vertices = $figure['vertices'] ?? ['A', 'B', 'C'];
+        $letters = array_values(array_filter($three, fn ($l) => $l !== ''));
+        if (in_array($figure['shape'], ['triangle', 'right_triangle'], true) && array_slice($vertices, 0, 3) === ['A', 'B', 'C']
+            && count($letters) >= 2 && array_diff($letters, ['a', 'b', 'c']) === [] && count(array_unique($letters)) === count($letters)) {
+            $place = ['c' => 0, 'a' => 1, 'b' => 2];
+            $moved = ['', '', ''];
+            foreach ($letters as $l) {
+                $moved[$place[$l]] = $l;
+            }
+            if ($moved !== $three) {
+                Log::info('figure: repaired, side letters moved opposite their corners', ['from' => $three, 'to' => $moved]);
+                $figure['sides'] = [...$moved, ...array_slice($figure['sides'], 3)];
+
+                return $figure;
+            }
+        }
         // Written angles shape the figure (the renderer builds it from them);
         // the lengths below do not model that, so such figures are left as they are.
         // (A right triangle's "90°" only says where the right angle is.)
@@ -697,6 +740,8 @@ final class FigureSpec
                 }
             }
             if ($slot === null) {
+                Log::info('figure: dropped, side labels contradict the drawing', ['shape' => $figure['shape'], 'sides' => $labels, 'lengths' => array_map(fn ($x) => round($x, 2), $lengths)]);
+
                 return null;
             }
             $placed[$slot] = $l;
@@ -708,6 +753,146 @@ final class FigureSpec
             }
         }
         $figure['sides'] = [...$placed, ...$extra];
+        Log::info('figure: repaired, side labels moved to the sides they measure', ['shape' => $figure['shape'], 'from' => $labels, 'to' => $placed]);
+
+        return $figure;
+    }
+
+    /**
+     * A triangle with a height drawn, made to say what its question says.
+     * The renderer drops the height from C to AB, so the side the question
+     * calls the base ("oturacağı 12 sm", "основание 8 см", "base of 10 m")
+     * must be AB and carry that value, the height its label ("h", or its
+     * given value). When the model wrote the base elsewhere (on a hypotenuse,
+     * on a side of another length), the triangle is rebuilt on AB with C
+     * placed as the question describes: above the base for an ordinary one,
+     * beyond B for an obtuse one (the base is then drawn extended to the
+     * foot), straight above B for a right one (the side BC is the height).
+     * Figures the text does not pin down this way are returned as they are.
+     *
+     * @param  array<string, mixed>|null  $figure  a cleaned figure
+     * @return array<string, mixed>|null
+     */
+    public static function triangleToText(string $prompt, ?array $figure): ?array
+    {
+        if (! in_array($figure['shape'] ?? null, ['triangle', 'right_triangle'], true) || ($figure['kind'] ?? null) !== 'shape'
+            || ! empty($figure['points']) || empty($figure['show']['height'])) {
+            return $figure;
+        }
+        $text = preg_replace('/\s+/u', ' ', strip_tags(str_replace(['$', '\\(', '\\)', '{', '}', '\\text', '\\,'], ' ', $prompt))) ?? $prompt;
+        $unit = '(sm|santimetr|m|metr|dm|mm|km|см|м|дм|мм|км|cm|in|ft|vahid|units?)';
+        $num = '(\d+(?:[.,]\d+)?)';
+        $value = function (string $words) use ($text, $num, $unit): ?array {
+            return preg_match('/(?:'.$words.')[^\d.;?!]{0,30}?'.$num.'\s*'.$unit.'(?:-?(?:dir|dır|dur|dür|dən|dan|ə|a))?(?![\p{L}])/iu', $text, $m)
+                ? ['v' => (float) str_replace(',', '.', $m[1]), 'text' => $m[1].' '.$m[2]]
+                : null;
+        };
+        // The height comes from C: when the text draws it from another corner ("BD
+        // hündürlüyü", "B təpəsindən"), that corner's name goes to the top (names only:
+        // the drawing and what is written on its sides stay).
+        $names = $figure['vertices'] ?? ['A', 'B', 'C'];
+        if ($figure['shape'] === 'triangle' && count($names) === 3 && preg_match('/(?<![\p{L}])([A-Z])[A-Z]?\s*hündürlüy|(?<![\p{L}])([A-Z])\s*təpəsindən|высот\p{L}*\s+([A-Z])[A-Z]?(?![\p{L}])|из\s+вершины\s+([A-Z])|altitude\s+([A-Z])[A-Z]?(?![\p{L}])|from\s+(?:vertex\s+)?([A-Z])(?![\p{L}])/u', $text, $m)) {
+            $from = implode('', array_slice($m, 1));
+            $at = array_search($from, $names, true);
+            if ($at !== false && $at !== 2) {
+                [$names[$at], $names[2]] = [$names[2], $names[$at]];
+                $figure['vertices'] = $names;
+                Log::info('figure: repaired, the height drawn from the corner its question names', ['from' => $from]);
+            }
+        }
+
+        $sides = array_values($figure['sides'] ?? []);
+        // A height's name ("h", "h_c") written on a side belongs to the height.
+        if (trim((string) ($sides[3] ?? '')) === '') {
+            foreach (array_slice($sides, 0, 3) as $i => $l) {
+                if (preg_match('/^h(?:_?\{?[a-zA-Z]\}?)?$/', trim((string) $l))) {
+                    $sides = array_pad($sides, 4, '');
+                    [$sides[3], $sides[$i]] = [trim((string) $l), ''];
+                    $figure['sides'] = $sides;
+                    Log::info('figure: repaired, the height\'s name moved off a side onto the height', ['label' => $l]);
+                    break;
+                }
+            }
+        }
+        $labels = array_pad(array_slice($sides, 0, 3), 3, '');
+        $extra = $sides[3] ?? '';
+        $number = fn (string $l): ?float => preg_match('/\d+(?:[.,]\d+)?/', $l, $m) ? (float) str_replace(',', '.', $m[0]) : null;
+        $same = fn (?float $a, float $b) => $a !== null && abs($a - $b) <= max(0.02 * $b, 0.01);
+
+        // The base and height as the text gives them; else as written on the drawing:
+        // a number on AB (side 0) is the base the height stands on, the height's own label its value.
+        // On the drawing: the one number on a side (of a plain triangle) is the base the height stands on.
+        $written = array_filter($labels, fn ($l) => $number($l) !== null && ! $same($number($l), (float) $number((string) $extra)));
+        $base = $value('oturacaq(?![\p{L}])|oturacağ(?:ı|ının)(?![\p{L}])|основани(?:е|я)(?![\p{L}])|\bbase(?: is| of| =)?')
+            ?? ($figure['shape'] === 'triangle' && count($written) === 1 ? ['v' => $number(reset($written)), 'text' => trim(reset($written))] : null);
+        if ($base === null || $base['v'] <= 0) {
+            return $figure;
+        }
+        $height = $value('hündürlük(?![\p{L}])|hündürlüy(?:ü|ünün)(?![\p{L}])|высот(?:а|ы)(?![\p{L}])|\bheight(?: is| of| =)?')
+            ?? (($v = $number((string) $extra)) !== null && ! $same($v, $base['v']) ? ['v' => $v, 'text' => trim((string) $extra)] : null);
+        // Written angles (other than a right angle's 90°) shape the triangle: left alone.
+        foreach ($figure['angles'] ?? [] as $angle) {
+            if (preg_match('/\d/', (string) $angle) && ! str_contains((string) $angle, '90')) {
+                return $figure;
+            }
+        }
+        // Another side's length given too: the text pins down more than base and height.
+        foreach ($labels as $l) {
+            $v = $number($l);
+            if ($v !== null && ! $same($v, $base['v']) && ! ($height && $same($v, $height['v']))) {
+                return $figure;
+            }
+        }
+        $c = $figure['dims']['c'] ?? null;
+        $right = $figure['shape'] === 'right_triangle' || preg_match('/düzbucaqlı|прямоугольн|right(?:-angled)? triangle/iu', $text) === 1;
+        $obtuse = preg_match('/kor ?bucaqlı|küt ?bucaqlı|тупоугольн|obtuse/iu', $text) === 1;
+        if ($figure['shape'] === 'triangle' && $same($number($labels[0]), $base['v']) && $c !== null && $same((float) $c, $base['v'])) {
+            // Where C stands over the base, as a share of it: 0…1 above it, 1 above B, past 1 beyond it.
+            $a = (float) ($figure['dims']['a'] ?? 0);
+            $b = (float) ($figure['dims']['b'] ?? 0);
+            $t = $a > 0 && $b > 0 ? ($b * $b + $c * $c - $a * $a) / (2 * $c * $c) : null;
+            if ($t !== null && ($right ? abs($t - 1) < 0.02 || abs($t) < 0.02 : (! $obtuse || $t > 1.02 || $t < -0.02))) {
+                return $figure;
+            }
+        }
+
+        // Rebuilt: A(0, 0), B(base, 0), C over the base as the text describes it.
+        $b0 = $base['v'];
+        $area = preg_match('/sahəsi[^\d.;?!]{0,20}?'.$num.'|площадь[^\d.;?!]{0,20}?'.$num.'|area[^\d.;?!]{0,20}?'.$num.'/iu', $text, $m)
+            ? (float) str_replace(',', '.', $m[1] ?: ($m[2] ?? '') ?: ($m[3] ?? '')) : null;
+        $h = $height['v'] ?? ($area ? 2 * $area / $b0 : 0.62 * $b0);
+        // Kept readable: neither a needle nor a sliver.
+        $h = max(0.25 * $b0, min(1.6 * $b0, $h));
+        $isosceles = preg_match('/bərabəryanlı|bərabərtərəfli|равнобедренн|равносторонн|isosceles|equilateral/iu', $text) === 1;
+        if ($height === null && preg_match('/bərabərtərəfli|равносторонн|equilateral/iu', $text) === 1) {
+            $h = $b0 * sqrt(3) / 2;
+        }
+        $t = $right ? 1.0 : ($obtuse ? 1.35 : ($isosceles ? 0.5 : 0.3));
+        $C = [$t * $b0, $h];
+        $round = fn (float $x) => round($x, 3);
+        $heightLabel = $height['text'] ?? (trim((string) $extra) !== '' && ! $same($number((string) $extra), $base['v']) ? (string) $extra : 'h');
+        // The model's own writing of the given height ("10 m") over the text's ("10 metr").
+        foreach ([$extra, ...$labels] as $l) {
+            if ($height !== null && $same($number((string) $l), $height['v'])) {
+                $heightLabel = (string) $l;
+                break;
+            }
+        }
+        $baseLabel = '';
+        foreach ($labels as $l) {
+            if ($same($number($l), $base['v'])) {
+                $baseLabel = $l;
+            }
+        }
+        $baseLabel = $baseLabel !== '' ? $baseLabel : $base['text'];
+        $letters = fn (string $l) => $number($l) === null && trim($l) !== '' && $l !== $heightLabel ? $l : '';
+
+        Log::info('figure: repaired, triangle rebuilt on the base its question names', ['base' => $baseLabel, 'height' => $heightLabel, 'from' => $sides, 'kind' => $right ? 'right' : ($obtuse ? 'obtuse' : 'plain')]);
+        $figure['shape'] = 'triangle';
+        $figure['dims'] = ['a' => $round(hypot($b0 - $C[0], $C[1])), 'b' => $round(hypot($C[0], $C[1])), 'c' => $round($b0)];
+        // A right triangle's height to its base is the side BC itself: it carries the height's label.
+        $figure['sides'] = [$baseLabel, $right ? '' : $letters($labels[1]), $letters($labels[2]), $heightLabel];
+        unset($figure['angles']);
 
         return $figure;
     }

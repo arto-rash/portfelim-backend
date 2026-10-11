@@ -48,6 +48,24 @@ class RefineExamJob implements ShouldQueue
     ) {}
 
     /**
+     * Whether two picture searches ask for the same thing: the same word stems
+     * (five letters, so "система"/"системы" match), in any order, in the
+     * exam-language part before " | ".
+     */
+    public static function sameSubject(string $a, string $b): bool
+    {
+        $stems = function (string $q): array {
+            $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim(explode('|', $q)[0])), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $stems = array_unique(array_map(fn ($w) => mb_substr($w, 0, 5), $words));
+            sort($stems);
+
+            return $stems;
+        };
+
+        return $stems($a) !== [] && $stems($a) === $stems($b);
+    }
+
+    /**
      * Whether the teacher's instruction is about figures — then a dropped
      * figure was meant to go. Stems, not words: Azerbaijani drops a vowel
      * (şəkil, şəkli), and endings vary.
@@ -101,17 +119,24 @@ class RefineExamJob implements ShouldQueue
         $before = $set->questions->values();
         $sameCount = count($result['questions']) === $before->count();
         $mentionsFigures = self::mentionsFigures($this->instruction);
+        // A translation searches its new pictures in the new language.
+        $language = ($result['language'] ?? '') ?: $set->language;
         $pictures = $before->flatMap(fn ($q) => array_filter([$q->figure, $q->answer_figure, ...($q->option_figures ?? [])], fn ($f) => ($f['kind'] ?? null) === 'image'))
             ->keyBy('file');
-        $resolve = function (?array $figure, string $answer) use ($pictures, $ai) {
+        $resolve = function (?array $figure, string $answer, ?array $was = null) use ($pictures, $ai, $language) {
             if (($figure['kind'] ?? null) !== 'image_query') {
                 return $figure;
             }
             if (str_starts_with($figure['query'], 'keep ')) {
                 return $pictures->get(trim(substr($figure['query'], 5)));
             }
+            // Asked again for the picture it already has ("пищевод человека схема" for the
+            // gullet's picture): the question keeps it rather than get another of the same.
+            if (($was['kind'] ?? null) === 'image' && self::sameSubject((string) ($was['query'] ?? ''), $figure['query'])) {
+                return $was;
+            }
 
-            return FigurePictures::find($figure['query'], $figure['alt'], $ai, $answer);
+            return FigurePictures::find($figure['query'], $figure['alt'], $ai, $answer, $language);
         };
         foreach ($result['questions'] as $i => $q) {
             // The teacher's pictures back in place — each question keeps its own, even if the model left one out.
@@ -137,7 +162,7 @@ class RefineExamJob implements ShouldQueue
 
                 return FigureImages::validated($figure);
             };
-            $result['questions'][$i]['figure'] = $checked($resolve($q['figure'] ?? null, $answer), $before[$i]->figure ?? null);
+            $result['questions'][$i]['figure'] = $checked($resolve($q['figure'] ?? null, $answer, $before[$i]->figure ?? null), $before[$i]->figure ?? null);
             $result['questions'][$i]['answer_figure'] = $checked($resolve($q['answer_figure'] ?? null, $answer), $before[$i]->answer_figure ?? null);
             $result['questions'][$i]['option_figures'] = isset($q['option_figures']) ? array_map(fn ($f) => $resolve($f, $answer), $q['option_figures']) : null;
         }

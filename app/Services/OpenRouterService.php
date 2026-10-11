@@ -6,11 +6,14 @@ use App\Models\Document;
 use App\Models\Question;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
+use App\Support\FigureIntent;
 use App\Support\FigureSpec;
 use App\Support\InlinePictures;
 use App\Support\MapUnits;
 use App\Support\PhysicsScene;
+use Illuminate\Http\Client\Batch;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -74,7 +77,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -252,16 +255,33 @@ class OpenRouterService
                 ],
                 'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'rivers', 'lakes', 'borders', 'lang'],
             ],
+            // A fraction: a strip or circle cut into equal parts, some shaded (lib/figures/fraction.ts).
+            'fraction' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'shape' => ['type' => 'string', 'enum' => ['none', 'bar', 'circle']],
+                    'parts' => ['type' => 'integer'],
+                    'shaded' => ['type' => 'integer'],
+                    'wholes' => ['type' => 'integer'],
+                ],
+                'required' => ['shape', 'parts', 'shaded', 'wholes'],
+            ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
-    private const FIGURE_RULE = 'Figures: use one wherever it genuinely helps a question – often in maths and the '
-        .'sciences – never as decoration, and follow the teacher\'s instructions about figures exactly. "figures" lists '
+    private const FIGURE_RULE = 'Figures: draw one whenever a question is about a specific shape, solid, graph, '
+        .'circuit, force set-up or map – in geometry a figure that only shows the givens already in the text is expected, '
+        .'as in any textbook. Questions on definitions, facts, formulas or terms have none, and in topics that are not '
+        .'drawn (algebra, arithmetic, language, history, chemical formulas…) give no figure unless the teacher asks – '
+        .'never as decoration. A figure shows the givens, never the answer, and it is the kind of drawing the question '
+        .'describes: a question about a shaded part of a strip or circle is kind "fraction", never a chart of the '
+        .'shaded and unshaded counts. Follow the teacher\'s instructions about '
+        .'figures exactly. "figures" lists '
         .'a question\'s figures ([] when it has none). Each has a '
         .'"slot": "question" for the one figure under the prompt, "option_1"… for the figure that is that answer choice, '
         .'"answer" for one shown only in the answer key. Use kind "graph" when the teacher asks for graphs (qrafik, график) or when the question is about '
@@ -298,7 +318,11 @@ class OpenRouterService
         .'measurements in "dims" (0 for unused), corner names in "vertices" ("A", "B", "C"…), labels by index in "sides" '
         .'(side i runs from vertex i to the next; one extra last entry names a drawn height or diagonal) and "angles" '
         .'(at vertex i; a number there, like "60°", builds the figure with that angle), "" where nothing is written; "show" turns on a height, a diagonal, a circle\'s radius or a '
-        .'chord – nothing more: "shape" cannot draw a point or line built from the figure. Whenever the figure needs one '
+        .'chord – nothing more: "shape" cannot draw a point or line built from the figure. A triangle\'s height is drawn '
+        .'from C to side AB (side 0): AB is the side the question calls the base (oturacaq, основание) and carries its '
+        .'value, the height\'s label is the extra last "sides" entry; an obtuse triangle whose height falls outside has C '
+        .'beyond B (the base is drawn extended to the foot); in a right triangle the height to a leg is the other leg – '
+        .'label that leg, draw no extra height. Whenever the figure needs one '
         .'– a midpoint, the foot of an altitude, a median, bisector or altitude, a centre (O, I, H, G), a circumscribed '
         .'or inscribed circle, a tangent, an intersection, as in olympiad problems like "the tangents to the '
         .'circumcircle at B and C meet at T" – use kind "construction": "objects" in order, each built '
@@ -306,7 +330,8 @@ class OpenRouterService
         .'D\'), other objects any short id; only the starting points are placed by coordinates, every '
         .'point the problem defines (a centre O, I or H, a foot, a midpoint, a touch point) is built with its type: point (x, y: coordinates you choose so the figure looks '
         .'typical, not special – a scalene acute triangle like A(1.3, 5), B(-3, 0), C(5, 0) unless the problem makes '
-        .'it isosceles or right; never a vertex straight above the middle of the opposite side – these coordinates only '
+        .'it isosceles, right or obtuse (kor/kütbucaqlı: an angle really over 90°, like A(0.8, 2), B(-3, 0), C(5, 0), '
+        .'its heights from B and C meeting the extended sides outside); never a vertex straight above the middle of the opposite side – these coordinates only '
         .'place the drawing: never mention or use them in the prompt, answer or explanation), glider (a point on '
         .'refs[0] at "value": 0…1 along a segment, a turn fraction on a circle), midpoint (two points, or a segment), '
         .'intersection (two lines/circles; "value" 0 or 1 picks which of two points), foot (from a point to a line), '
@@ -347,7 +372,9 @@ class OpenRouterService
         .'kind "point" at its place, labelled with its number or letter, which is drawn as a numbered circle; "names" '
         .'true to print the units\' names; "rivers", "lakes"; "borders" true, false only to show the land without '
         .'borders between countries or regions; "lang" the language of the test. Number each map from 1. '
-        .'Every number or letter the question mentions is on its map. Never print, highlight with a name or mark by '
+        .'Every number or letter the question points at is drawn in its figure: a question about "1 rəqəmi ilə qeyd '
+        .'olunmuş ərazi" has the region numbered 1 or a marker labelled 1 at the place meant, a point the question names '
+        .'is on the drawing with that name; a question whose mark you cannot draw is not asked. Never print, highlight with a name or mark by '
         .'its label what the student must name: ask about a numbered place or a marker labelled with a letter on a '
         .'map without names, and keep the answer to the answer. '
         .'A usual physics drawing is kind "physics", described, not '
@@ -371,11 +398,18 @@ class OpenRouterService
         .'"chart.type" "bar" for groups or categories, "line" for change over time; "categories" the group names in '
         .'order, one series per measured set with its "label" ("" when only one) and one value per category; name '
         .'the value axis in "ylabel" with its unit ("Ağciyər həcmi, l") and the categories in "xlabel" when useful. '
+        .'A part of a whole as early grades draw it – "which fraction is shaded?", "shade 3/8 of the strip" – is kind '
+        .'"fraction": "fraction.shape" "bar" (a strip) or "circle", "parts" the number of equal parts, "shaded" how many '
+        .'are shaded, "wholes" 1 (2–4 strips or circles side by side for a fraction above one, like 7/4); shape "none" for '
+        .'other kinds. Ask only what the drawing shows; nothing is written on it. '
         .'For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
-        .'cannot be asked without one, use kind "image" with "image_query": a short English search phrase for a '
-        .'web image search, the subject itself ("human heart diagram", "volcano eruption"); the picture is found for you, '
-        .'so write the question so that any typical picture of that subject fits it. Never ask for a picture of the '
+        .'cannot be asked without one, use kind "image" with "image_query": a short search phrase for a web image search, '
+        .'the subject itself, written in the EXAM language, then " | " and the same phrase in English (a Russian test: '
+        .'"строение сердца человека схема | human heart diagram", an Azerbaijani one: "insan ürəyinin quruluşu | human '
+        .'heart diagram", an English one just "human heart diagram"); the picture is found for you, preferring diagrams '
+        .'whose labels are in the exam language, or with no text, so write the question so that any typical picture of '
+        .'that subject fits it. Never ask for a picture of the '
         .'answer itself: "which organ is this?" can show a heart, "which organ pumps the blood?" cannot. Leave the '
         .'unused parts of '
         .'each figure empty: no functions for a solid or shape, shape "none" where not used, "" for image_query. "alt" '
@@ -412,27 +446,7 @@ class OpenRouterService
         }
 
         $model = config('services.openrouter.model');
-        $total = array_sum($spec['counts'] ?? []);
-
-        $payload = [
-            'model' => $model,
-            'messages' => [
-                ['role' => 'system', 'content' => $this->systemPrompt($spec)],
-                ['role' => 'user', 'content' => $this->buildUserContent($documents, $spec)],
-            ],
-            'response_format' => $this->responseFormat(),
-            // Cap output size: an exam never needs the model's 64k default, and an
-            // uncapped request makes OpenRouter reserve credit for the full max.
-            'max_tokens' => $this->maxTokens($total, $this->passageReserve($spec)),
-        ];
-
-        // Only attach the PDF parser plugin if a PDF was uploaded.
-        if ($documents->contains(fn (Document $d) => $d->isPdf())) {
-            $payload['plugins'] = [[
-                'id' => 'file-parser',
-                'pdf' => ['engine' => config('services.openrouter.pdf_engine', 'native')],
-            ]];
-        }
+        $payload = $this->generationPayload($documents, $spec);
 
         // A reply cut off mid-way (the provider drops it now and then) is asked for once more.
         for ($attempt = 1; ; $attempt++) {
@@ -474,6 +488,47 @@ class OpenRouterService
                 }
             }
         }
+
+        return $this->generatedQuestions($parsed, $response->json('model') ?? $model);
+    }
+
+    /**
+     * The generation request for a spec: the system brief, the teacher's
+     * request with the materials, the schema and an output cap.
+     *
+     * @param  Collection<int, Document>  $documents
+     * @return array<string, mixed>
+     */
+    private function generationPayload(Collection $documents, array $spec): array
+    {
+        $payload = [
+            'model' => config('services.openrouter.model'),
+            'messages' => [
+                ['role' => 'system', 'content' => $this->systemPrompt($spec)],
+                ['role' => 'user', 'content' => $this->buildUserContent($documents, $spec)],
+            ],
+            'response_format' => $this->responseFormat(),
+            // Cap output size: an exam never needs the model's 64k default, and an
+            // uncapped request makes OpenRouter reserve credit for the full max.
+            'max_tokens' => $this->maxTokens(array_sum($spec['counts'] ?? []), $this->passageReserve($spec)),
+        ];
+
+        // Only attach the PDF parser plugin if a PDF was uploaded.
+        if ($documents->contains(fn (Document $d) => $d->isPdf())) {
+            $payload['plugins'] = [[
+                'id' => 'file-parser',
+                'pdf' => ['engine' => config('services.openrouter.pdf_engine', 'native')],
+            ]];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
+     */
+    private function generatedQuestions(array $parsed, string $model): array
+    {
         $questions = $parsed['questions'] ?? null;
 
         if (! is_array($questions) || $questions === []) {
@@ -481,7 +536,7 @@ class OpenRouterService
         }
 
         return [
-            'model' => $response->json('model') ?? $model,
+            'model' => $model,
             'language' => is_string($parsed['language'] ?? null) ? trim($parsed['language']) : '',
             'questions' => $this->normalizeQuestions($questions),
         ];
@@ -619,7 +674,9 @@ MATH;
                 ."\n\nThe instruction may ask to add, change or remove figures, graphs or pictures: do it in that "
                 .'question\'s "figures". Every figure the instruction does not touch comes back exactly as given – a '
                 .'picture shown with image_query "keep …" stays by returning it unchanged. A translation translates the '
-                .'figures\' words too – labels, axis names, alt, units ("5 sm" → "5 см") – and keeps their numbers.';
+                .'figures\' words too – labels, axis names, alt, units ("5 sm" → "5 см") – and keeps their numbers; a kept '
+                .'picture whose alt shows it carries words or labels is searched again instead, with a new image_query in '
+                .'the new language. Every new image_query is written in the language the exam is in after this instruction.';
         }
 
         return <<<PROMPT
@@ -1016,6 +1073,77 @@ PROMPT;
             throw new RuntimeException('OPENROUTER_API_KEY is not set.');
         }
 
+        $payload = $this->reviewPayload($solve, $explain, $language);
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(15)->timeout((int) config('services.openrouter.timeout', 240))->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+        } catch (ConnectionException) {
+            throw new RuntimeException('The key check timed out.');
+        }
+        if ($response->failed()) {
+            throw new RuntimeException('Key check failed: '.($response->json('error.message') ?? $response->status()));
+        }
+
+        return $this->reviewReply($response);
+    }
+
+    /**
+     * reviewAnswers for several batches at once, sent in parallel: a long
+     * exam's check takes as long as its slowest batch instead of the sum.
+     * $onBatch(items) runs as each batch lands. A batch that fails is left
+     * out of the result (its questions stay as they were); only when every
+     * batch fails does this throw.
+     *
+     * @param  list<array{solve: list<array<string, mixed>>, explain: list<array<string, mixed>>}>  $batches
+     * @param  (callable(int): void)|null  $onBatch
+     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     */
+    public function reviewAnswersBatched(array $batches, string $language, ?callable $onBatch = null): array
+    {
+        $apiKey = config('services.openrouter.key');
+        if (empty($apiKey)) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set.');
+        }
+        if (count($batches) === 1) {
+            $reply = $this->reviewAnswers($batches[0]['solve'], $batches[0]['explain'], $language);
+            $onBatch && $onBatch(count($batches[0]['solve']) + count($batches[0]['explain']));
+
+            return $reply;
+        }
+
+        $out = ['solved' => [], 'explained' => []];
+        $landed = 0;
+        $this->openRouterBatch(
+            array_map(fn ($b) => $this->reviewPayload($b['solve'], $b['explain'], $language), $batches),
+            function (int $key, $response) use (&$out, &$landed, $batches, $onBatch) {
+                try {
+                    $reply = $this->reviewReply($response);
+                } catch (Throwable $e) {
+                    Log::warning('answer check: batch unreadable', ['batch' => $key, 'error' => $e->getMessage()]);
+
+                    return;
+                }
+                $out['solved'] += $reply['solved'];
+                $out['explained'] += $reply['explained'];
+                $landed++;
+                $onBatch && $onBatch(count($batches[$key]['solve']) + count($batches[$key]['explain']));
+            },
+        );
+        if ($landed === 0) {
+            throw new RuntimeException('Key check failed for every batch.');
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed> */
+    private function reviewPayload(array $solve, array $explain, string $language): array
+    {
         $system = "You are checking the answer key of a school exam written in {$language}.\n\n"
             .'SOLVE: answer each item yourself, carefully, as an expert would. Work it out step by step in "work" '
             .'(short notes, at most about 60 words), then give "answer": for "choice" the letter of the one correct '
@@ -1078,20 +1206,14 @@ PROMPT;
             'max_tokens' => min(32000, 6000 + 300 * count($solve) + 200 * count($explain)),
         ];
 
-        try {
-            $response = Http::withHeaders([
-                'Authorization' => 'Bearer '.$apiKey,
-                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
-                'X-Title' => (string) config('services.openrouter.app_name'),
-            ])->connectTimeout(15)->timeout((int) config('services.openrouter.timeout', 240))->acceptJson()
-                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
-        } catch (ConnectionException) {
-            throw new RuntimeException('The key check timed out.');
-        }
-        if ($response->failed()) {
-            throw new RuntimeException('Key check failed: '.($response->json('error.message') ?? $response->status()));
-        }
+        return $payload;
+    }
 
+    /**
+     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     */
+    private function reviewReply(Response $response): array
+    {
         $parsed = $this->decodeJson((string) $response->json('choices.0.message.content'));
         $solved = [];
         foreach ((array) ($parsed['solved'] ?? []) as $row) {
@@ -1111,6 +1233,297 @@ PROMPT;
         }
 
         return ['solved' => $solved, 'explained' => $explained];
+    }
+
+    /**
+     * Several chat completions sent at once. $onReply(key, response) runs as
+     * each successful reply lands; the keys of those that failed (an error
+     * status or no answer in time) are returned.
+     *
+     * @param  array<int, array<string, mixed>>  $payloads
+     * @param  callable(int, Response): void  $onReply
+     * @return list<int>
+     */
+    private function openRouterBatch(array $payloads, callable $onReply, ?int $timeout = null): array
+    {
+        $failed = [];
+        $headers = [
+            'Authorization' => 'Bearer '.config('services.openrouter.key'),
+            'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+            'X-Title' => (string) config('services.openrouter.app_name'),
+        ];
+        $url = rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions';
+        $timeout ??= (int) config('services.openrouter.timeout', 240);
+
+        Http::batch(function (Batch $batch) use ($payloads, $headers, $url, $timeout) {
+            foreach ($payloads as $key => $payload) {
+                $batch->as((string) $key)->withHeaders($headers)->connectTimeout(15)->timeout($timeout)
+                    ->acceptJson()->post($url, $payload);
+            }
+        })
+            ->progress(function (Batch $batch, int|string $key, $response) use ($onReply) {
+                $onReply((int) $key, $response);
+            })
+            ->catch(function (Batch $batch, int|string $key, $reason) use (&$failed) {
+                $failed[] = (int) $key;
+                Log::warning('openrouter batch: request failed', [
+                    'key' => $key,
+                    'error' => $reason instanceof Response
+                        ? ($reason->json('error.message') ?? $reason->status())
+                        : $reason->getMessage(),
+                ]);
+            })
+            ->send();
+
+        return $failed;
+    }
+
+    /**
+     * A plan for the exam, one line per question: its type, sub-topic and
+     * idea. The small fast model writes it in a few seconds, so the questions
+     * themselves can be written in parallel parts that do not overlap. For
+     * one variant of several, it is told which one it plans and what the
+     * others' plans hold, so the variants come out different. Null when no
+     * usable plan comes back: the exam is then written in one call as before.
+     *
+     * @param  Collection<int, Document>  $documents
+     * @param  array<int, list<array{type: string, subtopic: string, idea: string}>>  $siblings  other variants' plans, by variant number
+     * @return list<array{type: string, subtopic: string, idea: string}>|null in the order of $spec['counts']
+     */
+    public function outlineQuestions(Collection $documents, array $spec, int $variant = 1, int $variants = 1, array $siblings = []): ?array
+    {
+        $apiKey = config('services.openrouter.key');
+        $counts = array_filter(array_map('intval', $spec['counts'] ?? []), fn ($n) => $n > 0);
+        if (empty($apiKey) || $counts === []) {
+            return null;
+        }
+        $total = array_sum($counts);
+        $language = $this->isAuto((string) ($spec['language'] ?? 'auto')) ? 'the language of the material' : (string) $spec['language'];
+
+        $mix = implode(', ', array_map(fn ($type, $n) => "{$n} \"{$type}\"", array_keys($counts), $counts));
+        $context = array_filter([
+            ! empty($spec['subject']) ? 'Subject: '.$spec['subject'] : null,
+            ! empty($spec['grade']) ? 'Grade/level: '.$spec['grade'] : null,
+            ! empty($spec['topic']) ? 'Topic: '.$spec['topic'] : null,
+            ($exam = self::exam($spec)) !== null ? 'Exam: practice for the '.$exam['name'] : null,
+            ! empty($spec['difficulty']) ? 'Difficulty: '.$spec['difficulty'] : null,
+        ]);
+
+        $system = "You plan a school exam before it is written. Do NOT write the questions. Return exactly {$total} items, "
+            ."one per question, with exactly this mix of types: {$mix}. For each item give \"type\", \"subtopic\" (a few words) "
+            .'and "idea" (one short sentence: what exactly the question asks or makes the student do – the skill, the '
+            .'case, the numbers or example to use). Cover the whole topic and the teaching material evenly, from easier to '
+            .'harder within the requested difficulty; no two items may ask the same thing. Follow the teacher\'s '
+            ."instructions. Write subtopic and idea in {$language}, briefly."
+            .($context !== [] ? "\n\n".implode("\n", $context) : '');
+        $figures = (bool) config('features.figures');
+        if ($figures) {
+            $system .= "\n\n".self::outlineFigureRule($spec, $total);
+        }
+        if ($variants > 1) {
+            $system .= "\n\nThis is VARIANT {$variant} of {$variants} of the same test. All variants test the same skills, "
+                .'kinds of question and difficulty, but each has its own questions: different numbers, examples, '
+                .'contexts and wording. Never repeat an idea of another variant.';
+            foreach ($siblings as $n => $items) {
+                $system .= "\n\nVariant {$n} already has:".self::outlineLines($items);
+            }
+        }
+
+        $payload = [
+            'model' => (string) (config('services.openrouter.interpret_model') ?: config('services.openrouter.model')),
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $this->buildUserContent($documents, $spec)],
+            ],
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name' => 'exam_outline',
+                    'strict' => true,
+                    'schema' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'properties' => [
+                            'items' => ['type' => 'array', 'items' => [
+                                'type' => 'object',
+                                'additionalProperties' => false,
+                                'properties' => [
+                                    'type' => ['type' => 'string', 'enum' => array_keys($counts)],
+                                    'subtopic' => ['type' => 'string'],
+                                    'idea' => ['type' => 'string'],
+                                ] + ($figures ? ['figure' => ['type' => 'string', 'enum' => ['none', ...array_keys(self::FIGURE_KINDS), 'picture']]] : []),
+                                'required' => ['type', 'subtopic', 'idea', ...($figures ? ['figure'] : [])],
+                            ]],
+                        ],
+                        'required' => ['items'],
+                    ],
+                ],
+            ],
+            'max_tokens' => 800 + 150 * $total,
+        ];
+        if ($documents->contains(fn (Document $d) => $d->isPdf())) {
+            $payload['plugins'] = [[
+                'id' => 'file-parser',
+                'pdf' => ['engine' => config('services.openrouter.pdf_engine', 'native')],
+            ]];
+        }
+
+        try {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer '.$apiKey,
+                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                'X-Title' => (string) config('services.openrouter.app_name'),
+            ])->connectTimeout(10)->timeout(60)->acceptJson()
+                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+            if ($response->failed()) {
+                Log::warning('exam outline: request failed', ['status' => $response->status()]);
+
+                return null;
+            }
+            $items = (array) ($this->decodeJson((string) $response->json('choices.0.message.content'))['items'] ?? []);
+        } catch (Throwable $e) {
+            Log::warning('exam outline: no plan', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        // Held to the mix: extras dropped, a short type filled with open items
+        // ("any further question of this type") — the writer still knows the counts.
+        $byType = array_fill_keys(array_keys($counts), []);
+        foreach ($items as $item) {
+            $type = is_array($item) ? (string) ($item['type'] ?? '') : '';
+            if (isset($byType[$type]) && count($byType[$type]) < $counts[$type]) {
+                $byType[$type][] = [
+                    'type' => $type,
+                    'subtopic' => mb_substr(trim((string) ($item['subtopic'] ?? '')), 0, 120),
+                    'idea' => mb_substr(trim((string) ($item['idea'] ?? '')), 0, 300),
+                    'figure' => isset(self::FIGURE_KINDS[$item['figure'] ?? '']) || ($item['figure'] ?? '') === 'picture' ? $item['figure'] : 'none',
+                ];
+            }
+        }
+        $planned = array_sum(array_map('count', $byType));
+        if ($planned * 2 < $total) {
+            Log::warning('exam outline: too short', ['planned' => $planned, 'total' => $total]);
+
+            return null;
+        }
+        $outline = [];
+        foreach ($counts as $type => $n) {
+            for ($i = count($byType[$type]); $i < $n; $i++) {
+                $byType[$type][] = ['type' => $type, 'subtopic' => '', 'idea' => '', 'figure' => 'none'];
+            }
+            array_push($outline, ...$byType[$type]);
+        }
+
+        return $outline;
+    }
+
+    /**
+     * The exam written in parallel parts, each told exactly which planned
+     * items to write and what the other parts cover. $onChunk(questions)
+     * runs as each part lands. A part that fails is asked once more on its
+     * own; one that fails twice is left out (the caller tops the mix up).
+     * Throws only when no part comes back at all.
+     *
+     * @param  Collection<int, Document>  $documents
+     * @param  list<list<array{type: string, subtopic: string, idea: string}>>  $chunks
+     * @param  (callable(int): void)|null  $onChunk
+     * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
+     */
+    public function generateChunks(Collection $documents, array $spec, array $chunks, ?callable $onChunk = null): array
+    {
+        if (empty(config('services.openrouter.key'))) {
+            throw new RuntimeException('OPENROUTER_API_KEY is not set. Add it to your .env file.');
+        }
+
+        $payloads = [];
+        foreach ($chunks as $i => $items) {
+            $others = [];
+            foreach ($chunks as $j => $other) {
+                if ($j !== $i) {
+                    array_push($others, ...$other);
+                }
+            }
+            $payloads[$i] = $this->generationPayload($documents, array_merge($spec, [
+                'counts' => array_count_values(array_column($items, 'type')),
+                'write_items' => $items,
+                'other_items' => array_slice($others, 0, 60),
+                // A reading block belongs to one call; such specs are not split.
+                'use_passage' => false,
+                'passage_text' => null,
+                'passage_count' => null,
+            ]));
+        }
+
+        $results = [];
+        $pending = $payloads;
+        for ($attempt = 1; $attempt <= 2 && $pending !== []; $attempt++) {
+            $this->openRouterBatch($pending, function (int $key, $response) use (&$results, $onChunk) {
+                try {
+                    $results[$key] = $this->generatedQuestions($this->decodeJson((string) $response->json('choices.0.message.content')), (string) ($response->json('model') ?? ''));
+                } catch (Throwable $e) {
+                    Log::warning('generation: part unreadable', ['part' => $key, 'finish' => $response->json('choices.0.finish_reason'), 'error' => $e->getMessage()]);
+
+                    return;
+                }
+                $onChunk && $onChunk(count($results[$key]['questions']));
+            });
+            $pending = array_diff_key($pending, $results);
+            if ($pending !== []) {
+                Log::warning('generation: parts to ask again', ['parts' => array_keys($pending), 'attempt' => $attempt]);
+            }
+        }
+
+        if ($results === []) {
+            throw new RuntimeException('No part of the exam came back from the AI.');
+        }
+        ksort($results);
+
+        $questions = array_merge(...array_column($results, 'questions'));
+        $first = reset($results);
+
+        return [
+            'model' => $first['model'] ?: (string) config('services.openrouter.model'),
+            'language' => (string) (array_values(array_filter(array_column($results, 'language')))[0] ?? ''),
+            // Answer letters dealt over the whole exam, not per part.
+            'questions' => self::dealAnswerPositions($questions),
+        ];
+    }
+
+    /**
+     * The planner's brief on figures: which items are questions about a
+     * drawn thing, about as many as the topic calls for and never more;
+     * none at all for a topic that is not drawn, unless the teacher asks.
+     */
+    private static function outlineFigureRule(array $spec, int $total): string
+    {
+        $intent = $spec['figure_intent'] ?? FigureIntent::NONE;
+        $target = FigureIntent::target($intent, $total);
+        $asked = self::mentionsFigures((string) ($spec['instructions'] ?? ''));
+        // "picture": a real photo or diagram found on the web (kind "image"), when the teacher asks for pictures.
+        $kinds = implode(', ', [...array_keys(self::FIGURE_KINDS), 'picture (a real photo or diagram: an organ, a plant, a landform…)']);
+        if ($target > 0 && isset(self::FIGURE_KINDS[$intent['kind']])) {
+            return "Figures: give each item \"figure\" – \"{$intent['kind']}\" (or another of {$kinds}) for a question about a concrete "
+                .'drawn thing the student looks at, "none" otherwise. This is '.self::FIGURE_KINDS[$intent['kind']][0]
+                .(FigureIntent::forced($intent) ? ": about {$target} of the {$total} items carry a figure, not more" : ": at most {$target} of the {$total} items, only where the question is about the drawing")
+                .' – items on definitions, facts, formulas or terms are "none".';
+        }
+
+        return 'Figures: give each item "figure" – '.($asked
+            ? "the kind ({$kinds}) for each question the teacher's request for figures applies to, \"none\" otherwise."
+            : '"none" for every item: this topic is not drawn.');
+    }
+
+    /** @param  list<array{type?: string, subtopic?: string, idea?: string, figure?: string}>  $items */
+    private static function outlineLines(array $items): string
+    {
+        return implode('', array_map(
+            fn ($item, $n) => "\n".($n + 1).'. ['.($item['type'] ?? '').'] '
+                .(trim(($item['subtopic'] ?? '').' – '.($item['idea'] ?? ''), ' –') ?: 'any further question of this type on the topic')
+                .(($item['figure'] ?? 'none') !== 'none' ? ' [figure: '.$item['figure'].']' : ''),
+            $items,
+            array_keys($items),
+        ));
     }
 
     /**
@@ -1246,7 +1659,7 @@ PROMPT;
      *
      * @param  list<string>  $thumbnails
      */
-    public function pickPicture(string $subject, array $thumbnails, string $answer = ''): ?int
+    public function pickPicture(string $subject, array $thumbnails, string $answer = '', ?string $language = null): ?int
     {
         $apiKey = config('services.openrouter.key');
         if (empty($apiKey) || $thumbnails === []) {
@@ -1257,6 +1670,10 @@ PROMPT;
             .'Below are '.count($thumbnails).' candidates, numbered from 0 in order. Pick the one that shows the subject '
             .'most clearly and accurately, suitable for students: a clean photo or diagram, no watermark, no unrelated '
             .'text, nothing inappropriate.'
+            .($language !== null && $language !== '' && ! $this->isAuto($language)
+                ? " The test is in {$language}: rank first pictures whose visible words and labels are in {$language}, then "
+                    .'pictures with no text at all, and only last pictures labelled in another language.'
+                : '')
             .($answer !== '' ? " The picture must not give away the answer (\"{$answer}\"): reject any picture that shows or names it, unless the question is precisely to identify what the picture shows." : '')
             .' If none of them is suitable, answer -1.']];
         foreach (array_values($thumbnails) as $i => $url) {
@@ -1404,7 +1821,7 @@ PROMPT;
      */
     public static function mentionsFigures(string $text): bool
     {
-        return preg_match('/qrafik|şəkil|şəkl|fiqur|çertyo|təsvir|rəsm|diaqram|график|рисун|картин|изображ|чертёж|чертеж|диаграм|graph|figure|picture|image|diagram|drawing|chart/iu', $text) === 1;
+        return preg_match('/qrafik|şəkil|şəkl|fiqur|çertyo|təsvir|rəsm|diaqram|xəritə|xerite|график|рисун|картин|карт[аоуеы]|изображ|чертёж|чертеж|диаграм|graph|figure|picture|image|diagram|drawing|chart|\bmaps?\b/iu', $text) === 1;
     }
 
     /** A construction drawing physics — forces, bodies, slopes, lenses — rather than geometry. */
@@ -1433,6 +1850,46 @@ PROMPT;
         }
         $p = array_map(fn ($k) => [(float) $figure['objects'][$k]['x'], (float) $figure['objects'][$k]['y']], $free);
         $len = fn ($a, $b) => hypot($p[$a][0] - $p[$b][0], $p[$a][1] - $p[$b][1]);
+        // An obtuse triangle the problem names drawn acute (models copy the example's
+        // coordinates): its widest corner – or the one the problem names – is moved
+        // inside the circle on the opposite side, so the angle there is over 90°,
+        // off the middle. Feet, centres and heights follow by themselves.
+        if (preg_match('/kor ?bucaqlı|küt ?bucaqlı|тупоугольн|obtuse/iu', $prompt)) {
+            $angle = function (int $at, int $u, int $v) use ($p) {
+                [$ax, $ay] = [$p[$u][0] - $p[$at][0], $p[$u][1] - $p[$at][1]];
+                [$bx, $by] = [$p[$v][0] - $p[$at][0], $p[$v][1] - $p[$at][1]];
+                $l = hypot($ax, $ay) * hypot($bx, $by);
+
+                return $l > 0 ? rad2deg(acos(max(-1, min(1, ($ax * $bx + $ay * $by) / $l)))) : 0;
+            };
+            $corners = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
+            $named = preg_match('/([A-Z])\s*(?:bucağı|təpəsindəki bucaq)[^.]{0,20}(?:kor|küt)|∠\s*([A-Z])\s*>\s*90|угол\s*([A-Z])\s*тупой|angle\s*([A-Z])\s*is\s*obtuse/u', $prompt, $m)
+                ? array_search(implode('', array_slice($m, 1)), array_map(fn ($k) => $figure['objects'][$k]['id'], $free), true) : false;
+            // A height drawn from a corner is what the problem is about: in an obtuse
+            // triangle it falls outside, so the obtuse angle is at one of the other two.
+            $ids = array_map(fn ($k) => $figure['objects'][$k]['id'], $free);
+            $from = [];
+            foreach ($figure['objects'] as $o) {
+                if ($o['type'] === 'foot' && ($i = array_search($o['refs'][0] ?? null, $ids, true)) !== false) {
+                    $from[$i] = true;
+                }
+            }
+            $w = array_map(fn ($c) => count($from) < 3 && isset($from[$c[0]]) ? -1 : $angle(...$c), $corners);
+            $widest = $named !== false ? $named : array_search(max($w), $w, true);
+            [$o, $u, $v] = $corners[$widest];
+            if ($angle($o, $u, $v) < 95) {
+                $mid = [($p[$u][0] + $p[$v][0]) / 2, ($p[$u][1] + $p[$v][1]) / 2];
+                $r = $len($u, $v) / 2;
+                [$dx, $dy] = [$p[$o][0] - $mid[0], $p[$o][1] - $mid[1]];
+                $d = hypot($dx, $dy) ?: 1;
+                // 0.6 of the radius out from the middle, a quarter of it along the side.
+                $k = $free[$o];
+                $figure['objects'][$k]['x'] = round($mid[0] + $dx / $d * 0.6 * $r + ($p[$v][0] - $p[$u][0]) / (2 * $r) * 0.25 * $r, 2);
+                $figure['objects'][$k]['y'] = round($mid[1] + $dy / $d * 0.6 * $r + ($p[$v][1] - $p[$u][1]) / (2 * $r) * 0.25 * $r, 2);
+
+                return $figure;
+            }
+        }
         foreach ([[0, 1, 2], [1, 2, 0], [2, 0, 1]] as [$apex, $b, $c]) {
             $base = $len($b, $c);
             if ($base > 0 && abs($len($apex, $b) - $len($apex, $c)) < 0.04 * $base) {
@@ -1510,6 +1967,143 @@ PROMPT;
         return $better !== null && count(self::missingPoints($prompt, $better)) < count($missing) ? $better : $figure;
     }
 
+    /** What a figure of each kind shows, for the figure focus line. */
+    private const FIGURE_KINDS = [
+        'geometry' => ['a geometry topic', 'the shape with its given sides, angles and named points (kind "shape", or "construction" for heights, medians, circles and other built points)'],
+        'solids' => ['a topic about solids', 'the solid with its given dimensions (kind "solid")'],
+        'graphs' => ['a topic about functions and graphs', 'the function\'s graph (kind "graph") where the student reads or interprets it'],
+        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit")'],
+        'map' => ['a geography topic', 'the map (kind "map")'],
+        'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
+    ];
+
+    /**
+     * A physics drawing, in full: the cheap model skips a kind whose schema it
+     * has to work out, and draws one it has seen.
+     */
+    private const PHYSICS_EXAMPLE = 'A body pulled along a floor, as the writer gives it: {"kind": "physics", "physics": {"scene": "floor", '
+        .'"angle": 0, "angle_label": "", "body_label": "m", "forces": [{"label": "F", "direction": "right", "size": 3}, '
+        .'{"label": "F_tr", "direction": "left", "size": 1.5}, {"label": "mg", "direction": "down", "size": 0}, '
+        .'{"label": "N", "direction": "up", "size": 0}], "lens": "none", "focal": 0, "distance": 0, "height": 0, "rays": false, '
+        .'"show_image": false}, "alt": "…"} with the other kinds\' fields empty. Scenes: "floor" (a body pushed or pulled, '
+        .'friction), "incline" (a body on a slope of "angle" degrees; forces "normal", "along_up", "along_down"), "hanging" '
+        .'(a body on a thread: T up, mg down), "lens", "mirror"; an electric circuit is kind "circuit". Write the force '
+        .'questions about these set-ups – a cart pulled with 20 N against 5 N of friction, a block on a 30° slope, a load on '
+        .'a rope – so each can be drawn; never write on the drawing the value of a force the student must find.';
+
+    /**
+     * How many questions should show their figure, said plainly: a cheap
+     * model reads "where it helps" as optional and draws nothing. A target
+     * with a ceiling — about N of M, never all, never definitions. Empty
+     * for topics that are not drawn. A part of an exam written in parallel
+     * names its own items instead (outlineLines marks them).
+     */
+    private static function figureFocus(array $spec): string
+    {
+        $intent = $spec['figure_intent'] ?? null;
+        if (! is_array($intent) || ($intent['share'] ?? 0) <= 0 || ! isset(self::FIGURE_KINDS[$intent['kind'] ?? ''])) {
+            return '';
+        }
+        [$topic, $shows] = self::FIGURE_KINDS[$intent['kind']];
+        $total = array_sum(array_map('intval', $spec['counts'] ?? []));
+        $items = $spec['write_items'] ?? [];
+        $isMarked = fn ($i) => ($i['figure'] ?? 'none') !== 'none';
+        $marked = count(array_filter($items, $isMarked));
+        // A plan that placed the figures decides, also when this part has none of them.
+        $planned = $items !== [] && ($marked > 0 || array_filter($spec['other_items'] ?? [], $isMarked) !== []);
+        $target = $planned ? $marked : FigureIntent::target($intent, $total);
+        if ($target <= 0) {
+            return '';
+        }
+        $example = $intent['kind'] === 'geometry' ? ' (prompts like "Şəkildə verilmiş ABC üçbucağında…")' : '';
+        $which = $planned ? ' – the items marked [figure: …] below' : '';
+        if (! FigureIntent::forced($intent)) {
+            return "A FEW FIGURES FIT: this is {$topic}. Up to {$target} of the {$total} questions{$which} may show {$shows}; "
+                .'the rest are plain text. Never a chart or graph for a shaded part of a whole. The figure shows the givens, never the answer.';
+        }
+        $after = $intent['kind'] === 'physics' ? ' '.self::PHYSICS_EXAMPLE : '';
+
+        return "FIGURES ARE EXPECTED: this is {$topic}. Like a real textbook test, about {$target} of the {$total} questions{$which} "
+            ."show their figure: {$shows}, and the prompt refers to it{$example}. Not more than that: questions on definitions, facts, "
+            .'formulas or terms have no figure. The figure shows the givens, never the answer.'.$after;
+    }
+
+    /**
+     * The figure for each of these finished questions, asked for one question
+     * at a time and all at once: the safety net for a drawable topic that
+     * came back with too few figures. Only the figure is asked for — the
+     * question's text and answer are never changed — and it is read like a
+     * generated one (figureFrom). Index => figure; a question the model
+     * cannot draw, or whose reply fails, is left out.
+     *
+     * @param  array<int, array<string, mixed>>  $questions  index => normalised question
+     * @param  array{kind: string, share: float}  $intent
+     * @return array<int, array<string, mixed>>
+     */
+    public function figuresFor(array $questions, array $intent, string $language): array
+    {
+        if ($questions === [] || empty(config('services.openrouter.key'))) {
+            return [];
+        }
+        $shows = self::FIGURE_KINDS[$intent['kind'] ?? ''][1] ?? 'the figure the question is about';
+        $payloads = [];
+        foreach ($questions as $i => $q) {
+            $options = '';
+            foreach (array_values((array) ($q['options'] ?? [])) as $k => $o) {
+                $options .= "\n".chr(65 + ($k % 26)).') '.(is_array($o) ? ($o['l'] ?? '').' – '.($o['r'] ?? '') : $o);
+            }
+            $answer = trim(strip_tags((string) ($q['answer'] ?? '')));
+            $payloads[$i] = [
+                'model' => config('services.openrouter.model'),
+                'messages' => [
+                    ['role' => 'system', 'content' => 'You draw the figure for one finished exam question, in '.$language.'. '
+                        .'Return only the figure, slot "question": '.$shows.'. Draw exactly the givens the question states – '
+                        .'its points, sides, angles, values – and nothing that gives the answer away: never label or mark '
+                        .'what the student must find. Do not rewrite the question. When the question cannot be drawn '
+                        .'faithfully, return kind "none".'."\n\n".self::FIGURE_RULE],
+                    ['role' => 'user', 'content' => 'Question: '.strip_tags((string) $q['prompt']).$options
+                        .($answer !== '' ? "\n\nAnswer (for you only – it must not appear on the figure): ".$answer : '')
+                        // A figure drawn again because it lacked what the question points at (GenerateExamJob::withMarks).
+                        .(! empty($q['figure_before']) ? "\n\nThe figure so far (keep what is right in it): ".json_encode(self::figureForModel($q['figure_before']), JSON_UNESCAPED_UNICODE) : '')
+                        .(! empty($q['figure_note']) ? "\n\n".$q['figure_note'] : '')],
+                ],
+                'response_format' => [
+                    'type' => 'json_schema',
+                    'json_schema' => [
+                        'name' => 'question_figure',
+                        'strict' => true,
+                        'schema' => [
+                            'type' => 'object',
+                            'additionalProperties' => false,
+                            'properties' => ['figure' => self::FIGURE_SCHEMA],
+                            'required' => ['figure'],
+                        ],
+                    ],
+                ],
+                'temperature' => 0.2,
+                'max_tokens' => 4000,
+            ];
+        }
+
+        $out = [];
+        $this->openRouterBatch($payloads, function (int $key, $response) use (&$out) {
+            try {
+                $raw = $this->decodeJson((string) $response->json('choices.0.message.content'))['figure'] ?? null;
+            } catch (Throwable $e) {
+                Log::info('figure: safety-net reply unreadable', ['error' => $e->getMessage()]);
+
+                return;
+            }
+            $figure = $this->figureRead($raw, 'question');
+            // A web picture is no drawing of the question's givens.
+            if ($figure !== null && ($figure['kind'] ?? null) !== 'image_query') {
+                $out[$key] = $figure;
+            }
+        }, 60);
+
+        return $out;
+    }
+
     /**
      * Roughly size the output budget to the number of questions requested.
      * ~500 tokens/question is generous; capped so a huge request stays bounded.
@@ -1576,8 +2170,14 @@ PROMPT;
             .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
 
         $codeRule = self::CODE_RULE;
+        if (FigureIntent::isProgramming($spec['subject'] ?? null, $spec['topic'] ?? null, $spec['instructions'] ?? null)) {
+            $codeRule .= "\n        - In a programming test, 'function' means a code function: test the language itself; do not require "
+                .'plotting or other libraries (matplotlib, numpy, pandas…) unless the teacher asks for them.';
+        }
         $explanationRule = self::EXPLANATION_RULE;
         $figureRule = config('features.figures') ? "\n        - ".self::FIGURE_RULE : '';
+        $figureFocus = config('features.figures') ? self::figureFocus($spec) : '';
+        $figureRule .= $figureFocus !== '' ? "\n        - ".$figureFocus : '';
 
         // EXACT per-type counts — the contract the teacher's balance preview promised.
         // An exam may fix its own choice count (DİM: 5, A–E) or item shapes.
@@ -1695,9 +2295,11 @@ PROMPT;
         $curriculumRule = ! empty($spec['curriculum_context']['toc'])
             ? '- OFFICIAL CURRICULUM: the official '.$spec['curriculum'].' topic list'
                 .(! empty($spec['grade']) ? ' for grade '.$spec['grade'].(! empty($spec['subject']) ? ' '.$spec['subject'] : '') : '')
-                ." is attached below, along with lesson excerpts for the most relevant topics. Stay STRICTLY within\n"
-                ."  this curriculum and grade level – use its terminology, notation and depth, and only assess topics\n"
-                .'  that appear in that list. Treat the attached lesson excerpts as the authoritative source.'."\n"
+                .' is attached below'.(! empty($spec['curriculum_context']['chapters']) ? ', with lesson excerpts that match the topic' : '')
+                .". The TEACHER'S TOPIC is binding: every question is about it. Use the curriculum for this grade's level,\n"
+                ."  terminology, notation and depth, and the lesson excerpts as the source for that topic. If the topic is\n"
+                ."  not a chapter of this book (e.g. revision of triangle area in grade 11), still write about that topic, at\n"
+                ."  this grade's depth. Never switch to a different topic from the list.\n"
             : '';
 
         // The teacher's own earlier test(s): the closest thing to "what I want",
@@ -1783,6 +2385,23 @@ PROMPT;
         if (! empty($spec['avoid_prompts'])) {
             $intro .= "\n\nThese questions are already in the exam. Write NEW ones – do not repeat, translate or rephrase any of them:\n- "
                 .implode("\n- ", array_map(fn ($p) => mb_substr(strip_tags((string) $p), 0, 300), $spec['avoid_prompts']));
+        }
+
+        // One chunk of an exam written in parallel: the planned items to write
+        // here, and what the other chunks cover so nothing is asked twice.
+        if (! empty($spec['write_items'])) {
+            $intro .= "\n\nThis exam was planned item by item and is written in parts. In this part write EXACTLY these "
+                .count($spec['write_items']).' questions, in this order, one per item (type – sub-topic – idea):'
+                .self::outlineLines($spec['write_items']);
+            if (config('features.figures') && array_filter($spec['write_items'], fn ($i) => ($i['figure'] ?? 'none') !== 'none') !== []) {
+                $intro .= "\n\nEach item marked [figure: …] is a question about that drawn thing: it carries its figure in "
+                    .'"figures" (slot "question") and its prompt refers to it; [figure: picture] is a real picture, kind "image" '
+                    .'with its "image_query". The other items have no figure.';
+            }
+            if (! empty($spec['other_items'])) {
+                $intro .= "\n\nThe other parts of the exam (written separately) cover these items – do not ask the same thing:"
+                    .self::outlineLines(array_map(fn ($i) => array_diff_key($i, ['figure' => true]), $spec['other_items']));
+            }
         }
 
         if ($documents->isEmpty() && empty($spec['curriculum_context']) && ! empty($spec['reference'])) {
@@ -1906,7 +2525,9 @@ PROMPT;
         $subject = trim((string) ($spec['subject'] ?? ''));
         $header = 'STYLE EXEMPLARS – authentic'.($subject !== '' ? ' '.$subject : '')
             .' questions from real Azerbaijani exams. Use them ONLY as a reference for language, phrasing, '
-            .'difficulty and format. Do NOT copy, translate or reword them; write brand-new questions.';
+            .'difficulty and format. Do NOT copy, translate or reword them; write brand-new questions.'
+            // Sent as text only: without this the model copies "no figures" as part of the style.
+            .(config('features.figures') ? ' Their original drawings are not shown here; still draw figures where the rules above call for them.' : '');
 
         return [['type' => 'text', 'text' => $header."\n\n".implode("\n\n", $lines)]];
     }
@@ -1931,6 +2552,11 @@ PROMPT;
             'text' => 'OFFICIAL CURRICULUM TOPIC LIST'.($label !== '' ? " (grade {$label})" : '').":\n- "
                 .implode("\n- ", array_slice($cc['toc'], 0, 250)),
         ]];
+
+        if (empty($cc['chapters']) && ! empty($spec['topic'])) {
+            $parts[0]['text'] .= "\n\n(The teacher's topic «{$spec['topic']}» is not a chapter of this book: this is revision. "
+                .'Write about that topic, at this grade\'s level – not about the chapters above.)';
+        }
 
         foreach ($cc['chapters'] ?? [] as $ch) {
             $heading = trim(($ch['section'] ?? '').' '.($ch['title'] ?? ''));
@@ -2338,7 +2964,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -2383,6 +3009,12 @@ PROMPT;
                 'type' => $kind === 'chart' ? $figure['chart'] : 'none',
                 'categories' => $kind === 'chart' ? $figure['categories'] : [],
                 'series' => $kind === 'chart' ? array_map(fn ($sr) => ['label' => $sr['label'] ?? '', 'values' => $sr['values']], $figure['series']) : [],
+            ],
+            'fraction' => [
+                'shape' => $kind === 'fraction' ? $figure['shape'] : 'none',
+                'parts' => $kind === 'fraction' ? (int) $figure['parts'] : 0,
+                'shaded' => $kind === 'fraction' ? (int) $figure['shaded'] : 0,
+                'wholes' => $kind === 'fraction' ? (int) ($figure['wholes'] ?? 1) : 0,
             ],
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
             'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
@@ -2445,6 +3077,14 @@ PROMPT;
             ]),
             'circuit' => self::circuitFrom($figure),
             'map' => self::mapFrom($figure),
+            'fraction' => FigureSpec::clean([
+                'kind' => 'fraction',
+                'shape' => $figure['fraction']['shape'] ?? null,
+                'parts' => $figure['fraction']['parts'] ?? null,
+                'shaded' => $figure['fraction']['shaded'] ?? null,
+                'wholes' => $figure['fraction']['wholes'] ?? null,
+                'alt' => $figure['alt'] ?? null,
+            ]),
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',
@@ -2474,7 +3114,7 @@ PROMPT;
             ])),
             // Found later, by the generation job (FigurePictures::find).
             'image' => trim((string) ($figure['image_query'] ?? '')) !== ''
-                ? ['kind' => 'image_query', 'query' => mb_substr(trim((string) $figure['image_query']), 0, 120), 'alt' => mb_substr((string) ($figure['alt'] ?? ''), 0, 200)]
+                ? ['kind' => 'image_query', 'query' => mb_substr(trim((string) $figure['image_query']), 0, 240), 'alt' => mb_substr((string) ($figure['alt'] ?? ''), 0, 200)]
                 : null,
             default => null,
         };
@@ -2700,7 +3340,7 @@ PROMPT;
             $optionFigures = [];
             foreach (is_array($q['options'] ?? null) ? array_values($q['options']) : [] as $oi => $o) {
                 if ($clean(is_string($o) ? $o : '') !== '') {
-                    $optionFigures[] = self::unlabelled(self::figureFrom($slots['option_'.($oi + 1)] ?? null));
+                    $optionFigures[] = self::unlabelled($this->figureRead($slots['option_'.($oi + 1)] ?? null, 'option'));
                 }
             }
             $answer = isset($q['answer']) ? $clean($q['answer']) : '';
@@ -2789,16 +3429,33 @@ PROMPT;
                 'explanation' => $explanation !== '' ? $explanation : null,
                 'meta' => $meta !== [] ? $meta : null,
                 'points' => max(1, (int) ($q['points'] ?? 1)),
-                'figure' => self::figureFrom($slots['question'] ?? null),
+                'figure' => $this->figureRead($slots['question'] ?? null, 'question'),
                 // Figures as choices are all or none: a model giving two of four drew something else.
                 'option_figures' => in_array($type, ['mcq', 'true_false'], true) && $options !== [] && count(array_filter($optionFigures)) === count($options)
                     ? $optionFigures
                     : null,
-                'answer_figure' => self::figureFrom($slots['answer'] ?? null),
+                'answer_figure' => $this->figureRead($slots['answer'] ?? null, 'answer'),
             ];
         }
 
         return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions($normalized));
+    }
+
+    /** Figures the model drew that could not be read or kept (logged with their kind), for the job's tally. */
+    public int $droppedFigures = 0;
+
+    /** figureFrom, saying so when a figure the model gave is thrown away. */
+    private function figureRead(mixed $raw, string $slot): ?array
+    {
+        $figure = self::figureFrom($raw);
+        $kind = is_array($raw) ? (string) ($raw['kind'] ?? 'none') : 'none';
+        if ($figure === null && $kind !== 'none' && $kind !== '') {
+            $this->droppedFigures++;
+            Log::info('figure: dropped while reading', ['slot' => $slot, 'kind' => $kind, 'reason' => $kind === 'shape' ? 'unreadable, or side labels contradict the drawing' : 'unreadable']
+                + (is_array($raw[$kind] ?? null) ? ['given' => mb_substr((string) json_encode($raw[$kind], JSON_UNESCAPED_UNICODE), 0, 400)] : []));
+        }
+
+        return $figure;
     }
 
     /**

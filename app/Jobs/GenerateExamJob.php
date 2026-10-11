@@ -10,12 +10,16 @@ use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
 use App\Services\SpellCorrector;
 use App\Support\FigureImages;
+use App\Support\FigureIntent;
+use App\Support\FigureMarks;
 use App\Support\FigureSpec;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -53,6 +57,10 @@ class GenerateExamJob implements ShouldQueue
         if (! $set || $set->status !== QuestionSet::STATUS_PROCESSING) {
             return;
         }
+        $this->started = $this->lapAt = microtime(true);
+        $this->progress($set, 'plan');
+        $ai->droppedFigures = 0;
+        $this->droppedFigures = 0;
 
         // Blueprint sets (new flow) carry exact per-type counts; legacy sets
         // fall back to their num_mcq/num_open pair.
@@ -122,17 +130,27 @@ class GenerateExamJob implements ShouldQueue
             'curriculum_context' => $curriculumContext,
             'exemplars' => $exemplars,
             'reference' => $this->references($set, $blueprint['reference_set_ids'] ?? []),
+            // Whether the topic is drawn, and how much: geometry most questions,
+            // graphs and physics a few, algebra or history none (FigureIntent).
+            'figure_intent' => config('features.figures')
+                ? FigureIntent::for($set->subject, $set->title, $set->instructions, $set->grade, $set->exam)
+                : FigureIntent::NONE,
         ];
 
+        $this->figureIntent = $spec['figure_intent'];
+        $this->lap($set, 'prepare');
+
         try {
-            $result = $ai->generateQuestions($set->documents, $spec);
+            $result = $this->write($ai, $set, $spec, $counts);
         } catch (Throwable $e) {
             $this->failSet($set, $e->getMessage());
 
             return;
         }
 
+        $this->lap($set, 'write');
         $questions = $this->matchMix($ai, $set, $spec, $result['questions'], $counts);
+        $this->lap($set, 'top_up');
         if ($questions === []) {
             $this->failSet($set, 'The model returned no usable questions.');
 
@@ -143,12 +161,18 @@ class GenerateExamJob implements ShouldQueue
         // everything the renderer cannot draw dropped. A question that points
         // at a figure it does not have ("Şəkildə…", "qrafikə əsasən") is then
         // dropped and the mix topped up once — never a question pointing at
-        // nothing.
+        // nothing. The same for a question that names a mark its figure does
+        // not show ("1 rəqəmi ilə qeyd olunmuş ərazi" on a map without a 1):
+        // its figure is drawn again once, told what is missing, else it goes.
+        $figureLanguage = $result['language'] ?: $this->requestedLanguage;
+        $ready = fn (array $qs) => $this->withMarks($this->withoutOrphans($this->withFigures($qs, $ai, $set), $set), $ai, $set, $spec['figure_intent'], $figureLanguage);
         $before = count($questions);
-        $questions = $this->withoutOrphans($this->withFigures($questions, $ai, $set), $set);
+        $questions = $ready($questions);
         if (count($questions) < $before) {
-            $questions = $this->withoutOrphans($this->withFigures($this->matchMix($ai, $set, $spec, $questions, $counts), $ai, $set), $set);
+            $questions = $ready($this->matchMix($ai, $set, $spec, $questions, $counts));
         }
+        $questions = $this->withEnoughFigures($questions, $ai, $set, $spec['figure_intent'], $figureLanguage);
+        $this->lap($set, 'figures');
         if ($questions === []) {
             $this->failSet($set, 'The model returned no usable questions.');
 
@@ -163,10 +187,14 @@ class GenerateExamJob implements ShouldQueue
         // the other closed ones solved again without the key, rambling
         // explanations rewritten. Never fails the exam (AnswerChecker).
         try {
-            $questions = app(AnswerChecker::class)->check($questions, $language, $ai, $set->id);
+            $this->progress($set, 'check', 0, count($questions));
+            $questions = app(AnswerChecker::class)->check($questions, $language, $ai, $set->id, null, function (int $done, int $total) use ($set) {
+                $this->progress($set, 'check', $done, $total);
+            });
         } catch (Throwable $e) {
             Log::warning('generation: answer check failed', ['set' => $set->id, 'error' => $e->getMessage()]);
         }
+        $this->lap($set, 'check');
 
         DB::transaction(function () use ($set, $result, $language, $questions) {
             foreach ($questions as $i => $q) {
@@ -196,10 +224,163 @@ class GenerateExamJob implements ShouldQueue
                 'num_mcq' => $produced['mcq'] ?? 0,
                 'num_open' => $produced['open'] ?? 0,
                 'blueprint' => array_merge($set->blueprint ?? [], ['produced_counts' => $produced]),
+                'progress' => null,
             ]);
         });
 
+        $this->lap($set, 'save');
+        Log::info('generation timing: total', ['set' => $set->id, 'questions' => count($questions), 'ms' => (int) round((microtime(true) - $this->started) * 1000)]);
+
         WarmMathImages::forSet($set);
+    }
+
+    /** About this many questions per part when an exam is written in parallel parts. */
+    private const CHUNK = 5;
+
+    /**
+     * The questions, written fast where it can be: a short plan first (one
+     * line per question), then the plan written in parallel parts of about
+     * CHUNK questions, reporting each part as it lands. A short exam, one
+     * with a reading block (the passage and its questions belong together)
+     * or a plan that does not come back is written in one call as before.
+     *
+     * @return array{model: string, language: string, questions: array<int, array<string, mixed>>}
+     */
+    private function write(OpenRouterService $ai, QuestionSet $set, array $spec, array $counts): array
+    {
+        $total = array_sum($counts);
+        if ($total > self::CHUNK && empty($spec['use_passage']) && config('services.openrouter.chunked', true)) {
+            $outline = $this->outline($ai, $set, $spec);
+            $this->lap($set, 'plan');
+            if ($outline !== null) {
+                $chunks = array_chunk($outline, (int) ceil($total / (int) ceil($total / self::CHUNK)));
+                $done = 0;
+                $this->progress($set, 'write', 0, $total);
+                try {
+                    $result = $ai->generateChunks($set->documents, $spec, $chunks, function (int $n) use ($set, &$done, $total) {
+                        $done = min($total, $done + $n);
+                        $this->progress($set, 'write', $done, $total);
+                    });
+                    Log::info('generation: written in parts', ['set' => $set->id, 'parts' => count($chunks), 'questions' => count($result['questions'])]);
+
+                    return $result;
+                } catch (Throwable $e) {
+                    Log::warning('generation: parts failed, writing in one call', ['set' => $set->id, 'error' => $e->getMessage()]);
+                }
+            }
+        }
+
+        $this->progress($set, 'write', 0, $total);
+
+        return $ai->generateQuestions($set->documents, $spec);
+    }
+
+    /**
+     * This variant's plan. Variants of one group plan one after another (a
+     * short lock), each told the plans its siblings already have, so variant
+     * 2 is not a near-copy of variant 1.
+     *
+     * @return list<array{type: string, subtopic: string, idea: string}>|null
+     */
+    private function outline(OpenRouterService $ai, QuestionSet $set, array $spec): ?array
+    {
+        $variants = $set->group_id ? QuestionSet::where('group_id', $set->group_id)->count() : 1;
+        if ($variants <= 1) {
+            return $ai->outlineQuestions($set->documents, $spec);
+        }
+
+        $number = max(1, (int) $set->variant_number);
+        $key = 'exam-outline:'.$set->group_id;
+        $plan = function () use ($ai, $set, $spec, $number, $variants, $key) {
+            $known = (array) Cache::get($key, []);
+            unset($known[$number]);
+            ksort($known);
+            $outline = $ai->outlineQuestions($set->documents, $spec, $number, $variants, $known);
+            if ($outline !== null) {
+                Cache::put($key, [$number => $outline] + $known, now()->addHours(6));
+            }
+
+            return $outline;
+        };
+
+        try {
+            return Cache::lock($key.':lock', 90)->block(60, $plan);
+        } catch (Throwable $e) {
+            Log::info('generation: planning variant without the lock', ['set' => $set->id, 'error' => $e->getMessage()]);
+
+            return $plan();
+        }
+    }
+
+    /**
+     * Pictures for several questions looked up at the same time, each in
+     * its own process (a search, the model's pick and the download take a
+     * few seconds per picture). Index => picture or null; empty when there
+     * are fewer than two to find, or when the processes cannot run — the
+     * caller then finds them one by one.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @return array<int, array<string, mixed>|null>
+     */
+    private function picturesAtOnce(array $questions, QuestionSet $set): array
+    {
+        $tasks = [];
+        $language = $set->language;
+        foreach ($questions as $i => $q) {
+            if (($q['figure']['kind'] ?? null) === 'image_query') {
+                $query = (string) $q['figure']['query'];
+                $alt = (string) ($q['figure']['alt'] ?? '');
+                $answer = strip_tags((string) $q['answer']);
+                $tasks[$i] = static fn () => FigurePictures::find($query, $alt, app(OpenRouterService::class), $answer, $language);
+            }
+        }
+        if ($tasks !== []) {
+            $this->progress($set, 'pictures', 0, count($tasks));
+        }
+        if (count($tasks) < 2) {
+            return [];
+        }
+
+        try {
+            $found = Concurrency::run($tasks);
+        } catch (Throwable $e) {
+            Log::warning('generation: pictures at once failed, one by one', ['set' => $set->id, 'error' => $e->getMessage()]);
+
+            return [];
+        }
+        $this->progress($set, 'pictures', count($tasks), count($tasks));
+
+        $out = [];
+        foreach ($found as $i => $picture) {
+            $out[(int) $i] = is_array($picture) ? $picture : null;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Where the set has got to, for the waiting screen: {stage, done, total}.
+     * Never fails the job.
+     */
+    private function progress(QuestionSet $set, string $stage, int $done = 0, int $total = 0): void
+    {
+        try {
+            $set->forceFill(['progress' => ['stage' => $stage, 'done' => $done, 'total' => $total]])->saveQuietly();
+        } catch (Throwable $e) {
+            Log::warning('generation: progress not saved', ['set' => $set->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    private float $started = 0.0;
+
+    private float $lapAt = 0.0;
+
+    /** One phase's wall time, logged so slow steps show in laravel.log. */
+    private function lap(QuestionSet $set, string $phase): void
+    {
+        $now = microtime(true);
+        Log::info('generation timing: '.$phase, ['set' => $set->id, 'ms' => (int) round(($now - $this->lapAt) * 1000)]);
+        $this->lapAt = $now;
     }
 
     /**
@@ -262,30 +443,159 @@ class GenerateExamJob implements ShouldQueue
      */
     private function withFigures(array $questions, OpenRouterService $ai, QuestionSet $set): array
     {
+        $found = $this->picturesAtOnce($questions, $set);
         foreach ($questions as $i => $q) {
             if (($q['figure']['kind'] ?? null) === 'image_query') {
-                $q['figure'] = FigurePictures::find($q['figure']['query'], $q['figure']['alt'], $ai, strip_tags((string) $q['answer']));
+                $q['figure'] = array_key_exists($i, $found) ? $found[$i] : FigurePictures::find($q['figure']['query'], $q['figure']['alt'], $ai, strip_tags((string) $q['answer']), $set->language);
                 if ($q['figure'] === null) {
+                    $this->droppedFigures++;
                     Log::info('generation: no suitable picture', ['set' => $set->id]);
                 }
             }
             if (($q['figure']['kind'] ?? null) === 'construction') {
                 $q['figure'] = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $q['figure']));
             }
+            // The wrong kind of drawing for the question (a chart for a shaded shape;
+            // in a topic that is not drawn, a kind the question never mentions) goes.
+            $misfit = ! empty($q['figure']) ? FigureIntent::misfit($q['figure'], (string) $q['prompt'], $this->figureIntent) : null;
+            if ($misfit !== null) {
+                $this->droppedFigures++;
+                Log::info('generation: dropped a figure that does not fit its question', ['set' => $set->id, 'kind' => $q['figure']['kind'] ?? null, 'reason' => $misfit]);
+                $q['figure'] = null;
+            }
+            // A triangle's base and height where its text puts them (oturacaq on AB, h from C).
+            if (($q['figure']['kind'] ?? null) === 'shape') {
+                $q['figure'] = FigureSpec::triangleToText((string) $q['prompt'], $q['figure']);
+            }
             if (! empty($q['figure'])) {
                 $why = null;
                 $q['figure'] = FigureImages::validated($q['figure'], $why);
                 if ($why !== null) {
+                    $this->droppedFigures += $q['figure'] === null ? 1 : 0;
                     Log::warning('generation: dropped a figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
                 }
             }
             if (! empty($q['answer_figure'])) {
-                $q['answer_figure'] = FigureImages::validated($q['answer_figure']);
+                $why = null;
+                $q['answer_figure'] = FigureImages::validated($q['answer_figure'], $why);
+                if ($q['answer_figure'] === null) {
+                    $this->droppedFigures++;
+                    Log::info('generation: dropped an answer figure the renderer rejects', ['set' => $set->id, 'reason' => $why]);
+                }
             }
             $questions[$i] = $q;
         }
 
         return $questions;
+    }
+
+    /** Figures dropped while making them ready (not drawable, no picture found, the wrong kind). */
+    private int $droppedFigures = 0;
+
+    /** @var array{kind: string, share: float} what the topic draws (FigureIntent), for judging each figure */
+    private array $figureIntent = FigureIntent::NONE;
+
+    /**
+     * The safety net for a drawn topic that came back with too few figures:
+     * up to the target (FigureIntent::target – never every question), the
+     * questions without one that are about a concrete drawable thing get
+     * their figure drawn on its own, all at once, and made ready like any
+     * other. The text and the answer are never changed; a figure that cannot
+     * be drawn is simply not added. Logs one line per set either way.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array{kind: string, share: float}  $intent
+     * @return list<array<string, mixed>>
+     */
+    private function withEnoughFigures(array $questions, OpenRouterService $ai, QuestionSet $set, array $intent, string $language): array
+    {
+        $has = fn (array $q) => ! empty($q['figure']) || array_filter($q['option_figures'] ?? []) !== [];
+        $target = FigureIntent::target($intent, count($questions));
+        $got = count(array_filter($questions, $has));
+        $added = 0;
+        $tried = 0;
+
+        // Fractions and other unforced kinds: a few figures where the writer saw fit, never added after.
+        if ($target > 0 && FigureIntent::forced($intent) && ($got < $target - 1 || $got === 0)) {
+            $candidates = [];
+            foreach ($questions as $i => $q) {
+                if ($got + count($candidates) >= $target) {
+                    break;
+                }
+                if (! $has($q) && empty($q['passage']) && in_array($q['type'], ['mcq', 'open', 'fill_blank', 'true_false'], true)
+                    && FigureIntent::wantsFigure((string) $q['prompt'], $intent['kind'])) {
+                    $candidates[$i] = $q;
+                }
+            }
+            $tried = count($candidates);
+            if ($candidates !== []) {
+                $this->progress($set, 'pictures', 0, $tried);
+                $drawn = $ai->figuresFor($candidates, $intent, $language);
+                $keys = array_keys($drawn);
+                $ready = $this->withFigures(array_map(fn ($i) => ['figure' => $drawn[$i]] + $questions[$i], $keys), $ai, $set);
+                foreach ($keys as $n => $i) {
+                    if (! empty($ready[$n]['figure'])) {
+                        $questions[$i]['figure'] = $ready[$n]['figure'];
+                        $added++;
+                    }
+                }
+                $this->progress($set, 'pictures', $tried, $tried);
+            }
+        }
+
+        Log::info("figures: wanted {$target} ({$intent['kind']}), got {$got}, added {$added}, dropped ".($ai->droppedFigures + $this->droppedFigures), [
+            'set' => $set->id, 'questions' => count($questions), 'tried' => $tried,
+        ]);
+
+        return $questions;
+    }
+
+    /**
+     * Questions whose figure lacks a mark the prompt points at – "1 rəqəmi
+     * ilə qeyd olunmuş ərazi" on a map with no 1, "M nöqtəsi" on a drawing
+     * without M (FigureMarks). Each gets its figure drawn again once, told
+     * what is missing; one still without it is dropped (the mix is topped
+     * up after), never a question about a mark the student cannot find.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  array{kind: string, share: float}  $intent
+     * @return list<array<string, mixed>>
+     */
+    private function withMarks(array $questions, OpenRouterService $ai, QuestionSet $set, array $intent, string $language): array
+    {
+        $missing = fn (array $q, ?array $figure) => FigureMarks::missing((string) $q['prompt'], $figure, array_values((array) ($q['option_figures'] ?? [])));
+        $broken = [];
+        foreach ($questions as $i => $q) {
+            $m = $missing($q, $q['figure'] ?? null);
+            if ($m !== []) {
+                $broken[$i] = $m;
+            }
+        }
+        if ($broken === []) {
+            return $questions;
+        }
+
+        $candidates = [];
+        foreach ($broken as $i => $m) {
+            $candidates[$i] = ['figure_note' => FigureMarks::note($m, $questions[$i]['figure'] ?? null), 'figure_before' => $questions[$i]['figure'] ?? null] + $questions[$i];
+        }
+        $drawn = $ai->figuresFor($candidates, $intent, $language);
+        $keys = array_keys($drawn);
+        $redrawn = $this->withFigures(array_map(fn ($i) => ['figure' => $drawn[$i]] + $questions[$i], $keys), $ai, $set);
+        foreach ($keys as $n => $i) {
+            $figure = $redrawn[$n]['figure'] ?? null;
+            if (! empty($figure) && $missing($questions[$i], $figure) === []) {
+                Log::info('generation: repaired a figure that lacked the marks its question names', ['set' => $set->id, 'marks' => $broken[$i]]);
+                $questions[$i]['figure'] = $figure;
+                unset($broken[$i]);
+            }
+        }
+        foreach ($broken as $i => $m) {
+            Log::info('generation: dropped a question naming marks its figure does not show', ['set' => $set->id, 'marks' => $m, 'kind' => $questions[$i]['figure']['kind'] ?? null]);
+            unset($questions[$i]);
+        }
+
+        return array_values($questions);
     }
 
     /**

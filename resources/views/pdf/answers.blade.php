@@ -76,7 +76,7 @@
                     <div class="answer">
                         <span class="label">{{ $t['answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}
                         @if (!empty($q->meta['accept']))
-                            <span class="explanation">({{ $t['accepted'] }}: {{ implode(', ', $q->meta['accept']) }})</span>
+                            <span class="explanation">({{ $t['accepted'] }}: {!! \App\Services\ExamExport::acceptedHtml((array) $q->meta['accept'], $lang) !!})</span>
                         @endif
                     </div>
                 @elseif ($q->type === 'matching')

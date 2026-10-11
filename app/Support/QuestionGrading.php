@@ -164,16 +164,88 @@ class QuestionGrading
             return 0.0;
         }
 
-        $given = self::normalizeText($answer);
         $accepted = array_merge([$q->answer], (array) ($q->meta['accept'] ?? []));
 
         foreach ($accepted as $ok) {
-            if (is_string($ok) && $ok !== '' && self::normalizeText($ok) === $given) {
+            if (is_string($ok) && $ok !== '' && self::sameAnswer($answer, $ok)) {
                 return (float) $q->points;
             }
         }
 
         return 0.0;
+    }
+
+    /**
+     * A typed answer against one accepted answer: equal as text, or equal as
+     * maths once the notation is set aside. The key is often written in LaTeX
+     * ("$x^2$", "$\frac{1}{2}$") while a student types "x^2", "x²", "1/2".
+     */
+    public static function sameAnswer(string $given, string $accepted): bool
+    {
+        if (self::normalizeText($given) === self::normalizeText($accepted)) {
+            return true;
+        }
+        $g = self::normalizeMath($given);
+        $a = self::normalizeMath($accepted);
+        if ($g === '' || $a === '') {
+            return false;
+        }
+
+        // "x = 5" for a key of "5" (and the other way round) — but never
+        // "y = 5" for a key of "x = 5".
+        $bare = fn (string $s) => preg_replace('/^[a-zα-ω]=(?=.)/u', '', $s) ?? $s;
+
+        return $g === $a || $bare($g) === $a || $g === $bare($a);
+    }
+
+    /**
+     * One plain spelling for a short mathematical answer: no $…$, no HTML, no
+     * LaTeX commands, no spaces; fractions as a/b, roots as √, powers as ^n,
+     * ×/·/* between factors dropped, a decimal comma as a point.
+     */
+    public static function normalizeMath(string $s): string
+    {
+        $s = html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p><p>'], ' ', $s)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $s = str_replace(['$', '`', '\\(', '\\)', '\\[', '\\]'], '', $s);
+        $s = str_replace(["\u{00A0}", '\\,', '\\;', '\\!', '\\ ', '\\left', '\\right', '\\displaystyle'], ' ', $s);
+
+        // \frac{a}{b}, \dfrac, \tfrac → (a)/(b); \sqrt[n]{x} → n√(x); \sqrt{x} → √(x).
+        for ($i = 0; $i < 5; $i++) {
+            $s = preg_replace('/\\\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/u', '($1)/($2)', $s) ?? $s;
+            $s = preg_replace('/\\\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/u', '$1√($2)', $s) ?? $s;
+            $s = preg_replace('/\\\\sqrt\s*\{([^{}]*)\}/u', '√($1)', $s) ?? $s;
+        }
+        $s = preg_replace('/\\\\sqrt\s*(\w)/u', '√$1', $s) ?? $s;
+        $s = preg_replace('/\bsqrt\s*\(/iu', '√(', $s) ?? $s;
+
+        $s = strtr($s, [
+            '\\cdot' => '*', '\\times' => '*', '\\div' => '/', '\\pi' => 'π', '\\infty' => '∞',
+            '\\le' => '≤', '\\leq' => '≤', '\\ge' => '≥', '\\geq' => '≥', '\\ne' => '≠', '\\neq' => '≠',
+            '\\pm' => '±', '\\circ' => '°', '\\degree' => '°', '\\%' => '%',
+            '×' => '*', '·' => '*', '⋅' => '*', '÷' => '/', '−' => '-', '–' => '-', '∶' => ':',
+            '<=' => '≤', '>=' => '≥', '!=' => '≠', '**' => '^',
+            '⁰' => '^0', '¹' => '^1', '²' => '^2', '³' => '^3', '⁴' => '^4', '⁵' => '^5', '⁶' => '^6', '⁷' => '^7', '⁸' => '^8', '⁹' => '^9',
+            '½' => '1/2', '⅓' => '1/3', '¼' => '1/4', '¾' => '3/4',
+        ]);
+        // Remaining LaTeX words (\sin, \alpha…) lose their backslash.
+        $s = preg_replace('/\\\\([a-zA-Z]+)/u', '$1', $s) ?? $s;
+        $s = str_replace(['{', '}'], ['(', ')'], $s);
+
+        $s = mb_strtolower(preg_replace('/\s+/u', '', $s) ?? $s);
+        $s = preg_replace('/(?<=\d),(?=\d)/u', '.', $s) ?? $s;   // 3,5 = 3.5
+        $s = preg_replace('/\^\((\w+)\)/u', '^$1', $s) ?? $s;   // x^(2) = x^2
+        $s = preg_replace('/\^\(?°\)?/u', '°', $s) ?? $s;          // 90^\circ = 90°
+
+        // Brackets around a single token: (1)/(2) = 1/2, √(x) = √x.
+        for ($i = 0; $i < 5; $i++) {
+            $s = preg_replace('/\(([\p{L}\p{N}.π∞]+)\)/u', '$1', $s) ?? $s;
+        }
+        // A multiplication sign next to a letter, root or bracket is implied: 2*x = 2x.
+        $s = preg_replace('/\*(?=[\p{L}π√(])|(?<=[\p{L}π)])\*/u', '', $s) ?? $s;
+        // A trailing full stop is punctuation, not part of the answer.
+        $s = rtrim($s, '.');
+
+        return $s;
     }
 
     private static function scoreMatching(Question $q, mixed $answer): float

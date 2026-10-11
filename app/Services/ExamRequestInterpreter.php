@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Models\User;
+use App\Support\FigureIntent;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -44,6 +45,9 @@ final class ExamRequestInterpreter
     /** The values the frontend's language list sends (lib/examLanguages.ts). */
     public const LANGUAGES = ['Azerbaijani', 'Russian', 'English', 'Turkish', 'Arabic', 'French', 'German', 'Spanish'];
 
+    /** The most variants one request may ask for (the form's variant picker). */
+    public const MAX_VARIANTS = 10;
+
     public const GRADES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'university'];
 
     /** The clarifying question when the model gives none (or a bad one). */
@@ -55,20 +59,34 @@ final class ExamRequestInterpreter
 
     private const UI_LANGUAGE = ['az' => 'Azerbaijani', 'ru' => 'Russian', 'en' => 'English'];
 
+    /** The teacher's request for figures, put into the instructions when the model left it out. */
+    private const ASKED_PHRASE = [
+        'picture' => ['' => 'şəkillər olsun', 'Russian' => 'с картинками', 'English' => 'with pictures'],
+        'map' => ['' => 'xəritə ilə', 'Russian' => 'с картой', 'English' => 'with a map'],
+        'figures' => ['' => 'fiqurlarla', 'Russian' => 'с чертежами', 'English' => 'with figures'],
+        'graphs' => ['' => 'qrafiklərlə', 'Russian' => 'с графиками', 'English' => 'with graphs'],
+    ];
+
+    /** Words that name a standardized exam; without one, "exam" is dropped. */
+    private const EXAM_NAMES = '/buraxıl|buraxil|выпускн|q[əe]bul|при[её]мн|вступит|\\bmiq\\b|olimpiad|олимпиад|\\b(sat|ielts|toefl|gre|dim)\\b/iu';
+
     private const RULES = <<<'TXT'
     A teacher describes, in one free sentence, a test they want generated. Read it into fields. Fill a field ONLY from what the sentence says (or, for "subject", what its topic plainly belongs to); otherwise leave it empty ("" or 0). Never invent.
 
     Fields:
     - subject: the school subject key, from:
     {subjects}
-      A topic that plainly belongs to one subject sets it even if unnamed ("kvadratik funksiya" → subj_math, "fotosintez" → subj_biology). "" when an exam is named.
-    - exam: a standardized exam slug when the sentence names one, from:
+      A topic that plainly belongs to one subject sets it even if unnamed ("kvadratik funksiya" → subj_math, "fotosintez" → subj_biology). Fill it whenever a subject is named, also together with an exam.
+    - course: when the test is about a specific technology, programming language, tool or a non-school / professional course (Python, Excel, SQL, Photoshop, marketinq, mühasibat, sürücülük qaydaları, İT kursu…) and NO school grade is said, its name as the teacher writes it, capitalised ("Python"); then subject is "". An age ("15 yaşlı", "для детей 12 лет") is not a grade: it goes into instructions ("15 yaşlı uşaqlar üçün"). With a grade ("9-cu sinif, python") it is a school subject instead and course is "".
+    - exam: a standardized exam slug ONLY when the sentence names that exam (Buraxılış, Qəbul, MİQ, olimpiada, SAT, IELTS, TOEFL, GRE), from:
     {exams}
       "Buraxılış" alone (no grade) is buraxilis-11; "9-cu sinif buraxılış" is buraxilis-9. "Qəbul" with a group number is qebul-N. "MİQ"/"müəllimlərin işə qəbulu" is miq. "olimpiada" is olimpiada.
+      The words imtahan, test, sınaq, yoxlama, quiz, exam, экзамен, контрольная on their own mean an ordinary school test: exam "". A grade ("9-lar", "9-cu sinif", "11 класс") on its own is a grade, never a Buraxılış exam.
     - exam_subject: with an exam, the subject key it is for ("Buraxılış, ingilis dili" → subj_english); else "".
     - grade: "1"–"11" ("9-cu sinif", "9 класс", "grade 9"), "university" for university students; "" with an exam or when unsaid.
     - topic: what the questions are about, as a short title (2–6 words, at most 60 characters) in the sentence's language, first letter capital ("Kvadratik funksiya"). Not the subject name alone, not the grade, count or exam. "" when no topic is given, and "" when the teacher only asks for a test like an earlier one of theirs.
-    - total: the total number of questions if stated, else 0.
+    - variants: how many variants (versions) of the test are wanted, when the sentence says so ("2 variant", "2 варианта", "two versions", "A və B variantı" → 2); 0 when unsaid. At most 10. Answer options are not variants: "4 variantlı suallar", "hər sualda 5 variant", "4 варианта ответа" leave variants 0 (that is the instructions' business).
+    - total: the number of questions in EACH variant if stated, else 0. "2 варианта по 5 вопросов" and "2 variant, hərəsində 10 sual" give total 5 and 10 – never multiply by the variants. "2 variant, cəmi 20 sual" (20 in all) gives total 10.
     - counts: questions per type ONLY as stated; every unstated type 0. "15 sual, 3-ü açıq" → total 15, open 3, the rest 0. Types:
     {types}
     - only: the types the teacher allows exclusively ("hamısı test olsun" → ["mcq"], "yalnız açıq suallar" → ["open"]); [] otherwise.
@@ -84,6 +102,7 @@ final class ExamRequestInterpreter
     - "9-cu sinif, kvadratik funksiya, 15 sual, 3-ü açıq, qrafikli suallar da olsun" → subject subj_math, grade "9", topic "Kvadratik funksiya", total 15, counts open 3, instructions "qrafikli suallar da olsun".
     - "Buraxılış imtahanı, ingilis dili, 30 sual" → exam buraxilis-11, exam_subject subj_english, total 30, topic "".
     - "Kəsrlər testim kimi, amma 7-ci sinif üçün" → grade "7", reference "Kəsrlər", topic "".
+    - "создай тест по интегралам, 11-ый класс. 2 варианта по 5 вопросов, только открытые, очень сложные" → subject subj_math, grade "11", topic "Интегралы", variants 2, total 5, counts open 5, only ["open"], difficulty "hard".
     - "testi hazırla" → everything empty, question "Hansı mövzu? — məs. Kəsrlər".
     TXT;
 
@@ -107,10 +126,14 @@ final class ExamRequestInterpreter
         $result = [
             'understood' => $read !== null,
             'subject' => $read['subject'] ?? null,
+            'course' => $read['course'] ?? null,
             'exam' => $read['exam'] ?? null,
             'exam_subject' => $read['exam_subject'] ?? null,
             'grade' => $read['grade'] ?? null,
-            'topic' => $read['topic'] ?? null,
+            // A course with no narrower topic is the topic itself ("Python").
+            'topic' => $read['topic'] ?? $read['course'] ?? null,
+            // Questions per variant; null when the sentence names no variants.
+            'variants' => ($read['variants'] ?? 0) > 1 ? $read['variants'] : null,
             'total' => $mix['total'],
             'counts' => $mix['counts'],
             'difficulty' => $read['difficulty'] ?? null,
@@ -124,7 +147,26 @@ final class ExamRequestInterpreter
             'references' => $refs->map(fn ($t) => ['id' => $t->id, 'title' => $t->title])->values()->all(),
             'instructions' => $read['instructions'] ?? null,
             'needs' => null,
+            // The hint card's figure item: which kind fits what the sentence
+            // is about, and whether the sentence already asks for it.
+            'figure_hint' => null,
+            'figures_asked' => false,
         ];
+
+        if ($read !== null) {
+            $asked = FigureIntent::asked($text, $result['topic']);
+            $result['figure_hint'] = FigureIntent::hint($result['subject'] ?? $result['exam_subject'], $result['topic'], $result['course'], $result['grade'])
+                ?? $asked;
+            $result['figures_asked'] = $asked !== null;
+            // Asked for, the request reaches the writer even when the model
+            // left it out of the instructions: the generator reads figures
+            // from them (OpenRouterService::mentionsFigures).
+            if ($asked !== null && ! OpenRouterService::mentionsFigures((string) $result['instructions'])) {
+                $phrase = self::ASKED_PHRASE[$asked][$read['written_in'] ?? ''] ?? self::ASKED_PHRASE[$asked][''];
+                $before = rtrim((string) $result['instructions'], ' .,;');
+                $result['instructions'] = $before === '' ? $phrase : "{$before}, {$phrase}";
+            }
+        }
 
         // Something to write about: a topic, an exam (its format is the
         // content) or an earlier test. Files the page holds are its business.
@@ -147,7 +189,7 @@ final class ExamRequestInterpreter
             return null;
         }
 
-        $key = 'exam-interpret:v2:'.sha1($locale."\n".$text);
+        $key = 'exam-interpret:v7:'.sha1($locale."\n".$text);
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached;
@@ -167,7 +209,7 @@ final class ExamRequestInterpreter
             return null;
         }
 
-        $read = $this->validated($answer['data'], $locale, $max);
+        $read = $this->validated($answer['data'], $locale, $max, $text);
         if ($read === null) {
             Log::warning('exam interpret: rejected answer', ['answer' => $answer['data']]);
 
@@ -205,7 +247,9 @@ final class ExamRequestInterpreter
             'exam' => $enum(array_keys(config('exams'))),
             'exam_subject' => $enum(array_keys(self::SUBJECTS)),
             'grade' => $enum(self::GRADES),
+            'course' => $str,
             'topic' => $str,
+            'variants' => ['type' => 'integer'],
             'total' => ['type' => 'integer'],
             'counts' => [
                 'type' => 'object',
@@ -239,7 +283,7 @@ final class ExamRequestInterpreter
      * @param  array<string, mixed>  $a
      * @return array<string, mixed>|null
      */
-    private function validated(array $a, string $locale, int $max): ?array
+    private function validated(array $a, string $locale, int $max, string $sentence = ''): ?array
     {
         if (! array_key_exists('topic', $a) || ! array_key_exists('counts', $a)) {
             return null;
@@ -253,6 +297,23 @@ final class ExamRequestInterpreter
         };
 
         $exam = $pick('exam', array_keys(config('exams')));
+        // A standardized exam only when the sentence names one: "imtahan
+        // yarat 9-lar üçün" is an ordinary 9th-grade test, not Buraxılış.
+        $grade = $pick('grade', self::GRADES);
+        if ($exam !== null && ! preg_match(self::EXAM_NAMES, $sentence)) {
+            $exam = null;
+            // The model may have left the grade empty for the exam it imagined.
+            if ($grade === null && preg_match('/\b(1[01]|[1-9])\s*-?\s*(?:c[uüiı]|[ıi]nc[ıi]|lar|lər|ый|ой|ий|й)?\s*(?:sinif|класс|кл\b|grade)|\b(1[01]|[1-9])\s*-\s*(?:lar|lər)\b|grade\s*(1[01]|[1-9])\b/iu', $sentence, $m)) {
+                $grade = ($m[1] ?? '') ?: (($m[2] ?? '') ?: ($m[3] ?? null));
+            }
+        }
+        $subject = $pick('subject', array_keys(self::SUBJECTS));
+        // A course (Python, Excel…) is not a school subject: no curriculum.
+        $course = $grade === null ? $text('course', 60) : null;
+        if ($course !== null && mb_strlen($course) > 4 && mb_strtoupper($course) === $course) {
+            $course = mb_convert_case(mb_strtolower($course), MB_CASE_TITLE); // "MARKETINQ" → "Marketinq"
+        }
+        $examSubject = $pick('exam_subject', array_keys(self::SUBJECTS));
         $counts = [];
         foreach (Question::TYPES as $type) {
             $n = $a['counts'][$type] ?? 0;
@@ -263,6 +324,7 @@ final class ExamRequestInterpreter
             fn ($t) => in_array($t, Question::TYPES, true),
         )));
         $total = is_int($a['total'] ?? null) && $a['total'] > 0 ? min($a['total'], $max) : 0;
+        $variants = is_int($a['variants'] ?? null) && $a['variants'] > 1 ? min($a['variants'], self::MAX_VARIANTS) : 0;
 
         $question = $text('question', 140);
         // A question in the wrong script or without the "?" is not one to show.
@@ -271,11 +333,13 @@ final class ExamRequestInterpreter
         }
 
         return [
-            'subject' => $exam ? null : $pick('subject', array_keys(self::SUBJECTS)),
+            'subject' => $exam || $course ? null : ($subject ?? $examSubject),
+            'course' => $exam ? null : $course,
             'exam' => $exam,
-            'exam_subject' => $exam ? $pick('exam_subject', array_keys(self::SUBJECTS)) : null,
-            'grade' => $exam ? null : $pick('grade', self::GRADES),
+            'exam_subject' => $exam ? ($examSubject ?? $subject) : null,
+            'grade' => $exam ? null : $grade,
             'topic' => $text('topic', 120),
+            'variants' => $variants,
             'total' => $total,
             'counts' => $counts,
             'only' => $only,

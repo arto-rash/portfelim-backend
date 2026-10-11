@@ -105,7 +105,7 @@ class PhotoCheckTest extends TestCase
         $this->assertEquals(6.0, $shown['score']);
         $this->assertEquals(8.0, $shown['max_score']);
         $this->assertSame(1, $shown['unsure'], 'the shakily read written answer is flagged');
-        $this->assertSame('ai', $shown['items'][4]['by'], '"2,5" for "2.5" accepted on the AI\'s judgement');
+        $this->assertSame('key', $shown['items'][4]['by'], '"2,5" for "2.5" is now accepted by the key itself (decimal comma)');
         $this->assertSame(16, $this->teacher->fresh()->credits, '2 pages × 2 credits');
 
         // In the test's results, like an online attempt; never open online.

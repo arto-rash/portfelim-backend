@@ -1,0 +1,332 @@
+<?php
+
+namespace App\Support;
+
+use App\Services\ExamRequestInterpreter;
+
+/**
+ * Whether a test is about things that are drawn, and how many of its
+ * questions should show their figure: a geometry test like a textbook one
+ * (most questions), graphs and physics a few, fractions in the early
+ * grades a couple (never forced), algebra, history or language none at all. The share is a target with a ceiling: never
+ * every question, never definitions or facts.
+ *
+ * Plain word stems in Azerbaijani, Russian and English, matched on folded
+ * text (ə → e, ş → s…), so "Üçbucağın sahəsi" and "ucbucaq" both count.
+ */
+final class FigureIntent
+{
+    public const NONE = ['kind' => 'none', 'share' => 0.0];
+
+    /** Folded stems per kind; matched at the start of a word unless noted. */
+    private const TERMS = [
+        'geometry' => '/(*UCP)bucaq|bucag|\bparaleloqram|\bromb|\btrapes|\bcevre|\bdaire(?!vi)|\bhundurluy|\bhundurluk|\bmedian|\btenbolen|\bpifaqor|\boxsarliq|\boxsar ucbucaq|\bvatar|\btoxunan|\bdiaqonal|\bperpendikulyar|\bmerkezi bucaq|\bkvadrat(in|i|a|da)? (sahe|perimetr|teref|diaqonal)|\bduzbucaqli'
+            .'|треугольн|четырехугольн|четырёхугольн|окружност|\bкруг(?!ов)|\bугол|\bугл[аыу]|трапеци|параллелограм|\bромб|многоугольн|пифагор|биссектрис|медиан|высот[аы] треуг|хорд|касательн'
+            .'|\btriangl|\bcircle|\bangle|\bpolygon|\bquadrilateral|\btrapezoid|\bparallelogram|\brhombus|\bpythagor|\bchord|\btangent|\bbisector|\bgeometr|\bhendese/u',
+        'solids' => '/(*UCP)\bprizma|\bpiramida|\bkub(?!\s*kok|\s*koku|\s*tenlik)|\bsilindr|\bkonus|\bkure|\bparalelepiped|\bfirlanma cism|\bkesik konus|\bcoxuzlu'
+            .'|призм|пирамид|\bкуб(?!ическ)|цилиндр|\bконус|\bшар(?!ик)|\bсфер|параллелепипед|многогранник'
+            .'|\bprism|\bpyramid|\bcube\b|\bcuboid|\bcylind|\bcone\b|\bsphere|\bpolyhedr/u',
+        'graphs' => '/(*UCP)qrafik|\bfunksiya|\bparabola|\bhiperbola|\bkvadratik funksiya|\bxetti funksiya|\btorem.*(qrafik|toxunan)|\binteqral.*sahe'
+            .'|график|функци|парабол|гипербол'
+            .'|\bgraph|\bfunction|\bparabola|\bhyperbola|\bslope|\bplot/u',
+        'physics' => '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\belektrik dovre|\bdovre|\bmuqavimet|\blinza|\bguzgu|\bsurtunme|\bmexaniki hereket|\bsuret qrafik|\bomks|\bkondensator|\bseri birles|\bparalel birles|\bisig|\bsinma'
+            .'|\bсил[аыу]\b|ньютон|наклонн|электрическ(ая|ой) цеп|\bцеп[иь]|сопротивлен|\bлинз|зеркал|рычаг|трени|конденсатор'
+            .'|\bforce|\bnewton|\binclin|\bcircuit|\bresist|\blens|\bmirror|\blever|\bfriction|\bfree.body/u',
+        'map' => '/(*UCP)\bmaterik|\bokean|\bolke|\bcay(lar|i)?\b|\brelyef|\biqlim qursag|\bxerite|\bdag silsile|\bovalig|\byayla|\biqtisadi rayon'
+            .'|материк|океан|рельеф|климатическ|\bкарт[аеуы]|\bрек[аиу]\b|горн|равнин'
+            .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
+    ];
+
+    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2];
+
+    /**
+     * Fractions as the early grades teach them: a part of a whole, shown as a
+     * shaded strip or circle. A few questions, never forced (no safety net);
+     * from grade 7 on fractions are algebra, and text.
+     */
+    private const FRACTIONS = '/(*UCP)\bkesr|\bдроб|\bfraction/u';
+
+    /** A question about a shape cut into equal parts, some shaded: drawn as such, never as a chart. */
+    private const SHADED = '/(*UCP)\brengl|\bboyan|\bboyad|\bqaralan|\bstrixlen|\bberaber hisse|\bзакраш|\bзаштрих|\bокраш|\bравных част|\bshaded|\bshade\b|\bequal parts/u';
+
+    /** A question that reads values off data: a chart fits it. */
+    private const DATA = '/(*UCP)\bdiaqram|\bcedvel|\bsorgu|\bstatistik|\bmelumat|\bgostericis|\bnetice|\bolcul|\bmusahid|\bдиаграм|\bтаблиц|\bопрос|\bданн|\bстатисти|\bрезультат|\bизмерен|\bнаблюден|\bchart|\bdata\b|\bsurvey|\btable|\bstatistic|\bresult|\bmeasure/u';
+
+    /**
+     * A programming test: "funksiya", "dövr", "massiv" are code there, not
+     * graphs. Matched on the folded subject, topic and instructions.
+     */
+    private const PROGRAMMING = '/(*UCP)\bpython|\bjava\b|\bjavascript|\bc\+\+|\bc#|\bsql\b|\bphp\b|\bhtml|\bexcel|\bscratch\b|\bkod(lar|u|un|la)?\b|\bproqram|\balqoritm|\binformatik|\bdef\b|\bкод\b|\bкода\b|\bпрограмм|\bалгоритм|\bмассив|\bинформатик|\bcode\b|\bcoding|\bprogramm|\balgorithm|\binformatics|\bcomputer science/u';
+
+    /** The teacher asks for drawings, or a plotting library, in so many words. */
+    private const ASKED = '/(*UCP)\bqrafik|\bsekil|\bfiqur|\bcizgi|\bdiaqram|\bграфик|\bрисун|\bчертеж|\bдиаграм|\bgraph|\bfigure|\bdrawing|\bplot|\bchart|\bmatplotlib|\bseaborn|\bplotly|\bturtle/u';
+
+    /** Kinds a teacher's topic never has to be pushed to: a few figures where they fit, no safety net. */
+    private const UNFORCED = ['fractions'];
+
+    /** The teacher asked for none: "şəkilsiz", "без рисунков", "no figures". */
+    private const REFUSED = '/(*UCP)\b(sekil|qrafik|fiqur|cizgi)siz|\b(sekil|qrafik|fiqur)\w* (olmasin|vermeyin|lazim deyil|istemirem)|без (рисун|чертеж|чертёж|график)|\bno (figure|drawing|picture|graph)s?\b|without (figure|drawing|picture|graph)s/u';
+
+    /** A question that is a definition, a fact or a term — never drawn. */
+    private const DEFINITION = '/(*UCP)\badlanir|\bnedir\b|\bnece adlan|\btarif|\bteorem(i|in)? (nece|hansi) (ifade|soylenir)|\bhansi fikir|\bhansi ifade (dogru|sehv)|\bdusturu (hansidir|nedir)|называется|\bчто такое|\bопределени|\bформулировк|\bwhat is (a|an|the) \w+\?|\bis called|\bdefin|\bwhich statement/u';
+
+    /**
+     * What kind of figures the test is about and the share of its questions
+     * that should show one.
+     *
+     * @return array{kind: string, share: float}
+     */
+    public static function for(?string $subject, ?string $topic, ?string $instructions = null, mixed $grade = null, ?string $exam = null): array
+    {
+        $about = self::fold(trim(($topic ?? '').' '.($instructions ?? '')));
+        if (preg_match(self::REFUSED, $about)) {
+            return self::NONE;
+        }
+        $area = self::area($subject);
+        // Code, not graphs: "Python funksiyaları" is about def, not y = f(x), and nothing is pushed.
+        // Not a ban: asked for ("matplotlib ilə qrafiklər", "qrafikli"), graphs are drawn where they fit.
+        if (self::isProgramming($subject, $topic, $instructions)) {
+            return preg_match(self::ASKED, $about) ? ['kind' => 'graphs', 'share' => self::SHARE['graphs']] : self::NONE;
+        }
+        if ($area === 'other') {
+            return self::NONE;
+        }
+
+        $g = is_numeric($grade) ? (int) $grade : null;
+        if ($area !== 'physics' && $area !== 'geography' && $g !== null && $g <= 6 && preg_match(self::FRACTIONS, $about)
+            && ! preg_match(self::TERMS['geometry'], $about)) {
+            return ['kind' => 'fractions', 'share' => self::SHARE['fractions']];
+        }
+
+        $order = match ($area) {
+            'math' => ['geometry', 'solids', 'graphs'],
+            'physics' => ['physics', 'graphs', 'solids'],
+            'geography' => ['map'],
+            default => ['geometry', 'solids', 'graphs', 'physics', 'map'],
+        };
+        $best = null;
+        $hits = 0;
+        foreach ($order as $kind) {
+            $n = preg_match_all(self::TERMS[$kind], $about);
+            if ($n > $hits) {
+                [$best, $hits] = [$kind, $n];
+            }
+        }
+        if ($best !== null) {
+            return ['kind' => $best, 'share' => self::SHARE[$best]];
+        }
+
+        return match ($area) {
+            'physics' => ['kind' => 'physics', 'share' => 0.25],
+            'geography' => ['kind' => 'map', 'share' => 0.2],
+            default => self::NONE, // algebra, arithmetic: text
+        };
+    }
+
+    /**
+     * How many of $total questions should show a figure: the share, rounded,
+     * and never all of them (at most 80%, at least one without).
+     *
+     * @param  array{kind: string, share: float}  $intent
+     */
+    public static function target(array $intent, int $total): int
+    {
+        if ($total <= 0 || ($intent['share'] ?? 0) <= 0) {
+            return 0;
+        }
+        if ($total === 1) {
+            return $intent['share'] >= 0.5 ? 1 : 0;
+        }
+
+        return max(1, min((int) round($intent['share'] * $total), (int) floor(0.8 * $total)));
+    }
+
+    /**
+     * Whether a written question is about a concrete thing of this kind that
+     * can be drawn: its words name one, it gives values or named points, and
+     * it is not a definition or a fact to recall.
+     */
+    public static function wantsFigure(string $prompt, string $kind): bool
+    {
+        if (! isset(self::TERMS[$kind])) {
+            return false;
+        }
+        $plain = strip_tags($prompt);
+        $folded = self::fold($plain);
+        if (preg_match(self::DEFINITION, $folded)) {
+            return false;
+        }
+        $concrete = preg_match('/\d/', $plain) === 1
+            || preg_match('/\b[A-Z]{2,4}\b|\b[A-Z]\s*[A-Z]\s*=/u', $plain) === 1;
+
+        return preg_match(self::TERMS[$kind], $folded) === 1 && ($concrete || $kind === 'map');
+    }
+
+    /** Whether the test is about programming (a language, code, algorithms) rather than school maths. */
+    public static function isProgramming(?string $subject, ?string $topic, ?string $instructions = null): bool
+    {
+        return preg_match(self::PROGRAMMING, ' '.self::fold(implode(' ', [(string) $subject, (string) $topic, (string) $instructions])).' ') === 1;
+    }
+
+    /** Whether a topic's figures are made sure of after writing (the safety net); fractions are not. */
+    public static function forced(array $intent): bool
+    {
+        return ($intent['share'] ?? 0) > 0 && ! in_array($intent['kind'] ?? 'none', self::UNFORCED, true);
+    }
+
+    /**
+     * Why a written question's figure does not fit it, or null when it does.
+     * Always: a question about a shaded part of a shape is never drawn as a
+     * chart (a chart of "3 shaded, 5 not" is the wrong drawing and gives the
+     * answer away) – it is a fraction, a shape or a construction. For a topic
+     * that is not drawn (no target), the figure's kind must also be one the
+     * question itself talks about: a chart needs data, a map a place, a
+     * circuit or force a physics set-up. Pictures are always kept.
+     *
+     * @param  array<string, mixed>  $figure  a stored figure
+     * @param  array{kind: string, share: float}  $intent
+     */
+    public static function misfit(array $figure, string $prompt, array $intent): ?string
+    {
+        $kind = (string) ($figure['kind'] ?? '');
+        if ($kind === 'image' || $kind === 'image_query' || $kind === '') {
+            return null;
+        }
+        $text = self::fold(strip_tags($prompt));
+        // A graph's shaded area (an integral) and a solid's shaded section are drawn shading; a chart's bars are not.
+        if ($kind === 'chart' && preg_match(self::SHADED, $text)) {
+            return "a shaded shape drawn as a {$kind}";
+        }
+        if (($intent['share'] ?? 0) > 0) {
+            return null;
+        }
+        $physics = $kind === 'circuit' || ($kind === 'construction' && (! empty($figure['scene'])
+            || array_intersect(array_column($figure['objects'] ?? [], 'type'), ['vector', 'body', 'ball', 'incline', 'ground', 'lens', 'focus', 'mirror']) !== []));
+        $fits = match (true) {
+            // A plotted line in a programming test is the "function" word misread.
+            $kind === 'graph' => preg_match(self::PROGRAMMING, ' '.$text.' ') !== 1,
+            $physics => preg_match(self::TERMS['physics'], $text) === 1,
+            $kind === 'chart' => preg_match(self::DATA, $text) === 1,
+            $kind === 'map' => preg_match(self::TERMS['map'], $text) === 1,
+            $kind === 'solid' => preg_match(self::TERMS['solids'], $text) === 1,
+            $kind === 'fraction' => preg_match(self::FRACTIONS, $text) === 1 || preg_match(self::SHADED, $text) === 1 || preg_match('/(*UCP)\bhisse|\bчаст|\bpart/u', $text) === 1,
+            default => true, // graphs, shapes and constructions: the writer's call
+        };
+
+        return $fits ? null : "a {$kind} the question does not talk about";
+    }
+
+    /** Living things and the body: a topic a real picture explains (an organ, a cell, a plant). */
+    private const LIVING = '/(*UCP)\bhezm|\bhuceyre|\borqan|\bbitki|\bheyvan|\bskelet|\burek|\bqan dovran|\btenefus|\bsinir sistem|\bgoz\b|\bqulaq|\bcicek|\byarpaq|\bfotosintez|\banatomi|\binsan beden|\bmikrob|\bbakteriya|\bgobelek|\bqus(lar|lari)?\b|\bhesarat|\bcanli'
+        .'|пищеварен|\bклетк|\bорган(?!из)|растени|животн|скелет|сердц|дыхани|нервн|анатоми|фотосинтез|бактери|гриб|насеком|\bптиц'
+        .'|\bdigest|\bcell\b|\bcells\b|\borgan\b|\borgans\b|\bplant|\banimal|\bskeleton|\bheart\b|\bbreath|\bnervous|\banatom|\bphotosynth|\bbacteri|\bfung|\binsect|\bbirds?\b/u';
+
+    /** Data read off a drawing: statistics and charts. */
+    private const STATISTICS = '/(*UCP)\bstatistik|\bdiaqram|\bhistoqram|\bчастот|\bстатисти|\bдиаграм|\bгистограм|\bstatistic|\bhistogram|\bchart|\bdata\b/u';
+
+    /**
+     * What a teacher can ask for in so many words, by the kind it names:
+     * "şəkilli", "xəritə ilə", "qrafiklərlə", "fiqurlarla", "с картинками",
+     * "with pictures". Matched on folded text.
+     */
+    private const ASK_WORDS = [
+        'map' => '\bxerite|\bкарт(а|ой|у|е|ы|ами|ам)?\b|\bmaps?\b',
+        'graphs' => '\bqrafik|\bdiaqram|\bграфик|\bдиаграм|\bgraphs?\b|\bcharts?\b|\bdiagrams?\b',
+        'figures' => '\bfiqur|\bcizgi|\bcertyo|\bфигур|\bчертеж|\bчертёж|\bfigures?\b|\bdrawings?\b',
+        'picture' => '\bsekil|\bsekl|\bkartinka|\bкартин|\bрисун|\bизображен|\bpictures?\b|\bimages?\b|\billustrat|\bphotos?\b',
+    ];
+
+    /**
+     * The one figure item the new-exam page's hint card offers for what the
+     * sentence is about: "picture" (biology, the body, nature), "map"
+     * (geography), "figures" (geometry, solids, physics set-ups), "graphs"
+     * (functions, statistics), or null where a drawing does not help
+     * (programming, a course, languages, history, fractions as algebra).
+     */
+    public static function hint(?string $subject, ?string $topic, ?string $course = null, mixed $grade = null): ?string
+    {
+        if (($course !== null && trim($course) !== '') || self::isProgramming($subject, $topic)) {
+            return null;
+        }
+        $s = self::fold((string) $subject);
+        $about = self::fold((string) $topic);
+        if (preg_match('/biolog|биолог|subj science|heyat bilgisi|tebiet|окружающ|\bscience\b/u', $s)) {
+            return 'picture';
+        }
+        if (preg_match('/edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|\brus\b|azlang|azlit|russian|tarix|histor|истор|kimya|chemi|хими|informat|информат|musiqi|music/u', $s)) {
+            return null;
+        }
+        $area = self::area($subject);
+        if ($area === 'open' && $about !== '' && preg_match(self::LIVING, $about)) {
+            return 'picture';
+        }
+        if ($area !== 'geography' && $about !== '' && preg_match(self::STATISTICS, $about)) {
+            return 'graphs';
+        }
+        if ($area === 'open' && $about === '') {
+            return null;
+        }
+        $kind = self::for($subject, $topic, null, $grade)['kind'];
+
+        return match ($kind) {
+            'geometry', 'solids', 'physics' => 'figures',
+            'graphs' => 'graphs',
+            'map' => 'map',
+            'fractions' => null,
+            // Maths with no topic yet may well be geometry; algebra and fractions are text.
+            default => $area === 'math' && $about === '' ? 'figures' : null,
+        };
+    }
+
+    /**
+     * The kind of figures the teacher's sentence asks for ("şəkillərlə",
+     * "xəritə ilə", "с графиками"), or null when it asks for none or refuses
+     * them. Words the topic itself holds ("Funksiyanın qrafiki") are not a
+     * request.
+     */
+    public static function asked(string $sentence, ?string $topic = null): ?string
+    {
+        $said = self::fold($sentence);
+        if ($said === '' || preg_match(self::REFUSED, $said)) {
+            return null;
+        }
+        $title = self::fold((string) $topic);
+        foreach (self::ASK_WORDS as $kind => $words) {
+            $re = '/(*UCP)'.$words.'/u';
+            if (preg_match_all($re, $said) > ($title === '' ? 0 : preg_match_all($re, $title))) {
+                return $kind;
+            }
+        }
+
+        return null;
+    }
+
+    /** "math", "physics", "geography", "open" (no or an unknown subject) or "other" (nothing drawn). */
+    private static function area(?string $subject): string
+    {
+        $s = self::fold((string) $subject);
+        if ($s === '') {
+            return 'open';
+        }
+        if (preg_match('/riyaz|hendese|math|матем|геометр|алгебр|subj math/u', $s)) {
+            return 'math';
+        }
+        if (preg_match('/fizik|physic|физик|subj physics/u', $s)) {
+            return 'physics';
+        }
+        if (preg_match('/cograf|geogra|географ/u', $s)) {
+            return 'geography';
+        }
+        if (preg_match('/tarix|histor|истор|edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|rus|kimya|chemi|хими|biolog|биолог|informatik|informat|информат|musiqi|music|муз|incesenet|\bart\b/u', $s)) {
+            return 'other';
+        }
+
+        return 'open';
+    }
+
+    private static function fold(string $s): string
+    {
+        // The interpreter's folding, keeping the Cyrillic it leaves untouched.
+        return ExamRequestInterpreter::fold($s);
+    }
+}

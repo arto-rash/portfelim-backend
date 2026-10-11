@@ -9,8 +9,10 @@ use App\Jobs\WarmMathImages;
 use App\Models\Document;
 use App\Models\Question;
 use App\Models\QuestionSet;
+use App\Models\User;
 use App\Services\ExamRequestInterpreter;
 use App\Services\QuestionMixResolver;
+use App\Services\RefineIntent;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
 use App\Support\FigureSpec;
@@ -35,7 +37,32 @@ class QuestionSetController extends Controller
             $query->where('purpose', $purpose);
         }
 
-        return response()->json($query->get());
+        $sets = $query->get();
+
+        // How many of each type the set really has, for the list's "12 qapalı ·
+        // 3 açıq · 5 doğru/yanlış": counted from the questions in one grouped
+        // query (they are the truth after any edit), else what the blueprint
+        // asked for while a set is still being made.
+        $counted = Question::query()
+            ->whereIn('question_set_id', $sets->pluck('id'))
+            ->selectRaw('question_set_id, type, count(*) as n')
+            ->groupBy('question_set_id', 'type')
+            ->get()
+            ->groupBy('question_set_id');
+
+        $sets->each(function (QuestionSet $set) use ($counted) {
+            $real = ($counted[$set->id] ?? collect())->mapWithKeys(fn ($row) => [$row->type => (int) $row->n])->all();
+            $counts = $real ?: ($set->blueprint['produced_counts'] ?? $set->blueprint['counts'] ?? []);
+            $ordered = [];
+            foreach (Question::TYPES as $type) {
+                if ((int) ($counts[$type] ?? 0) > 0) {
+                    $ordered[$type] = (int) $counts[$type];
+                }
+            }
+            $set->setAttribute('type_counts', $ordered ?: null);
+        });
+
+        return response()->json($sets);
     }
 
     public function show(Request $request, int $id): JsonResponse
@@ -359,13 +386,17 @@ class QuestionSetController extends Controller
      * and the set remembers them for one step so the teacher can undo a rewrite
      * they dislike. Cost matches generating the same number of questions.
      */
-    public function refine(Request $request, int $id): JsonResponse
+    public function refine(Request $request, int $id, RefineIntent $intentReader): JsonResponse
     {
         $user = $request->user();
         $set = $user->questionSets()->with('questions')->findOrFail($id);
 
         $data = $request->validate([
             'instruction' => ['required', 'string', 'max:2000'],
+            // Only make new variants if that is what the instruction asks; an
+            // edit is then answered {kind: "edit"} and nothing happens, so the
+            // page can ask "replace the questions?" before sending it again.
+            'only_variants' => ['nullable', 'boolean'],
         ]);
 
         // A set already being worked on is the common case here — a second click,
@@ -383,6 +414,16 @@ class QuestionSetController extends Controller
 
         if ($questions->isEmpty()) {
             return response()->json(['message' => 'This exam has no questions to refine.'], 422);
+        }
+
+        // "создай второй вариант", "2-ci variant", "another version": new
+        // variants beside this test, which itself stays exactly as it is.
+        $intent = $intentReader->classify($data['instruction']);
+        if ($intent['kind'] === 'new_variants') {
+            return $this->makeVariants($user, $set, $intent['count'], $intent['note'] ?: null);
+        }
+        if ($request->boolean('only_variants')) {
+            return response()->json(['kind' => 'edit']);
         }
 
         $cost = Credits::cost(max(
@@ -443,6 +484,141 @@ class QuestionSetController extends Controller
         RefineExamJob::dispatch($set->id, $data['instruction'], $cost);
 
         return response()->json($set->fresh()->load('questions'));
+    }
+
+    /** Marks the variant brief in a new variant's instructions, so a variant of a variant does not repeat it. */
+    private const VARIANT_BRIEF = 'PARALLEL VARIANT:';
+
+    /**
+     * One or more new parallel variants of a finished test ("+ Yeni variant").
+     * The test itself is not touched.
+     */
+    public function variant(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'count' => ['nullable', 'integer', 'min:1', 'max:'.(ExamRequestInterpreter::MAX_VARIANTS - 1)],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        $set = $request->user()->questionSets()->with('questions')->findOrFail($id);
+
+        return $this->makeVariants($request->user(), $set, (int) ($data['count'] ?? 1), $data['note'] ?? null);
+    }
+
+    /**
+     * New sets in the test's group, each a parallel variant: the same mix of
+     * types (as the test is now, after any edits), blueprint, language and
+     * materials, generated with every finished variant of the group as the
+     * reference to differ from – the same skills and difficulty, different
+     * numbers, contexts and wording. Charged like a normal generation, per
+     * variant, as far as the credits go.
+     */
+    private function makeVariants(User $user, QuestionSet $set, int $count, ?string $note): JsonResponse
+    {
+        if ($set->status === QuestionSet::STATUS_PROCESSING) {
+            return response()->json(['message' => 'This exam is already being worked on.'], 409);
+        }
+        if ($set->status !== QuestionSet::STATUS_COMPLETED || $set->questions->isEmpty()) {
+            return response()->json(['message' => 'Only a finished exam can have new variants.'], 422);
+        }
+
+        $groupId = $set->group_id;
+        if (! $groupId) {
+            // Only the grouping is set: the test's questions and content stay as they are.
+            $groupId = (string) Str::uuid();
+            QuestionSet::whereKey($set->id)->toBase()->update(['group_id' => $groupId, 'variant_number' => 1]);
+            $set->group_id = $groupId;
+            $set->variant_number = 1;
+        }
+
+        $siblings = $user->questionSets()->where('group_id', $groupId)->get(['id', 'variant_number', 'status']);
+        $room = ExamRequestInterpreter::MAX_VARIANTS - $siblings->count();
+        if ($room < 1) {
+            return response()->json(['message' => 'This exam already has '.ExamRequestInterpreter::MAX_VARIANTS.' variants.'], 422);
+        }
+        $count = max(1, min($count, $room));
+
+        $produced = array_count_values($set->questions->pluck('type')->all());
+        $counts = [];
+        foreach (Question::TYPES as $type) {
+            if (($produced[$type] ?? 0) > 0) {
+                $counts[$type] = $produced[$type];
+            }
+        }
+        $total = array_sum($counts);
+
+        $cost = Credits::cost(max(
+            (int) config('credits.min_cost', 1),
+            $total * (int) config('credits.cost_per_question', 1),
+        ), $user);
+
+        if ($user->credits < $cost) {
+            return response()->json([
+                'message' => "Not enough credits. A new variant needs {$cost} credit(s) but you have {$user->credits}.",
+                'needed' => $cost,
+                'available' => $user->credits,
+            ], 402);
+        }
+
+        $blueprint = $set->blueprint ?? [];
+        $references = $siblings->where('status', QuestionSet::STATUS_COMPLETED)->sortByDesc('variant_number')->pluck('id')
+            ->concat($blueprint['reference_set_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $blueprint = array_merge(Arr::except($blueprint, ['counts_source', 'requested_counts']), [
+            'counts' => $counts,
+            'reference_set_ids' => $references,
+            'parallel_variant' => true,
+        ]);
+
+        $own = trim(Str::before((string) $set->instructions, self::VARIANT_BRIEF));
+        $instructions = trim(implode("\n\n", array_filter([
+            $own,
+            self::VARIANT_BRIEF.' this test is one more variant of the reference exam(s) attached – the same test for other '
+                .'students. Keep the same skills, sub-topics, kinds and mix of questions and the same difficulty, but use different '
+                .'numbers, contexts, examples and wording: no question may repeat, translate or lightly reword one of theirs.',
+            $note ? "Teacher's wish for this variant: {$note}" : null,
+        ])));
+
+        $next = (int) max(1, $siblings->max('variant_number') ?? 1);
+        $documentIds = $set->documents()->pluck('documents.id')->all();
+        $variants = [];
+
+        for ($i = 1; $i <= $count; $i++) {
+            if ($user->credits < $cost) {
+                break;
+            }
+            $number = $next + $i;
+
+            $variant = DB::transaction(function () use ($user, $set, $groupId, $number, $blueprint, $instructions, $counts, $cost, $documentIds) {
+                $variant = $user->questionSets()->create([
+                    'title' => $set->title,
+                    'purpose' => $set->purpose ?? QuestionSet::PURPOSE_EXAM,
+                    'subject' => $set->subject,
+                    'grade' => $set->grade,
+                    'curriculum' => $set->curriculum,
+                    'exam' => $set->exam,
+                    'assessment_type' => $set->assessment_type,
+                    'difficulty' => $set->difficulty,
+                    'blueprint' => $blueprint,
+                    'language' => $set->language,
+                    'instructions' => $instructions,
+                    'group_id' => $groupId,
+                    'variant_number' => $number,
+                    'num_mcq' => $counts['mcq'] ?? 0,
+                    'num_open' => $counts['open'] ?? 0,
+                    'status' => QuestionSet::STATUS_PROCESSING,
+                    'credits_spent' => $cost,
+                ]);
+                $variant->documents()->attach($documentIds);
+                $user->spendCredits($cost, 'Generating "'.$set->title.'" – variant '.$number);
+
+                return $variant;
+            });
+
+            GenerateExamJob::dispatch($variant->id, (string) $set->language);
+            $variants[] = $variant;
+        }
+
+        return response()->json(['group_id' => $groupId, 'variants' => $variants], 201);
     }
 
     /**
