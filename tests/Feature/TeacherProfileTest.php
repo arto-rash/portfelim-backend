@@ -145,7 +145,7 @@ class TeacherProfileTest extends TestCase
             ->assertOk();
     }
 
-    public function test_publishing_opens_the_listing_window(): void
+    public function test_a_free_listing_never_runs_out(): void
     {
         $teacher = User::factory()->create();
 
@@ -153,9 +153,9 @@ class TeacherProfileTest extends TestCase
             ->patchJson('/api/teacher-profile', [...$this->publishable(), 'is_public' => true])
             ->assertOk();
 
-        // Free at launch, so publishing grants the window rather than gating on it.
+        // Free at launch: listed with no end date to show or reach.
         $this->assertTrue($response->json('listing.is_free'));
-        $this->assertNotNull($response->json('listing.until'));
+        $this->assertNull($response->json('listing.until'));
         $this->assertTrue(TeacherProfile::where('user_id', $teacher->id)->first()->isListed());
 
         // ...and a free listing writes no revenue row.

@@ -22,6 +22,11 @@ class ListingService
     /** Extends an open window, otherwise starts one from now. */
     public static function activate(TeacherProfile $profile, ?int $months = null): TeacherProfile
     {
+        // While listing is free it never runs out: no end date to show or reach.
+        if (self::isFree()) {
+            return $profile;
+        }
+
         $months = max(1, $months ?? (int) config('services.listing.months', 1));
         $price = (float) config('services.listing.price_azn', 0);
 

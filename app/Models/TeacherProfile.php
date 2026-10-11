@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ListingService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -92,8 +93,13 @@ class TeacherProfile extends Model
         return $errors;
     }
 
+    /** Free listing has no end; a paid one lasts until `listing_until`. */
     public function isListed(): bool
     {
+        if (ListingService::isFree()) {
+            return true;
+        }
+
         return $this->listing_until?->isFuture() ?? false;
     }
 
