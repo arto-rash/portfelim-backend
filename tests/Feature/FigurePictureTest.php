@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RefineExamJob;
 use App\Models\User;
 use App\Services\FigurePictures;
 use App\Services\OpenRouterService;
@@ -265,5 +266,56 @@ class FigurePictureTest extends TestCase
         $this->assertSame('geeksforgeeks.org', $figure['credit']['author']);
         Http::assertSent(fn ($r) => str_contains($r->url(), 'openrouter') && str_contains(json_encode($r->data()), 'thumb-cpp.jpg'));
         Http::assertNotSent(fn ($r) => str_contains($r->url(), 'openverse'));
+    }
+
+    public function test_the_tests_language_chooses_the_market(): void
+    {
+        config(['services.serper.key' => 'sk']);
+        Http::fake(['google.serper.dev/images' => Http::response(['images' => []])]);
+
+        FigurePictures::search('photosynthesis', 8, 'Russian');
+        FigurePictures::search('fotosintez', 8, 'Azerbaijani');
+        // English is worldwide, whatever the letters.
+        FigurePictures::search('сердце', 8, 'English');
+
+        Http::assertSent(fn ($r) => $r['q'] === 'photosynthesis' && $r['hl'] === 'ru' && ! isset($r['gl']));
+        Http::assertSent(fn ($r) => $r['q'] === 'fotosintez' && $r['hl'] === 'az' && $r['gl'] === 'az');
+        Http::assertSent(fn ($r) => $r['q'] === 'сердце' && ! isset($r['hl']) && ! isset($r['gl']));
+    }
+
+    public function test_a_russian_test_searches_in_russian_first_then_english_worldwide(): void
+    {
+        config(['services.serper.key' => 'sk', 'services.openrouter.key' => 'k', 'services.openrouter.model' => 'm', 'services.openrouter.base_url' => 'https://openrouter.example/api']);
+        Http::fake([
+            'google.serper.dev/images' => fn ($r) => Http::response(str_contains($r['q'], 'heart') ? $this->serper() : ['images' => []]),
+            '93.184.216.34/cpp-class.png' => Http::response($this->jpeg(900, 600), 200, ['Content-Type' => 'image/png']),
+            'openrouter.example/*' => Http::response(['choices' => [['message' => ['content' => '{"index": 0}']]]]),
+        ]);
+
+        $figure = FigurePictures::find('строение сердца человека схема | human heart diagram', 'Сердце', app(OpenRouterService::class), '', 'Russian');
+
+        $this->assertSame('image', $figure['kind']);
+        // The test's own words are what the picture is filed under.
+        $this->assertSame('строение сердца человека схема', $figure['query']);
+        $sent = Http::recorded(fn ($r) => str_contains($r->url(), 'serper'))->map(fn ($pair) => [$pair[0]['q'], $pair[0]['hl'] ?? null])->all();
+        $this->assertSame(['строение сердца человека схема', 'ru'], $sent[0]);
+        $this->assertSame(['сердца человека', 'ru'], $sent[1]);
+        $this->assertSame(['human heart diagram', null], end($sent));
+        // The picker ranks pictures labelled in the test's language first.
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'openrouter') && str_contains(json_encode($r->data(), JSON_UNESCAPED_UNICODE), 'The test is in Russian'));
+    }
+
+    public function test_a_refine_asking_for_the_picture_a_question_has_keeps_it(): void
+    {
+        $this->assertTrue(RefineExamJob::sameSubject('пищевод человека схема', 'пищевод человека схема | human esophagus diagram'));
+        $this->assertTrue(RefineExamJob::sameSubject('схема пищеварительной системы человека', 'пищеварительная система человека схема'));
+        $this->assertFalse(RefineExamJob::sameSubject('желудок человека схема', 'тонкий кишечник человека схема'));
+        $this->assertFalse(RefineExamJob::sameSubject('', 'желудок'));
+    }
+
+    public function test_plainer_queries_drop_russian_and_azerbaijani_filler(): void
+    {
+        $this->assertSame(['строение сердца человека схема', 'сердца человека', 'сердца'], FigurePictures::queries('строение сердца человека схема'));
+        $this->assertSame(['insan ürəyinin quruluşu sxemi', 'insan ürəyinin', 'insan'], FigurePictures::queries('insan ürəyinin quruluşu sxemi'));
     }
 }

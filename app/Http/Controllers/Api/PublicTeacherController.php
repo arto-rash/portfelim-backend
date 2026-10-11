@@ -313,7 +313,7 @@ class PublicTeacherController extends Controller
             'name' => $p->name,
             'headline' => $p->headline,
             'subjects' => $p->subjectRows->pluck('subject')->all(),
-            'grades' => $p->gradeRows->pluck('grade')->all(),
+            'grades' => TeacherProfile::sortedGrades($p->gradeRows->pluck('grade')->all()),
             'languages' => $p->languageRows->pluck('language')->all(),
             'dayparts' => $p->daypartRows->pluck('daypart')->all(),
             'programs' => $p->programRows->pluck('program')->all(),

@@ -24,7 +24,7 @@ use Throwable;
 final class QuestionMixResolver
 {
     /** How each type is named in teachers' own words, for the model to map. */
-    private const TYPE_GUIDE = <<<'TXT'
+    public const TYPE_GUIDE = <<<'TXT'
     - mcq: multiple choice, one correct option among several. Called "test", "qapalı sual", "çoxseçimli", "variantlı sual", "test sualı" (az); "тестовые", "закрытые", "с вариантами ответа" (ru); "multiple choice", "closed", "MCQ" (en).
     - open: written answer — short open answers AND extended/long ones (problems with full solutions, essays). Called "açıq", "açıq tipli", "ətraflı", "ətraflı cavablı", "yazılı", "məsələ" (az); "открытые", "развёрнутые", "с развёрнутым ответом" (ru); "open", "open-ended", "extended response", "essay" (en).
     - true_false: true/false statements. "doğru/yanlış", "doğru-səhv" (az); "верно/неверно", "да/нет" (ru); "true/false" (en).

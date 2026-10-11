@@ -86,7 +86,7 @@ class ExamExport
         foreach ($sets as $set) {
             $set->loadMissing('questions');
             foreach ($set->questions as $q) {
-                $fields = [$q->prompt, $q->passage, $q->answer, $q->explanation];
+                $fields = [$q->prompt, $q->passage, $q->answer, $q->explanation, ...array_values((array) ($q->meta['accept'] ?? []))];
                 foreach ((array) ($q->options ?? []) as $opt) {
                     $fields = [...$fields, ...(is_array($opt) ? [$opt['l'] ?? '', $opt['r'] ?? ''] : [$opt])];
                 }
@@ -97,6 +97,22 @@ class ExamExport
         }
 
         return array_values(array_unique($latex));
+    }
+
+    /**
+     * The other answers a fill-in takes, each rendered like the answer itself
+     * (a formula as a formula, not its raw $x^2$), joined by commas.
+     *
+     * @param  array<int, mixed>  $accept
+     */
+    public static function acceptedHtml(array $accept, ?string $codeLang = null): string
+    {
+        $parts = array_map(
+            fn ($a): string => ExamMarkup::render((string) $a, $codeLang),
+            array_values(array_filter($accept, fn ($a): bool => is_string($a) && trim($a) !== '')),
+        );
+
+        return implode(', ', $parts);
     }
 
     public function filename(QuestionSet $set, bool $answers, string $ext): string
@@ -207,7 +223,7 @@ class ExamExport
                     if ($withAnswers) {
                         $html .= '<p><strong>'.$t['answer'].':</strong> '.ExamMarkup::render($q->answer, $lang).'</p>';
                         if (! empty($q->meta['accept'])) {
-                            $html .= '<p><em>'.$t['accepted'].': '.e(implode(', ', $q->meta['accept'])).'</em></p>';
+                            $html .= '<p><em>'.$t['accepted'].': '.self::acceptedHtml($q->meta['accept'], $lang).'</em></p>';
                         }
                     } elseif (! str_contains($q->prompt, '____')) {
                         $html .= '<p>'.str_repeat('_', 40).'</p>';

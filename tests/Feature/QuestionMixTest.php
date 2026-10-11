@@ -280,4 +280,28 @@ class QuestionMixTest extends TestCase
                 && str_contains($user, '- Old one');
         });
     }
+
+    public function test_the_list_counts_every_type_a_set_has(): void
+    {
+        $teacher = User::factory()->create();
+        $made = QuestionSet::create([
+            'user_id' => $teacher->id, 'variant_number' => 1, 'title' => 'Mixed', 'language' => 'Azerbaijani',
+            'num_mcq' => 2, 'num_open' => 1, 'status' => QuestionSet::STATUS_COMPLETED, 'credits_spent' => 1,
+        ]);
+        foreach (['mcq', 'true_false', 'mcq', 'open', 'true_false', 'fill_blank'] as $i => $type) {
+            $made->questions()->create(['type' => $type, 'position' => $i + 1, 'prompt' => "Q{$i}", 'options' => [], 'answer' => 'a', 'points' => 1]);
+        }
+        // Still being made: what was asked for.
+        $making = QuestionSet::create([
+            'user_id' => $teacher->id, 'variant_number' => 1, 'title' => 'Making', 'language' => 'Azerbaijani',
+            'blueprint' => ['counts' => ['open' => 3, 'mcq' => 2]],
+            'num_mcq' => 2, 'num_open' => 3, 'status' => QuestionSet::STATUS_PROCESSING, 'credits_spent' => 1,
+        ]);
+
+        $list = collect($this->actingAs($teacher, 'sanctum')->getJson('/api/question-sets')->assertOk()->json())->keyBy('id');
+
+        $this->assertSame(['mcq' => 2, 'open' => 1, 'true_false' => 2, 'fill_blank' => 1], $list[$made->id]['type_counts']);
+        $this->assertSame(6, $list[$made->id]['questions_count']);
+        $this->assertSame(['mcq' => 2, 'open' => 3], $list[$making->id]['type_counts']);
+    }
 }

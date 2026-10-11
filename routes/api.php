@@ -167,10 +167,14 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         Route::get('/question-sets', [QuestionSetController::class, 'index']);
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
+        // One sentence read into the new-exam form's fields, as the teacher types.
+        Route::post('/question-sets/interpret', [QuestionSetController::class, 'interpret'])->middleware('throttle:30,1');
         Route::get('/question-sets/{id}', [QuestionSetController::class, 'show']);
         Route::put('/question-sets/{id}', [QuestionSetController::class, 'update']);
         Route::post('/question-sets/{id}/retry', [QuestionSetController::class, 'retry']);
         Route::post('/question-sets/{id}/refine', [QuestionSetController::class, 'refine']);
+        // Another parallel variant of a finished test, in the same group.
+        Route::post('/question-sets/{id}/variant', [QuestionSetController::class, 'variant']);
         Route::post('/question-sets/{id}/undo-refine', [QuestionSetController::class, 'undoRefine']);
         Route::delete('/question-sets/{id}', [QuestionSetController::class, 'destroy']);
         // The question bank: every question the teacher made, reused by copying.

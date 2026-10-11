@@ -128,7 +128,22 @@ class TeacherProfile extends Model
     /** Grade slugs from config('teaching.grades'). */
     public function gradeSlugs(): array
     {
-        return $this->gradeRows()->pluck('grade')->all();
+        return self::sortedGrades($this->gradeRows()->pluck('grade')->all());
+    }
+
+    /**
+     * Grades in school order (məktəbəqədər, 1 … 11, universitet), not the
+     * order the teacher happened to tick them in.
+     *
+     * @param  array<int, string>  $grades
+     * @return array<int, string>
+     */
+    public static function sortedGrades(array $grades): array
+    {
+        $order = array_flip(config('teaching.grades', []));
+        usort($grades, fn ($a, $b) => ($order[$a] ?? PHP_INT_MAX) <=> ($order[$b] ?? PHP_INT_MAX));
+
+        return array_values($grades);
     }
 
     /** Language slugs from config('teaching.languages') — the medium of instruction. */

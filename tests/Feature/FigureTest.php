@@ -427,6 +427,24 @@ class FigureTest extends TestCase
         $this->assertNull(FigureSpec::clean(['kind' => 'chart', 'categories' => ['a'], 'series' => [['values' => ['x']]]]));
     }
 
+    public function test_a_shaded_part_of_a_whole_is_a_fraction(): void
+    {
+        $model = ['kind' => 'fraction', 'alt' => '8 bərabər hissəyə bölünmüş dairə, 3 hissəsi rənglənib',
+            'fraction' => ['shape' => 'circle', 'parts' => 8, 'shaded' => 3, 'wholes' => 1]];
+
+        $stored = OpenRouterService::figureFrom($model);
+
+        $this->assertSame(['v' => 1, 'kind' => 'fraction', 'shape' => 'circle', 'parts' => 8, 'shaded' => 3, 'alt' => $model['alt']], $stored);
+        // A refine gives it back as it was.
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+        // 7/4: two strips of four.
+        $this->assertSame(2, FigureSpec::clean(['kind' => 'fraction', 'shape' => 'bar', 'parts' => 4, 'shaded' => 7, 'wholes' => 2])['wholes']);
+        $this->assertSame('bar', FigureSpec::clean(['kind' => 'fraction', 'shape' => 'star', 'parts' => 4, 'shaded' => 1])['shape']);
+        $this->assertNull(FigureSpec::clean(['kind' => 'fraction', 'shape' => 'bar', 'parts' => 4, 'shaded' => 5]), 'more shaded than there is');
+        $this->assertNull(FigureSpec::clean(['kind' => 'fraction', 'shape' => 'bar', 'parts' => 40, 'shaded' => 1]));
+        $this->assertNull(OpenRouterService::figureFrom(['kind' => 'fraction', 'fraction' => ['shape' => 'none', 'parts' => 0, 'shaded' => 0, 'wholes' => 0]]));
+    }
+
     #[DataProvider('figureReferences')]
     public function test_a_question_pointing_at_a_figure_is_recognised(string $prompt, bool $refers): void
     {

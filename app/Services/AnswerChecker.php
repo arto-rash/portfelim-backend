@@ -31,14 +31,18 @@ class AnswerChecker
 
     private const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
+    /** Questions per answer-check call; the calls run in parallel. */
+    private const BATCH = 5;
+
     public function __construct(private PythonRunner $runner) {}
 
     /**
      * @param  list<array<string, mixed>>  $questions  as normalised for saving
      * @param  list<int>|null  $only  the indexes to check (a refine's new or changed questions); null for all
+     * @param  (callable(int, int): void)|null  $onProgress  (items checked, items to check) as the model's batches land
      * @return list<array<string, mixed>>
      */
-    public function check(array $questions, string $language, OpenRouterService $ai, ?int $setId = null, ?array $only = null): array
+    public function check(array $questions, string $language, OpenRouterService $ai, ?int $setId = null, ?array $only = null, ?callable $onProgress = null): array
     {
         if (! config('services.answer_check.enabled', true)) {
             return $questions;
@@ -68,7 +72,7 @@ class AnswerChecker
         }
 
         try {
-            $questions = $this->review($questions, $explain, $language, $ai, $stats, $skip);
+            $questions = $this->review($questions, $explain, $language, $ai, $stats, $skip, $onProgress);
         } catch (Throwable $e) {
             Log::warning('answer check: review failed', ['set' => $setId, 'error' => $e->getMessage()]);
             // No explanation beats one written for the old key, or one arguing with itself.
@@ -464,9 +468,10 @@ class AnswerChecker
      * @param  array<int, string>  $explain  index => what the explanation must say
      * @param  array<string, int>  $stats
      * @param  array<int, mixed>  $skip  questions left as they are
+     * @param  (callable(int, int): void)|null  $onProgress
      * @return list<array<string, mixed>>
      */
-    private function review(array $questions, array $explain, string $language, OpenRouterService $ai, array &$stats, array $skip = []): array
+    private function review(array $questions, array $explain, string $language, OpenRouterService $ai, array &$stats, array $skip = [], ?callable $onProgress = null): array
     {
         $solve = [];
         $views = [];
@@ -507,7 +512,22 @@ class AnswerChecker
             ], fn ($v) => $v !== null && $v !== '');
         }
 
-        $reply = $ai->reviewAnswers($solve, $explainItems, $language);
+        // Small batches sent at once: the check takes as long as the slowest
+        // batch, not the whole exam's worth of reasoning in one reply.
+        $batches = [];
+        foreach (array_chunk($solve, self::BATCH) as $part) {
+            $batches[] = ['solve' => $part, 'explain' => []];
+        }
+        foreach (array_chunk($explainItems, self::BATCH * 2) as $part) {
+            $batches[] = ['solve' => [], 'explain' => $part];
+        }
+        $items = count($solve) + count($explainItems);
+        $checked = 0;
+        $onProgress && $onProgress(0, $items);
+        $reply = $ai->reviewAnswersBatched($batches, $language, function (int $n) use (&$checked, $items, $onProgress) {
+            $checked += $n;
+            $onProgress && $onProgress($checked, $items);
+        });
 
         foreach ($views as $i => $view) {
             $q = $questions[$i];

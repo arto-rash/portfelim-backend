@@ -25,7 +25,7 @@ use Throwable;
 final class FigureImages
 {
     /** Bump to re-render every cached figure (e.g. after a renderer change). */
-    private const VERSION = 'v5';
+    private const VERSION = 'v7';
 
     private const CONCURRENCY = 6;
 
