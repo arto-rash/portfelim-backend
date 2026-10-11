@@ -77,8 +77,10 @@ class MathImagesTest extends TestCase
 
         $img = MathImages::img('\sqrt{25}');
         $this->assertStringContainsString('src="data:image/png;base64,', $img);
-        // 60x30 px of ink after trimming the border, shown at a third: 20 x 10.
-        $this->assertStringContainsString('width:20px;height:10px', $img);
+        // 60x30 px of ink after trimming the border, shown at a third: 20 x 10 — in em for the
+        // PDF (13.5 px text), and as attributes for Word, which reads nothing else.
+        $this->assertStringContainsString('width="20" height="10"', $img);
+        $this->assertStringContainsString('width:1.481em;height:0.741em', $img);
     }
 
     public function test_a_failing_formula_is_retried_once_then_shown_as_text_not_a_remote_url(): void

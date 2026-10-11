@@ -5,7 +5,7 @@
     <style>
         * { font-family: DejaVu Sans, sans-serif; }
         body { font-size: 13px; color: #111; line-height: 1.8; }
-        img.math { vertical-align: -0.7em; }
+        /* Formulas size and align themselves (MathImages::tag). */
         sup, sub { font-size: 0.75em; }
         h1 { font-size: 18px; margin: 16px 0 8px; }
         h2 { font-size: 15px; margin: 14px 0 6px; }
@@ -14,6 +14,8 @@
         ol { list-style: decimal; padding-left: 18px; margin: 3px 0; }
         blockquote { border-left: 3px solid #999; padding-left: 8px; color: #555; margin: 4px 0; }
         code { background: #f1f1f1; padding: 0 2px; font-family: 'DejaVu Sans Mono', monospace; }
+        /* The rule on * would give code's colour spans the page's font. */
+        code span, pre span { font-family: 'DejaVu Sans Mono', monospace; }
         pre { background: #f1f1f1; padding: 6px; }
         table { border-collapse: collapse; margin: 4px 0; }
         td, th { border: 1px solid #888; padding: 2px 6px; }

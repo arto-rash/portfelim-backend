@@ -291,6 +291,16 @@ class ExamMarkup
             '<strong><b><em><i><u><s><strike><sup><sub><br><img>'
                 .'<ul><ol><li><blockquote><a><table><thead><tbody><tr><td><th><hr>',
         );
+        // Closed the XHTML way: Word's HTML reader parses XML, and one bare <br> (the editor's own,
+        // or the one a new paragraph became above) cost the question all its formatting, formulas
+        // and pictures in Word — it fell back to plain text.
+        $html = preg_replace('#<(br|hr)\b[^>]*?/?>#i', '<$1 />', $html) ?? $html;
+        // The editor's tables ruled like the markup's (toHtml): Word draws a table without a border attribute as bare text in columns.
+        $html = preg_replace(
+            ['#<table\b[^>]*>#i', '#<(td|th)\b[^>]*>#i'],
+            ['<table border="1" style="border-collapse: collapse; margin: 4px 0;">', '<$1 style="border: 1px solid #555; padding: 3px 8px;">'],
+            $html,
+        ) ?? $html;
 
         $html = preg_replace_callback('/%%PIC(\d+)%%/', fn (array $m): string => $pictures[(int) $m[1]] ?? '', $html) ?? $html;
         $html = self::tidyBreaks($html);

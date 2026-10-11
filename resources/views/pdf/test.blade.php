@@ -5,16 +5,19 @@
     <style>
         * { font-family: DejaVu Sans, sans-serif; }
         body { font-size: 13.5px; color: #111; line-height: 1.8; }
-        img.math { vertical-align: -0.7em; }
+        /* Formulas size and align themselves (MathImages::tag). */
         sup, sub { font-size: 0.75em; }
         ul { list-style: disc; padding-left: 18px; margin: 3px 0; }
         ol { list-style: decimal; padding-left: 18px; margin: 3px 0; }
         blockquote { border-left: 3px solid #999; padding-left: 8px; color: #555; margin: 4px 0; }
         .figure { margin: 6px 0 6px 18px; }
         .keep { page-break-inside: avoid; }
-        .option-figures { margin: 6px 0 4px 18px; page-break-inside: avoid; }
-        .option-figures td { vertical-align: top; padding: 0 18px 10px 0; }
+        .option-figures { margin: 6px 0 4px 18px; } /* kept with its question by .keep */
+        /* No grid: the page's td rule drew one, the letters touching its lines. */
+        .option-figures td { vertical-align: top; padding: 0 18px 10px 0; border: none; }
         code { background: #f1f1f1; padding: 0 2px; font-family: 'DejaVu Sans Mono', monospace; }
+        /* The rule on * would give code's colour spans the page's font. */
+        code span, pre span { font-family: 'DejaVu Sans Mono', monospace; }
         pre { background: #f1f1f1; padding: 6px; }
         table { border-collapse: collapse; margin: 4px 0; }
         td, th { border: 1px solid #888; padding: 2px 6px; }
@@ -84,7 +87,7 @@
             @php $prevPassage = $q->passage; @endphp
 
             <div class="q">
-                {{-- A question's text and its figure stay on one page. --}}
+                {{-- A question's text, its figure and its choices stay on one page. --}}
                 <div class="keep">
                     <div class="q-head">{{ $i + 1 }}. {!! \App\Support\ExamMarkup::render($q->prompt, $lang) !!}
                         <span class="q-points">({{ $q->points }} {{ $t['points_short'] }})</span>
@@ -93,7 +96,6 @@
                     @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure)) !== '')
                         <div class="figure">{!! $figure !!}</div>
                     @endif
-                </div>
 
                 @if ($q->type === 'mcq' || $q->type === 'true_false')
                     @if (! empty($q->option_figures))
@@ -106,7 +108,8 @@
                                             {{-- A bare "II" beside its letter only repeats it. --}}
                                             <div>{{ $letters[$oi] ?? ($oi + 1) }}.@unless (! empty($q->option_figures[$oi]) && preg_match('/^\s*[IVX]+\s*$/', $opt)) {!! \App\Support\ExamMarkup::render($opt, $lang) !!}@endunless</div>
                                             @if (! empty($q->option_figures[$oi]))
-                                                {!! \App\Support\FigureImages::html($q->option_figures[$oi], 230) !!}
+                                                {{-- Two to a row, each as large as its half of the line allows: its labels stay legible. --}}
+                                                {!! \App\Support\FigureImages::html($q->option_figures[$oi], 300) !!}
                                             @endif
                                         </td>
                                     @endforeach
@@ -120,6 +123,11 @@
                             @endforeach
                         </div>
                     @endif
+                @endif
+                </div>
+
+                @if ($q->type === 'mcq' || $q->type === 'true_false')
+                    {{-- Choices: above, with the question. --}}
                 @elseif ($q->type === 'fill_blank')
                     @unless (str_contains($q->prompt, '____'))
                         <div class="answer-lines"><div class="line"></div></div>

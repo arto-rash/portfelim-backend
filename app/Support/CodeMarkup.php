@@ -319,6 +319,34 @@ final class CodeMarkup
     }
 
     /**
+     * Inline code made right for dompdf, which draws the background of an
+     * inline element holding other elements (the colour spans) a line too
+     * high — a grey box floating over the words — and gives those spans the
+     * page's own font, not the code's. The grey goes on the innermost runs
+     * instead, each in the code's font.
+     */
+    public static function forPdf(string $html): string
+    {
+        if (! str_contains($html, '<code')) {
+            return $html;
+        }
+        $grey = 'background-color: #f0f2f5;';
+
+        return preg_replace_callback('#<code style="([^"]*?)\s*'.preg_quote($grey, '#').'">(.*?)</code>#s', function (array $m) use ($grey): string {
+            if (! str_contains($m[2], '<span')) {
+                return $m[0];
+            }
+            $runs = '';
+            foreach (preg_split('/(<[^>]+>)/', $m[2], -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                $runs .= str_starts_with($part, '<') ? $part : '<span style="'.self::MONO.' '.$grey.'">'.$part.'</span>';
+            }
+
+            // background: none — the page's own code rule would draw the box again.
+            return '<code style="'.$m[1].' background: none;">'.$runs.'</code>';
+        }, $html) ?? $html;
+    }
+
+    /**
      * Code made Word-safe. PhpWord's HTML reader has no <pre>, collapses
      * whitespace and writes a <br> where Word may drop it, so a block becomes
      * one paragraph per line — hard spaces for the indentation, colour spans

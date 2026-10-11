@@ -12,10 +12,13 @@ use App\Support\MathImages;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\Element\Section;
+use PhpOffice\PhpWord\Element\Table;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
 use PhpOffice\PhpWord\Shared\Html;
 use PhpOffice\PhpWord\SimpleType\Jc;
+use PhpOffice\PhpWord\Style\Paragraph;
 use Throwable;
 
 /** Builds the test / answer-key documents as raw bytes (so they can be downloaded or zipped). */
@@ -33,7 +36,7 @@ class ExamExport
 
         // Every image is embedded as a data URI (formulas, brand mark), so the
         // PDF never needs the network — and must not wait on it.
-        return Pdf::loadView($view, $data)->setOption('isRemoteEnabled', false)
+        return Pdf::loadHTML(CodeMarkup::forPdf(view($view, $data)->render()))->setOption('isRemoteEnabled', false)
             // Only the glyphs the document uses: the three full DejaVu fonts were two thirds of every file.
             ->setOption('isFontSubsettingEnabled', true)
             ->output();
@@ -127,6 +130,11 @@ class ExamExport
 
     private function buildDocx(QuestionSet $set, bool $withAnswers): PhpWord
     {
+        // Text is written to the document's XML escaped. PhpWord's default is
+        // raw, so one "<" or "&" in a question (x < 5, a code block's
+        // #include <iostream>) made the whole file one Word refuses to open.
+        Settings::setOutputEscapingEnabled(true);
+
         $phpWord = new PhpWord;
         $phpWord->setDefaultFontName('DejaVu Sans');
         $phpWord->setDefaultFontSize(11);
@@ -195,14 +203,16 @@ class ExamExport
                 case 'true_false':
                     $options = $q->options ?? [];
                     $correctIndex = array_search($q->answer, $options, true);
-                    foreach ($options as $oi => $opt) {
-                        $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt, $lang);
-                        if ($withAnswers && $oi === $correctIndex) {
-                            $line = '<strong>'.$line.'</strong>';
-                        }
-                        $html .= $pad.$line.'</p>';
-                        if (! empty($q->option_figures[$oi]) && ($figure = FigureImages::html($q->option_figures[$oi], 230)) !== '') {
-                            $html .= $pad.$figure.'</p>';
+                    if (! empty($q->option_figures)) {
+                        // Choices that are figures two to a row, as on the PDF, not one under another down two pages.
+                        $html .= $this->optionFiguresTable($q, $options, $lang);
+                    } else {
+                        foreach ($options as $oi => $opt) {
+                            $line = ($this->letters[$oi] ?? ($oi + 1)).'. '.ExamMarkup::render($opt, $lang);
+                            if ($withAnswers && $oi === $correctIndex) {
+                                $line = '<strong>'.$line.'</strong>';
+                            }
+                            $html .= $pad.$line.'</p>';
                         }
                     }
                     // Spell the answer out as well as bolding it. PhpWord's HTML
@@ -300,6 +310,30 @@ class ExamExport
         }
     }
 
+    /**
+     * Figure choices in a borderless table, two to a row: each its letter
+     * (and caption, unless only "II") above its figure.
+     *
+     * @param  array<int, mixed>  $options
+     */
+    private function optionFiguresTable(mixed $q, array $options, ?string $lang): string
+    {
+        $rows = '';
+        foreach (array_chunk($options, 2, true) as $row) {
+            $cells = '';
+            foreach ($row as $oi => $opt) {
+                $figure = $q->option_figures[$oi] ?? null;
+                $caption = $figure && preg_match('/^\s*[IVX]+\s*$/', (string) $opt) ? '' : ' '.ExamMarkup::render((string) $opt, $lang);
+                $image = $figure ? FigureImages::html($figure, 260) : '';
+                $cells .= '<td>'.($this->letters[$oi] ?? ($oi + 1)).'.'.$caption.($image !== '' ? '<br />'.$image : '').'</td>';
+            }
+            $rows .= '<tr>'.$cells.'</tr>';
+        }
+
+        // In a paragraph, as a prompt's own table is: addHtml() lifts it out of one.
+        return '<p><table>'.$rows.'</table></p>';
+    }
+
     /** @param  array<string, string>  $t */
     private function promptHtml(int $index, mixed $q, bool $withAnswers, array $t, ?string $lang): string
     {
@@ -307,19 +341,69 @@ class ExamExport
 
         $figure = $q->figure ? FigureImages::html($q->figure) : '';
 
-        return '<p><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt, $lang).$points.'</p>'
+        // Space above each question: Word's paragraphs have none, and the questions ran into each other.
+        return '<p style="margin-top: 10pt;"><strong>'.($index + 1).'. </strong>'.ExamMarkup::render($q->prompt, $lang).$points.'</p>'
             .($figure !== '' ? '<p>'.$figure.'</p>' : '');
+    }
+
+    /** Every outermost table and list closed out of its paragraph, nested ones and all. */
+    private static function liftBlocks(string $html): string
+    {
+        $offset = 0;
+        while (preg_match('#<(table|ul|ol)\b#i', $html, $open, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            [$tag, $start] = [strtolower($open[1][0]), $open[0][1]];
+            $depth = 0;
+            $end = $start;
+            while (preg_match('#<(/?)'.$tag.'\b[^>]*>#i', $html, $mark, PREG_OFFSET_CAPTURE, $end) === 1) {
+                $depth += $mark[1][0] === '/' ? -1 : 1;
+                $end = $mark[0][1] + strlen($mark[0][0]);
+                if ($depth === 0) {
+                    break;
+                }
+            }
+            if ($depth !== 0) {
+                break;
+            }
+            $html = substr($html, 0, $start).'</p>'.substr($html, $start, $end - $start).'<p>'.substr($html, $end);
+            $offset = $end + 7;
+        }
+
+        return $html;
     }
 
     private function addHtml(Section $section, string $html): void
     {
-        // Word holds no table inside a paragraph: a prompt's table of values stands between two.
-        $html = preg_replace('#(<table\b.*?</table>)#s', '</p>$1<p>', $html) ?? $html;
+        $from = $section->countElements();
+        // Word holds no table or list inside a paragraph: a prompt's table of values, or the
+        // editor's bulleted list, stands between two (a list inside one made PhpWord throw,
+        // and the question fell back to plain text).
+        $html = self::liftBlocks($html);
         $html = preg_replace('#<p>\s*</p>#', '', $html) ?? $html;
         try {
             Html::addHtml($section, CodeMarkup::forWord($html), false, false);
         } catch (Throwable $e) {
+            // Plain text keeps the question on paper; the log says what Word's reader could not take.
+            report($e);
             $section->addText(trim(html_entity_decode(strip_tags($html))));
+        }
+
+        // One question's paragraphs kept on one page, as the PDF keeps them: Word otherwise left
+        // a question's text at the foot of a page and its figure or its choices on the next.
+        $added = array_slice($section->getElements(), $from);
+        foreach ($added as $element) {
+            // A row (a figure choice's letter and figure, a table's line) never split across pages.
+            if ($element instanceof Table) {
+                foreach ($element->getRows() as $row) {
+                    $row->getStyle()->setCantSplit(true);
+                }
+            }
+        }
+        array_pop($added);
+        foreach ($added as $element) {
+            $style = method_exists($element, 'getParagraphStyle') ? $element->getParagraphStyle() : null;
+            if ($style instanceof Paragraph) {
+                $style->setKeepNext(true);
+            }
         }
     }
 }
