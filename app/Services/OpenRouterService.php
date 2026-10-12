@@ -2335,7 +2335,8 @@ PROMPT;
         {$passageRule}
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
-          misconception briefly in "explanation".
+          misconception briefly in "explanation". Never put a letter or number label in an option ("A) …",
+          "B. …"): the app letters and shuffles the options itself.
         - Set every question's "difficulty" (easy|medium|hard|olympiad) and "skill" (the ability it measures,
           in the exam language, e.g. "problem solving", "analysis").
         - Ground questions in the supplied materials. Only if the materials are insufficient, fall back to the
@@ -3316,6 +3317,45 @@ PROMPT;
      * @param  array<int, mixed>  $questions
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * Options the model labelled itself ("B) Uşaqlar", "D) Həsən"): the app adds
+     * its own letters and shuffles, so the page showed "A. B) Uşaqlar". Only when
+     * EVERY option carries a label, each a different letter, are they removed —
+     * one option that happens to begin "A) …" is content and stays. An answer
+     * given as the label alone ("B") or labelled like its option follows along.
+     *
+     * @param  array<int, string>  $options
+     * @return array{0: array<int, string>, 1: string}
+     */
+    public static function withoutOptionLetters(array $options, string $answer): array
+    {
+        $label = '/^\s*(<p>\s*)?\(?([A-FА-Е])\s*[).:]\s+/u';
+        $letters = [];
+        foreach ($options as $o) {
+            if (! preg_match($label, $o, $m)) {
+                return [$options, $answer];
+            }
+            $letters[] = mb_strtoupper($m[2]);
+        }
+        if (count(array_unique($letters)) !== count($letters)) {
+            return [$options, $answer];
+        }
+
+        $stripped = array_map(fn (string $o) => preg_replace($label, '$1', $o, 1) ?? $o, $options);
+        $byLetter = array_combine($letters, $stripped);
+
+        $key = trim($answer);
+        if (preg_match('/^\(?([A-FА-Е])\)?\.?$/u', $key, $m) && isset($byLetter[mb_strtoupper($m[1])])) {
+            $answer = $byLetter[mb_strtoupper($m[1])];
+        } elseif (($at = array_search($answer, $options, true)) !== false) {
+            $answer = $stripped[$at];
+        } else {
+            $answer = preg_replace($label, '$1', $answer, 1) ?? $answer;
+        }
+
+        return [$stripped, $answer];
+    }
+
     private function normalizeQuestions(array $questions): array
     {
         $validTypes = ['mcq', 'open', 'true_false', 'fill_blank', 'matching', 'ordering'];
@@ -3352,6 +3392,7 @@ PROMPT;
                     if (count($options) < 2) {
                         continue 2;
                     }
+                    [$options, $answer] = self::withoutOptionLetters($options, $answer);
                     $options = array_map(self::wrapBareMath(...), $options);
                     $answer = self::wrapBareMath($answer);
                     if (! in_array($answer, $options, true)) {
