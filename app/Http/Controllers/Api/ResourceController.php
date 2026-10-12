@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 class ResourceController extends Controller
@@ -37,6 +38,60 @@ class ResourceController extends Controller
             });
 
         return response()->json($resources);
+    }
+
+    /**
+     * The uploaded file itself, for anyone who sees it in their list.
+     * ?thumb=1 gives a small JPEG of an image, for the list.
+     */
+    public function file(Request $request, int $id): Response
+    {
+        $user = $request->user();
+        $orgIds = $user->activeOrganizations()->pluck('organizations.id');
+        $document = Document::query()
+            ->where(fn ($q) => $q->where('user_id', $user->id)
+                ->orWhere('is_global', true)
+                ->orWhereIn('organization_id', $orgIds))
+            ->findOrFail($id);
+        abort_unless($document->kind === 'file' && $document->path && Storage::disk('local')->exists($document->path), 404);
+
+        $headers = ['Cache-Control' => 'private, max-age=86400'];
+        if ($request->boolean('thumb') && str_starts_with((string) $document->mime_type, 'image/')) {
+            $thumb = self::thumbnail(Storage::disk('local')->path($document->path), 240);
+            if ($thumb !== null) {
+                return response($thumb, 200, $headers + ['Content-Type' => 'image/jpeg']);
+            }
+        }
+
+        return Storage::disk('local')->response($document->path, $document->original_name,
+            $headers + ['Content-Type' => (string) $document->mime_type], 'inline');
+    }
+
+    /** A JPEG at most $max px on its long side, or null when GD can't read it. */
+    private static function thumbnail(string $file, int $max): ?string
+    {
+        $src = @imagecreatefromstring((string) @file_get_contents($file));
+        if ($src === false) {
+            return null;
+        }
+        // Phone photos carry their rotation in EXIF.
+        $orientation = function_exists('exif_read_data') ? (@exif_read_data($file)['Orientation'] ?? 1) : 1;
+        $src = match ((int) $orientation) {
+            3 => imagerotate($src, 180, 0),
+            6 => imagerotate($src, -90, 0),
+            8 => imagerotate($src, 90, 0),
+            default => $src,
+        };
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $scale = min(1, $max / max($w, $h));
+        $dst = imagecreatetruecolor(max(1, (int) round($w * $scale)), max(1, (int) round($h * $scale)));
+        imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, imagesx($dst), imagesy($dst), $w, $h);
+        ob_start();
+        imagejpeg($dst, null, 80);
+
+        return (string) ob_get_clean();
     }
 
     /** Share to (or unshare from) one of the caller's qurums. */

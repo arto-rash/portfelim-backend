@@ -149,6 +149,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/referrals', [ReferralController::class, 'show']);
 
         Route::get('/resources', [ResourceController::class, 'index']);
+        Route::get('/resources/{id}/file', [ResourceController::class, 'file']);
         Route::post('/resources', [ResourceController::class, 'store']);
         Route::delete('/resources/{id}', [ResourceController::class, 'destroy']);
         Route::patch('/resources/{id}/share', [ResourceController::class, 'share']);
