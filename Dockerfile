@@ -4,11 +4,13 @@ FROM php:8.3-fpm-bookworm
 # PHP extensions (the mlocati helper pulls in all the apt libraries automatically).
 # python3 runs the code in "what does this print?" questions to check their key
 # (resources/python/run_snippet.py); supervisor needs it too, but it is named here
-# so the check does not depend on that.
+# so the check does not depend on that. tesseract + poppler read scanned and PDF
+# textbooks for curriculum:ingest (free OCR before any AI page).
 COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/bin/
 RUN install-php-extensions pdo_pgsql pgsql mbstring bcmath gd zip intl exif \
     && apt-get update \
     && apt-get install -y --no-install-recommends nginx supervisor gettext-base python3 \
+       tesseract-ocr tesseract-ocr-aze tesseract-ocr-rus poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Composer

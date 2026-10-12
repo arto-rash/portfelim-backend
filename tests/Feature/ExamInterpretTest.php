@@ -69,6 +69,16 @@ class ExamInterpretTest extends TestCase
         return $set;
     }
 
+    public function test_the_topic_question_gives_an_example_from_the_subject(): void
+    {
+        $this->assertSame('Hansı mövzu? — məs. İsim', ExamRequestInterpreter::askTopic('Hansı mövzu? — məs. Kəsrlər', 'subj_azlang', 'az'));
+        $this->assertSame('Какая тема? — например, Материки', ExamRequestInterpreter::askTopic(null, 'subj_geography', 'ru'));
+        $this->assertSame('Hansı mövzu? — məs. Kəsrlər', ExamRequestInterpreter::askTopic(null, 'subj_math', 'az'));
+        $this->assertSame('Hansı mövzu? — məs. Kəsrlər', ExamRequestInterpreter::askTopic(null, null, 'az'));
+        // The model's own fitting example stays.
+        $this->assertSame('Hansı mövzu? — məs. Feil', ExamRequestInterpreter::askTopic('Hansı mövzu? — məs. Feil', 'subj_azlang', 'az'));
+    }
+
     public function test_a_sentence_becomes_the_forms_fields(): void
     {
         $this->fake($this->answer([

@@ -63,6 +63,21 @@ final class ExamRequestInterpreter
         'en' => 'Which topic? — e.g. Fractions',
     ];
 
+    /** The topic example in that question, fitting the subject (the default is maths). */
+    private const TOPIC_EXAMPLE = [
+        'subj_physics' => ['az' => 'Nyuton qanunları', 'ru' => 'Законы Ньютона', 'en' => "Newton's laws"],
+        'subj_chemistry' => ['az' => 'Dövri sistem', 'ru' => 'Периодическая система', 'en' => 'The periodic table'],
+        'subj_biology' => ['az' => 'Hüceyrə', 'ru' => 'Клетка', 'en' => 'The cell'],
+        'subj_informatics' => ['az' => 'Alqoritmlər', 'ru' => 'Алгоритмы', 'en' => 'Algorithms'],
+        'subj_azlang' => ['az' => 'İsim', 'ru' => 'Существительное', 'en' => 'Nouns'],
+        'subj_azlit' => ['az' => 'Nağıllar', 'ru' => 'Сказки', 'en' => 'Fairy tales'],
+        'subj_history' => ['az' => 'Səfəvilər dövləti', 'ru' => 'Государство Сефевидов', 'en' => 'The Safavid state'],
+        'subj_geography' => ['az' => 'Materiklər', 'ru' => 'Материки', 'en' => 'Continents'],
+        'subj_english' => ['az' => 'Present Simple', 'ru' => 'Present Simple', 'en' => 'Present Simple'],
+        'subj_russian' => ['az' => 'Существительное', 'ru' => 'Существительное', 'en' => 'Nouns'],
+        'subj_science' => ['az' => 'Bitkilər', 'ru' => 'Растения', 'en' => 'Plants'],
+    ];
+
     private const UI_LANGUAGE = ['az' => 'Azerbaijani', 'ru' => 'Russian', 'en' => 'English'];
 
     /** The teacher's request for figures, put into the instructions when the model left it out. */
@@ -181,10 +196,29 @@ final class ExamRequestInterpreter
         // Something to write about: a topic, an exam (its format is the
         // content) or an earlier test. Files the page holds are its business.
         if ($read !== null && ! $result['topic'] && ! $result['exam'] && $refs->isEmpty()) {
-            $result['needs'] = $read['question'] ?: self::ASK_TOPIC[$locale];
+            $result['needs'] = self::askTopic($read['question'] ?? null, $result['subject'] ?? $result['exam_subject'], $locale);
         }
 
         return $result;
+    }
+
+    /**
+     * The model's question when it fits the subject, else ours with an
+     * example from the subject: the prompt's own example ("Kəsrlər") must
+     * not reach an Azərbaycan dili teacher.
+     */
+    public static function askTopic(?string $question, ?string $subject, string $locale): string
+    {
+        $example = self::TOPIC_EXAMPLE[$subject ?? ''][$locale] ?? null;
+        $fractions = $question !== null && preg_match('/kəsr|дроб|fraction/iu', $question);
+        if ($question && ! ($example !== null && $fractions)) {
+            return $question;
+        }
+        if ($example === null) {
+            return self::ASK_TOPIC[$locale];
+        }
+
+        return preg_replace('/(— (?:məs\.|например,|e\.g\.) ).*$/u', '${1}'.$example, self::ASK_TOPIC[$locale]);
     }
 
     /**

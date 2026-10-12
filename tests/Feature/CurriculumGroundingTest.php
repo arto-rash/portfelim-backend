@@ -231,6 +231,42 @@ class CurriculumGroundingTest extends TestCase
         $this->assertSame(['math'], CurriculumGrounding::subjectKeysFor('math', 'ru'));
     }
 
+    public function test_russian_sector_literature_is_its_own_course(): void
+    {
+        $c = 'Azerbaijani national curriculum';
+        CurriculumBook::create(['source_id' => '10', 'curriculum' => $c, 'subject_key' => 'azlit', 'grade' => 7,
+            'title' => 'Ədəbiyyat 7', 'topics' => ['Dədə Qorqud'], 'ingested_at' => now()]);
+        CurriculumBook::create(['source_id' => '11', 'curriculum' => $c, 'subject_key' => 'rulit', 'grade' => 7,
+            'title' => 'Литература 7', 'topics' => ['Пушкин'], 'ingested_at' => now()]);
+        $g = app(CurriculumGrounding::class);
+
+        $this->assertSame('Ədəbiyyat 7', $g->bookFor($c, 'azlit', 7, 'Azerbaijani')->title);
+        $this->assertSame('Литература 7', $g->bookFor($c, 'azlit', 7, 'Azerbaijani', 'ru')->title);
+        // Asked in Russian, sector unsaid: the Russian sector's course.
+        $this->assertSame('Литература 7', $g->bookFor($c, 'azlit', 7, 'Russian')->title);
+        // In English: Ədəbiyyat, the teacher's language request stands.
+        $this->assertSame('Ədəbiyyat 7', $g->bookFor($c, 'azlit', 7, 'English')->title);
+    }
+
+    public function test_the_newest_edition_wins_and_sources_never_mix(): void
+    {
+        $c = 'Azerbaijani national curriculum';
+        foreach ([['501', 1], ['502', 2], ['trims:1502', 1], ['trims:1503', 2], ['640', 1]] as [$id, $part]) {
+            CurriculumBook::create(['source_id' => $id, 'curriculum' => $c, 'subject_key' => 'math', 'grade' => 10,
+                'title' => "Riyaziyyat 10 ({$part}-ci hissə)", 'topics' => [$id], 'ingested_at' => now()]);
+        }
+        $g = app(CurriculumGrounding::class);
+
+        $this->assertSame(['trims:1502', 'trims:1503'], $g->booksFor($c, 'math', 10, 'Azerbaijani')->pluck('source_id')->all());
+
+        // Two e-derslik copies of one book: the later upload.
+        CurriculumBook::create(['source_id' => '700', 'curriculum' => $c, 'subject_key' => 'azlang', 'grade' => 7,
+            'title' => 'Azərbaycan dili - 7', 'topics' => ['köhnə'], 'ingested_at' => now()]);
+        CurriculumBook::create(['source_id' => '812', 'curriculum' => $c, 'subject_key' => 'azlang', 'grade' => 7,
+            'title' => 'Azərbaycan dili - 7', 'topics' => ['yeni'], 'ingested_at' => now()->subDay()]);
+        $this->assertSame('812', $g->bookFor($c, 'azlang', 7)->source_id);
+    }
+
     public function test_the_forms_subject_labels_map_to_book_keys(): void
     {
         $g = app(CurriculumGrounding::class);

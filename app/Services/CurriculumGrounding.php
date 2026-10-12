@@ -35,7 +35,8 @@ class CurriculumGrounding
      * The book shelves to look on, best first. In the Russian or English
      * sector Azərbaycan dili is the state-language course ('azlang_state')
      * and Rus dili, in the Russian sector, the native-language one
-     * ('russian_native'); each falls back to the usual books.
+     * ('russian_native'), and Ədəbiyyat the sector's Литература course
+     * ('rulit'); each falls back to the usual books.
      *
      * @return list<string>
      */
@@ -44,6 +45,7 @@ class CurriculumGrounding
         return match (true) {
             $subjectKey === 'azlang' && in_array($sector, ['ru', 'en'], true) => ['azlang_state', 'azlang'],
             $subjectKey === 'russian' && $sector === 'ru' => ['russian_native', 'russian'],
+            $subjectKey === 'azlit' && $sector === 'ru' => ['rulit', 'azlit'],
             default => [$subjectKey],
         };
     }
@@ -58,13 +60,26 @@ class CurriculumGrounding
      */
     public function booksFor(string $curriculum, string $subjectKey, int $grade, ?string $language = null, ?string $sector = null): Collection
     {
+        // A literature test asked for in Russian, sector unsaid, is the
+        // Russian sector's Литература.
+        if ($sector === null && $subjectKey === 'azlit' && $this->normalizeLang($language) === 'ru') {
+            $sector = 'ru';
+        }
+
         foreach (self::subjectKeysFor($subjectKey, $sector) as $key) {
+            // Newest edition first: trims.edu.az ("trims:N") over e-derslik,
+            // then the later upload (higher id), then the later import.
             $books = CurriculumBook::query()
                 ->where('curriculum', $curriculum)
                 ->where('subject_key', $key)
                 ->where('grade', $grade)
-                ->latest('ingested_at')
-                ->get();
+                ->get()
+                ->sortBy(fn (CurriculumBook $b) => [
+                    str_starts_with((string) $b->source_id, 'trims:') ? 0 : 1,
+                    -(int) preg_replace('/\D/', '', (string) $b->source_id),
+                    -($b->ingested_at?->getTimestamp() ?? 0),
+                ])
+                ->values();
             if ($books->isNotEmpty()) {
                 break;
             }
@@ -82,8 +97,14 @@ class CurriculumGrounding
             ? $want
             : ($books->contains(fn ($b) => $this->bookLang($b) === 'az') ? 'az' : $this->bookLang($books->first()));
 
+        $books = $books->filter(fn ($b) => $this->bookLang($b) === $edition);
+        // One source per edition: never trims part 1 with e-derslik part 2.
+        $trims = $books->filter(fn ($b) => str_starts_with((string) $b->source_id, 'trims:'));
+        if ($trims->isNotEmpty()) {
+            $books = $trims;
+        }
+
         return $books
-            ->filter(fn ($b) => $this->bookLang($b) === $edition)
             ->unique(fn ($b) => self::partOf((string) $b->title))
             ->sortBy(fn ($b) => self::partOf((string) $b->title))
             ->values();

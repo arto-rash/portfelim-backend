@@ -265,6 +265,12 @@ class EpubExtractor
 
     private function plainText(string $html): string
     {
+        return self::htmlText($html);
+    }
+
+    /** The visible text of an (X)HTML page body. */
+    public static function htmlText(string $html): string
+    {
         $html = (string) preg_replace('#<(script|style)[^>]*>.*?</\1>#is', ' ', $html);
         $body = preg_match('#<body[^>]*>(.*)</body>#is', $html, $m) ? $m[1] : $html;
 

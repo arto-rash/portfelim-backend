@@ -47,7 +47,9 @@ return [
     // state-language course ("dövlət dili", or a Cyrillic "Азербайджанский
     // язык" book) → azlang_state; Russian as the language of instruction
     // ("tədris dili", "язык обучения", Cyrillic e-derslik "Русский язык") →
-    // russian_native, as a foreign language ("xarici dil") → russian.
+    // russian_native, as a foreign language ("xarici dil") → russian; a
+    // Cyrillic "Литература" book is the Russian sector's literature course
+    // (its own programme, not a translation of Ədəbiyyat) → rulit.
     'trims_url' => env('CURRICULUM_TRIMS_URL', 'https://trims.edu.az'),
     'request_delay_ms' => (int) env('CURRICULUM_REQUEST_DELAY_MS', 700),
 
@@ -88,6 +90,7 @@ return [
         'azlang' => 'Azerbaijani language',
         'azlang_state' => 'Azerbaijani as the state language',
         'azlit' => 'Literature',
+        'rulit' => 'Literature (Russian sector)',
         'history_az' => 'History of Azerbaijan',
         'history_world' => 'World history',
         'geography' => 'Geography',

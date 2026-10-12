@@ -4,242 +4,385 @@ namespace App\Console\Commands;
 
 use App\Models\CurriculumBook;
 use App\Services\EpubExtractor;
-use App\Services\OpenRouterService;
+use App\Services\Textbooks\PdfTextbook;
+use App\Services\Textbooks\ReaderSource;
+use App\Services\Textbooks\ScannedPageOcr;
+use App\Services\Textbooks\TextbookClassifier;
+use App\Services\Textbooks\TrimsCatalog;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Throwable;
 
 /**
- * Downloads official e-derslik textbooks (EPUB), extracts their curriculum
- * content, and stores it for grounding. Gentle + resumable: skips books already
- * ingested (unless --force), sleeps between requests, discards EPUB binaries.
+ * Imports official textbooks into the grounding corpus (curriculum_books +
+ * curriculum_chapters). Sources:
+ *   epub   – e-derslik.edu.az EPUB download (/books/N/N.epub)
+ *   reader – e-derslik's online reader (player/index3.php?book_id=N), for the
+ *            books with no EPUB; every page is an XHTML file with real text
+ *   auto   – epub, falling back to reader (default)
+ *   trims  – trims.edu.az PDFs (newest editions); stored as source_id "trims:N"
+ * Scanned pages: Tesseract (free) and, in hybrid mode, the AI only for pages
+ * Tesseract reads badly or formula-heavy pages (config curriculum.ocr).
+ * Gentle + resumable: sequential, sleeps between requests, skips stored books
+ * (unless --force), downloads go to the temp dir and are deleted.
  *
  *   php artisan curriculum:ingest --subjects=math,physics --grades=5-11
- *   php artisan curriculum:ingest --book=393        (one book by e-derslik id)
+ *   php artisan curriculum:ingest --book=905 --dry-run
+ *   php artisan curriculum:ingest --source=trims --subjects=math --grades=10
  */
 class CurriculumIngestCommand extends Command
 {
     protected $signature = 'curriculum:ingest
-        {--subjects= : Comma-separated canonical keys (default: config core_subjects)}
+        {--source=auto : auto|epub|reader (e-derslik.edu.az) or trims (trims.edu.az PDFs)}
+        {--subjects= : Comma-separated canonical keys, or "all" (default: config core_subjects)}
         {--grades= : Grade or range, e.g. 8 or 5-11 (default: 1-11)}
-        {--book= : Ingest a single e-derslik book id, skipping catalog scan}
+        {--book= : One book: e-derslik id, or trims resource id with --source=trims}
         {--force : Re-ingest even if already stored}
         {--limit=0 : Stop after N books (0 = no limit)}
-        {--no-ocr : Skip Gemini-vision OCR of scanned (image-only) pages}
-        {--ocr-batch=6 : Pages per OCR request}';
+        {--no-ocr : Leave scanned (image-only) pages empty}
+        {--ocr= : tesseract|ai|hybrid (default: config curriculum.ocr)}
+        {--ocr-batch=6 : Pages per AI OCR request}
+        {--dry-run : Only report per book: source, pages, text/scanned pages, estimated AI pages and $; no AI calls, no DB writes}
+        {--sample=6 : Dry run: scanned pages per book read with Tesseract to estimate the AI share}';
 
-    protected $description = 'Ingest official curriculum textbooks from e-derslik into the grounding corpus';
+    protected $description = 'Ingest official curriculum textbooks (e-derslik EPUB/reader, trims.edu.az PDF) into the grounding corpus';
 
     private string $base;
 
-    public function handle(EpubExtractor $extractor, OpenRouterService $ai): int
+    private array $report = [];
+
+    public function handle(EpubExtractor $epub, ScannedPageOcr $ocr, PdfTextbook $pdf): int
     {
-        // OCR base64-encodes page scans — give this one-time CLI job real headroom
-        // (the box has GBs free; the default 512M limit OOMs on graphics-heavy books).
+        // Page images + AI payloads: give this one-time CLI job real headroom.
         @ini_set('memory_limit', '1536M');
 
         $this->base = rtrim((string) config('curriculum.base_url'), '/');
-        $subjects = $this->option('subjects')
-            ? array_filter(array_map('trim', explode(',', (string) $this->option('subjects'))))
-            : config('curriculum.core_subjects');
+        $source = (string) $this->option('source');
+        if (! in_array($source, ['auto', 'epub', 'reader', 'trims'], true)) {
+            $this->error('--source must be auto, epub, reader or trims.');
+
+            return self::FAILURE;
+        }
+        $mode = (string) ($this->option('ocr') ?: config('curriculum.ocr', 'hybrid'));
+        if (! in_array($mode, ScannedPageOcr::MODES, true)) {
+            $this->error('--ocr must be tesseract, ai or hybrid.');
+
+            return self::FAILURE;
+        }
+        $dry = (bool) $this->option('dry-run');
+        if (! $this->option('no-ocr') && $mode !== 'ai' && $ocr->tesseract()->languages() === []) {
+            $hint = 'Install it: brew install tesseract tesseract-lang (Mac) / apt install tesseract-ocr tesseract-ocr-aze tesseract-ocr-rus (Ubuntu), or set TESSERACT_PATH.';
+            if (! $dry) {
+                $this->error("Tesseract is not available for --ocr={$mode}. {$hint}");
+
+                return self::FAILURE;
+            }
+            $this->warn("Tesseract not found – the estimate assumes every scanned page goes to the AI. {$hint}");
+        }
+        if ($source === 'trims' && ! $pdf->available()) {
+            $this->error('trims PDFs need poppler (pdfinfo, pdftotext, pdftoppm): brew install poppler / apt install poppler-utils.');
+
+            return self::FAILURE;
+        }
+
+        $subjects = $this->subjects();
         [$gMin, $gMax] = $this->gradeRange((string) $this->option('grades'));
         $force = (bool) $this->option('force');
         $limit = (int) $this->option('limit');
 
-        $ids = $this->option('book')
-            ? [(string) $this->option('book')]
-            : $this->catalogIds();
-
-        $this->info(count($ids).' catalog books; filtering to ['.implode(',', $subjects)."] grades {$gMin}-{$gMax}");
+        $candidates = $source === 'trims' ? $this->trimsCandidates() : $this->ederslikCandidates();
+        $this->info(count($candidates).' catalog book(s); filtering to ['.implode(',', $subjects)."] grades {$gMin}-{$gMax}"
+            .($dry ? ' (dry run: no AI, no DB writes)' : ''));
 
         $done = 0;
         $stored = 0;
         $chapters = 0;
+        $cost = 0.0;
 
-        foreach ($ids as $id) {
+        foreach ($candidates as $c) {
             if ($limit > 0 && $done >= $limit) {
                 break;
             }
+            $cls = TextbookClassifier::classify($c['title']);
+            $key = $cls['subject_key'];
+            if ($cls['skip'] !== null || ! in_array($key, $subjects, true)) {
+                if ($this->option('book')) {
+                    $this->warn("  book {$c['id']} \"{$c['title']}\": ".($cls['skip'] ?? "subject {$key} not selected"));
+                }
 
-            if (! $force && CurriculumBook::where('source_id', $id)->exists()) {
+                continue;
+            }
+            if ($cls['grade'] !== null && ($cls['grade'] < $gMin || $cls['grade'] > $gMax)) {
+                continue;
+            }
+            $sourceId = $source === 'trims' ? 'trims:'.$c['id'] : (string) $c['id'];
+            $exists = CurriculumBook::where('source_id', $sourceId)->exists();
+            if ($exists && ! $force && ! $dry) {
                 continue; // resumable
             }
 
-            // Cheap pre-filter from the book page title before the ~16 MB download.
-            [$subjectKey, $grade] = $this->peek($id);
-            if ($subjectKey === null || ! in_array($subjectKey, $subjects, true)) {
-                continue;
-            }
-            if ($grade !== null && ($grade < $gMin || $grade > $gMax)) {
-                continue;
-            }
-
-            $this->line("→ book {$id}: {$subjectKey} grade ".($grade ?? '?'));
+            $this->line("→ {$sourceId}: {$key} grade ".($cls['grade'] ?? '?')." – {$c['title']}");
 
             try {
-                $n = $this->ingestBook($id, $subjectKey, $extractor, $ai);
-                if ($n !== null) {
+                $row = $this->ingestBook($c, $sourceId, $source, $cls, $mode, $epub, $ocr, $pdf);
+                $row['stored'] = $exists ? 'yes' : '';
+                $this->report[] = $row;
+                $done++;
+                $cost += $row['ai_cost'];
+                if (! $dry && $row['chapters'] !== null) {
                     $stored++;
-                    $chapters += $n;
-                    $done++;
+                    $chapters += $row['chapters'];
                 }
             } catch (Throwable $e) {
-                $this->warn("  ! failed book {$id}: ".$e->getMessage());
+                $this->warn("  ! failed {$sourceId}: ".$e->getMessage());
             }
 
-            usleep(700_000); // be gentle on the state portal
+            usleep((int) config('curriculum.request_delay_ms', 700) * 1000);
         }
 
-        $this->info("Done. Stored/updated {$stored} book(s), {$chapters} chapter(s).");
+        if ($dry) {
+            $this->table(
+                ['id', 'source', 'subject', 'gr', 'title', 'pages', 'text', 'scanned', 'AI pages (est)', 'AI $ (est)', 'topics', 'sections', 'stored'],
+                array_map(fn ($r) => [
+                    $r['id'], $r['source'], $r['subject'], $r['grade'], mb_strimwidth($r['title'], 0, 44, '…'),
+                    $r['pages'], $r['text_pages'], $r['scanned'], $r['ai_pages'], number_format($r['ai_cost'], 2),
+                    $r['topics'], $r['sections'], $r['stored'],
+                ], $this->report),
+            );
+            $this->info(sprintf('Dry run: %d book(s), est. %d AI page(s), est. $%.2f. Nothing written.',
+                count($this->report), array_sum(array_column($this->report, 'ai_pages')), $cost));
+
+            return self::SUCCESS;
+        }
+
+        $this->info(sprintf('Done. Stored/updated %d book(s), %d chapter(s). AI OCR cost $%.4f.', $stored, $chapters, $cost));
 
         return self::SUCCESS;
     }
 
-    /** Scrape the portal for all book ids. */
-    private function catalogIds(): array
+    /**
+     * @param  array{id: string, title: string}  $c
+     * @param  array{subject_key: ?string, grade: ?int, lang: string}  $cls
+     */
+    private function ingestBook(array $c, string $sourceId, string $source, array $cls, string $mode, EpubExtractor $epub, ScannedPageOcr $ocr, PdfTextbook $pdf): array
     {
-        $html = (string) $this->get($this->base.'/portal/index.php');
-        preg_match_all('/book\.php\?id=(\d+)/', $html, $m);
-
-        return array_values(array_unique($m[1] ?? []));
-    }
-
-    /** Read the book page title ("E-Dərslik - Fizika - 11") -> [subjectKey, grade]. */
-    private function peek(string $id): array
-    {
-        $html = (string) $this->get($this->base."/portal/book.php?id={$id}");
-        if (! preg_match('#<title>([^<]+)#i', $html, $m)) {
-            return [null, null];
-        }
-        $title = trim((string) preg_replace('/^\s*E-D[əe]rslik\s*-\s*/ui', '', html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-
-        $grade = preg_match('/\b(1[01]|[1-9])\b/u', $title, $gm) ? (int) $gm[1] : null;
-        $subject = trim((string) preg_replace('/[\s-]*\b(1[01]|[1-9])\b.*$/u', '', preg_replace('/\s*\(.*?\)\s*/u', ' ', $title)));
-
-        return [$this->subjectKey($subject), $grade];
-    }
-
-    private function ingestBook(string $id, string $subjectKey, EpubExtractor $extractor, OpenRouterService $ai): ?int
-    {
-        $tmp = tempnam(sys_get_temp_dir(), 'edu').'.epub';
+        $tmp = null;
         try {
-            $body = $this->get($this->base."/books/{$id}/{$id}.epub", 120);
-            if ($body === null || strlen($body) < 1000) {
-                throw new \RuntimeException('empty EPUB download');
-            }
-            file_put_contents($tmp, $body);
+            [$book, $used, $tmp, $image] = $this->load($c, $source, $epub, $pdf);
 
-            $r = $extractor->parse($tmp);
-            $pages = $r['pages'];
+            $pages = $book['pages'];
+            $scanned = array_values(array_filter(array_keys($pages), fn ($i) => $pages[$i]['text'] === '' && $pages[$i]['image'] !== null));
+            $textPages = count(array_filter($pages, fn ($p) => $p['text'] !== ''));
+            $stats = ['scanned' => count($scanned), 'ai' => 0, 'ai_cost' => 0.0, 'tesseract' => 0];
 
-            // Scanned pages have no HTML text — OCR their page scans with Gemini.
-            $scanned = array_values(array_filter(
-                array_keys($pages),
-                fn ($i) => $pages[$i]['text'] === '' && $pages[$i]['image'] !== null,
-            ));
             if ($scanned !== [] && ! $this->option('no-ocr')) {
-                $pages = $this->ocrPages($tmp, $pages, $scanned, $extractor, $ai);
+                $opts = [
+                    'mode' => $mode,
+                    'subject' => $cls['subject_key'],
+                    'tess_lang' => TextbookClassifier::tesseractLang($cls['subject_key'], $cls['lang']),
+                    'ai_lang' => TextbookClassifier::aiLanguage($cls['subject_key'], $cls['lang']),
+                    'batch' => (int) $this->option('ocr-batch'),
+                    'dry_run' => (bool) $this->option('dry-run'),
+                    'sample' => $ocr->tesseract()->languages() === [] ? 0 : (int) $this->option('sample'),
+                ];
+                if (! $opts['dry_run']) {
+                    $this->line("  OCR ({$mode}, tesseract {$opts['tess_lang']}): ".count($scanned).' scanned page(s)');
+                }
+                $res = $ocr->run($pages, $scanned, $image, $opts, fn ($m) => $this->warn($m));
+                $pages = $res['pages'];
+                $stats = $res['stats'];
             }
 
-            $chapters = $extractor->assembleChapters($pages, $r['sections']);
+            $chapters = $epub->assembleChapters($pages, $book['sections']);
+            $row = [
+                'id' => $sourceId, 'source' => $used, 'subject' => $cls['subject_key'], 'grade' => $cls['grade'] ?? $book['grade'] ?? '?',
+                'title' => $c['title'], 'pages' => count($pages), 'text_pages' => $textPages, 'scanned' => $stats['scanned'],
+                'ai_pages' => $stats['ai'], 'ai_cost' => (float) $stats['ai_cost'], 'topics' => count($book['topics'] ?? []),
+                'sections' => count($book['sections']), 'chapters' => null,
+            ];
 
-            // Nothing usable — don't store an "available but empty" book (would show
-            // "0 mövzu" on the chip and inject a blank topic list). Scanned-only books
-            // reach here under --no-ocr; re-run with OCR to backfill.
-            if (($r['topics'] ?? []) === [] && $chapters === []) {
-                $this->warn("  ! skipped book {$id}: no topics or lesson text extracted"
+            if ($this->option('dry-run')) {
+                return $row;
+            }
+
+            $this->line(sprintf('  %d page(s): %d text, %d scanned (%d Tesseract, %d AI, $%.4f) → %d topic(s), %d chapter(s)',
+                count($pages), $textPages, $stats['scanned'], $stats['tesseract'], $stats['ai'], $stats['ai_cost'], $row['topics'], count($chapters)));
+
+            // Nothing usable – don't store an "available but empty" book.
+            if (($book['topics'] ?? []) === [] && $chapters === []) {
+                $this->warn("  ! skipped {$sourceId}: no topics or lesson text extracted"
                     .($this->option('no-ocr') ? ' (--no-ocr; scanned book needs OCR)' : ''));
 
-                return null;
+                return $row;
             }
 
-            return DB::transaction(function () use ($id, $subjectKey, $r, $chapters) {
-                $book = CurriculumBook::updateOrCreate(
-                    ['source_id' => $id],
-                    [
-                        'curriculum' => config('curriculum.source'),
-                        'subject_key' => $subjectKey,
-                        'grade' => $r['grade'] ?? 0,
-                        'title' => $r['title'],
-                        'authors' => $r['authors'],
-                        'publisher' => $r['publisher'],
-                        'isbn' => $r['isbn'],
-                        'description' => $r['description'],
-                        'topics' => $r['topics'],
-                        'ingested_at' => now(),
-                    ],
-                );
+            $row['chapters'] = $this->store($sourceId, $c, $cls, $book, $chapters);
 
-                $book->chapters()->delete();
-                foreach ($chapters as $i => $c) {
-                    $book->chapters()->create([
-                        'section' => $c['section'],
-                        'title' => $c['title'],
-                        'position' => $i + 1,
-                        'text' => $c['text'],
-                    ]);
-                }
-
-                return count($chapters);
-            });
+            return $row;
         } finally {
-            @unlink($tmp);
+            if ($tmp !== null) {
+                @unlink($tmp);
+            }
         }
     }
 
     /**
-     * OCR the scanned pages (Gemini vision), in batches, filling their text.
+     * Fetch the book from its source.
      *
-     * @param  array<int, array{href: string, text: string, image: ?string}>  $pages
-     * @param  array<int, int>  $scanned  indexes of pages that need OCR
-     * @return array<int, array{href: string, text: string, image: ?string}>
+     * @return array{0: array, 1: string, 2: ?string, 3: callable(string): ?string} [book, source used, temp file, image loader]
      */
-    private function ocrPages(string $epubPath, array $pages, array $scanned, EpubExtractor $extractor, OpenRouterService $ai): array
+    private function load(array $c, string $source, EpubExtractor $epub, PdfTextbook $pdf): array
     {
-        $batch = max(1, (int) $this->option('ocr-batch'));
-
-        $this->line('  OCR: '.count($scanned).' scanned page(s) in batches of '.$batch);
-        $bar = $this->output->createProgressBar(count($scanned));
-
-        foreach (array_chunk($scanned, $batch) as $chunk) {
-            // Read only this batch's page scans — holding every page's binary at once
-            // OOMs on graphics-heavy (e.g. informatics) books with hundreds of images.
-            $bins = $extractor->entryBinaries($epubPath, array_map(fn ($i) => $pages[$i]['image'], $chunk));
-
-            $images = [];
-            $map = [];
-            foreach ($chunk as $idx) {
-                $entry = $pages[$idx]['image'];
-                if (isset($bins[$entry])) {
-                    $map[] = $idx;
-                    $images[] = $bins[$entry];
-                }
+        if ($source === 'trims') {
+            $url = rtrim((string) config('curriculum.trims_url'), '/')."/site/resource.php?id={$c['id']}";
+            $meta = TrimsCatalog::parseResource((string) $this->get($url), $url);
+            if ($meta['pdf'] === null) {
+                throw new RuntimeException('no PDF link on the resource page');
             }
-            if ($images !== []) {
-                try {
-                    $texts = $ai->ocrPages($images, 'Azerbaijani');
-                    foreach ($map as $k => $idx) {
-                        $pages[$idx]['text'] = $texts[$k] ?? '';
-                    }
-                } catch (Throwable $e) {
-                    $this->warn('  ! OCR batch failed: '.$e->getMessage());
-                }
-            }
-            unset($bins, $images);
-            gc_collect_cycles();
-            $bar->advance(count($chunk));
-            usleep(300_000);
+            $tmp = $this->download($meta['pdf'], 'pdf');
+            $book = $pdf->extract($tmp) + ['title' => $meta['title'], 'authors' => $meta['authors'], 'publisher' => null, 'isbn' => null, 'description' => null, 'grade' => null];
+
+            return [$book, 'trims', $tmp, fn (string $ref) => $pdf->renderPage($tmp, (int) $ref)];
         }
-        $bar->finish();
-        $this->newLine();
 
-        return $pages;
+        if ($source !== 'reader') {
+            $tmp = null;
+            try {
+                $tmp = $this->download("{$this->base}/books/{$c['id']}/{$c['id']}.epub", 'epub');
+                $book = $epub->parse($tmp);
+
+                return [$book, 'epub', $tmp, function (string $ref) use ($epub, $tmp) {
+                    return $epub->entryBinaries($tmp, [$ref])[$ref] ?? null;
+                }];
+            } catch (Throwable $e) {
+                if ($tmp !== null) {
+                    @unlink($tmp);
+                }
+                if ($source === 'epub') {
+                    throw $e;
+                }
+                $this->line('  no EPUB ('.$e->getMessage().') – using the online reader');
+            }
+        }
+
+        $book = ReaderSource::fetch($this->base, (string) $c['id'], fn (string $u) => $this->get($u), min(150, (int) config('curriculum.request_delay_ms', 700)));
+        if ($book === null) {
+            throw new RuntimeException('no EPUB and no reader pages');
+        }
+
+        return [$book + ['authors' => null, 'publisher' => null, 'isbn' => null, 'description' => null, 'grade' => null], 'reader', null,
+            fn (string $ref) => $this->get($ref, 60)];
     }
 
-    private function subjectKey(string $subject): ?string
+    private function store(string $sourceId, array $c, array $cls, array $book, array $chapters): int
     {
-        return config('curriculum.subject_map')[mb_strtolower(trim($subject))] ?? null;
+        return DB::transaction(function () use ($sourceId, $c, $cls, $book, $chapters) {
+            $model = CurriculumBook::updateOrCreate(
+                ['source_id' => $sourceId],
+                [
+                    'curriculum' => config('curriculum.source'),
+                    'subject_key' => $cls['subject_key'],
+                    'grade' => $cls['grade'] ?? $book['grade'] ?? 0,
+                    // The catalog title keeps the sector and part ("(dövlət dili)", "(1-ci hissə)").
+                    'title' => $c['title'] !== '' ? $c['title'] : (string) ($book['title'] ?? ''),
+                    'authors' => isset($book['authors']) ? mb_substr((string) $book['authors'], 0, 250) : null,
+                    'publisher' => $book['publisher'] ?? null,
+                    'isbn' => $book['isbn'] ?? null,
+                    'description' => $book['description'] ?? null,
+                    'topics' => $book['topics'] ?? [],
+                    'ingested_at' => now(),
+                ],
+            );
+
+            $model->chapters()->delete();
+            foreach ($chapters as $i => $ch) {
+                $model->chapters()->create([
+                    'section' => $ch['section'],
+                    'title' => mb_substr($ch['title'], 0, 250),
+                    'position' => $i + 1,
+                    'text' => $ch['text'],
+                ]);
+            }
+
+            return count($chapters);
+        });
+    }
+
+    /** e-derslik catalog: id + title from the portal's cover list. @return array<int, array{id: string, title: string}> */
+    private function ederslikCandidates(): array
+    {
+        $html = (string) $this->get($this->base.'/portal/index.php');
+        $all = self::parsePortal($html);
+
+        if ($book = $this->option('book')) {
+            foreach ($all as $c) {
+                if ($c['id'] === (string) $book) {
+                    return [$c];
+                }
+            }
+
+            return [['id' => (string) $book, 'title' => $this->peekTitle((string) $book)]];
+        }
+
+        return $all;
+    }
+
+    /** @return array<int, array{id: string, title: string}> */
+    public static function parsePortal(string $html): array
+    {
+        $out = [];
+        preg_match_all('/book\.php\?id=(\d+)"[^>]*>\s*<img[^>]*alt="([^"]*)"/i', $html, $m, PREG_SET_ORDER);
+        foreach ($m as $x) {
+            $out[$x[1]] ??= ['id' => $x[1], 'title' => trim(html_entity_decode($x[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'))];
+        }
+        // Covers without alt text: fall back to bare ids (title read from the book page).
+        preg_match_all('/book\.php\?id=(\d+)/', $html, $ids);
+        foreach (array_unique($ids[1] ?? []) as $id) {
+            $out[$id] ??= ['id' => $id, 'title' => ''];
+        }
+
+        return array_values($out);
+    }
+
+    /** trims catalog, or one resource with --book. @return array<int, array{id: string, title: string}> */
+    private function trimsCandidates(): array
+    {
+        $trims = rtrim((string) config('curriculum.trims_url'), '/');
+        if ($book = $this->option('book')) {
+            $url = "{$trims}/site/resource.php?id={$book}";
+            $meta = TrimsCatalog::parseResource((string) $this->get($url), $url);
+
+            return [['id' => (string) $book, 'title' => (string) $meta['title']]];
+        }
+
+        return TrimsCatalog::parseListing((string) $this->get($trims.TrimsCatalog::LISTING_PATH, 60));
+    }
+
+    /** The book page title ("E-Dərslik - Fizika - 11") without the site prefix. */
+    private function peekTitle(string $id): string
+    {
+        $html = (string) $this->get($this->base."/portal/book.php?id={$id}");
+        if (! preg_match('#<title>([^<]+)#i', $html, $m)) {
+            return '';
+        }
+
+        return trim((string) preg_replace('/^\s*E-D[əe]rslik\s*-\s*/ui', '', html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
+    /** @return array<int, string> */
+    private function subjects(): array
+    {
+        $opt = (string) $this->option('subjects');
+        if ($opt === 'all') {
+            return array_keys((array) config('curriculum.subject_labels'));
+        }
+
+        return $opt !== ''
+            ? array_values(array_filter(array_map('trim', explode(',', $opt))))
+            : (array) config('curriculum.core_subjects');
     }
 
     /** @return array{0:int,1:int} */
@@ -255,12 +398,31 @@ class CurriculumIngestCommand extends Command
         return [(int) $opt, (int) $opt];
     }
 
+    /** Download to a temp file (deleted by the caller). */
+    private function download(string $url, string $ext): string
+    {
+        $body = $this->get($url, 180);
+        if ($body === null || strlen($body) < 1000) {
+            throw new RuntimeException("download failed: {$url}");
+        }
+        $stem = (string) tempnam(sys_get_temp_dir(), 'edu');
+        @unlink($stem);
+        $tmp = $stem.'.'.$ext;
+        file_put_contents($tmp, $body);
+
+        return $tmp;
+    }
+
     private function get(string $url, int $timeout = 30): ?string
     {
-        $res = Http::withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Jabish curriculum ingest)'])
-            ->timeout($timeout)
-            ->retry(2, 1500)
-            ->get($url);
+        try {
+            $res = Http::withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Jabish curriculum ingest)'])
+                ->timeout($timeout)
+                ->retry(2, 1500, fn ($e) => $e instanceof ConnectionException, throw: false)
+                ->get($url);
+        } catch (ConnectionException) {
+            return null;
+        }
 
         return $res->successful() ? $res->body() : null;
     }
