@@ -14,7 +14,8 @@
 # EcoTrail API (separate project, /opt/ecotrail/backend on this box) shares this
 # Caddy. Its container joins the portfelim_default network as `ecotrail-api`.
 # If that stack is down, only this host returns 502 — Portfelim is unaffected.
-ecotrail-api.135-225-57-4.sslip.io {
+# The host name carries the server's IP (Hetzner since 2026-10-12).
+ecotrail-api.46-224-126-66.sslip.io {
 	encode zstd gzip
 	reverse_proxy ecotrail-api:8080
 }
