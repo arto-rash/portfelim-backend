@@ -63,6 +63,17 @@ final class MathImages
     /** ... whose top this much is kept clear of any formula. */
     private const CLEAR_PX = 4.0;
 
+    /**
+     * The most a formula is lowered below the baseline. dompdf keeps little
+     * room under a line, so a system or matrix centred on the axis hung into
+     * the next line's words; a fraction still sits centred, a taller formula
+     * stands on the line.
+     */
+    private const MAX_DEPTH_PX = 5.0;
+
+    /** Air on each side, so a comma or the next formula doesn't touch it. */
+    private const SIDE_PX = 2.0;
+
     /** The body text the sizes are made for (PDF 13.5 px): images are sized in em, so a formula in smaller print is smaller too. */
     private const TEXT_PX = 13.5;
 
@@ -183,7 +194,7 @@ final class MathImages
         // Lowered by its depth, but no further than its line can hold: what hangs below the
         // line's own bottom (0.2 of its height) may reach only BLEED_PX into the next line, whose
         // top CLEAR_PX is kept empty — a top margin makes a tall formula's line tall enough for that.
-        $depth = $h > self::TALL_PX ? $h / 2 - self::AXIS_PX : 0.0;
+        $depth = $h > self::TALL_PX ? min($h / 2 - self::AXIS_PX, self::MAX_DEPTH_PX) : 0.0;
         for (; ; $depth = max(0.0, $depth - 0.5)) {
             $above = $h - $depth;
             $line = max(self::LINE_PX, ($above + self::CLEAR_PX) / 0.8);
@@ -195,7 +206,8 @@ final class MathImages
         $em = fn (float $px): string => $px > 0 ? rtrim(rtrim(number_format($px / self::TEXT_PX, 3, '.', ''), '0'), '.').'em' : '0';
 
         return '<img class="math" width="'.$w.'" height="'.$h.'" style="width:'.$em($w).';height:'.$em($h)
-            .';vertical-align:baseline;margin-top:'.$em($top).';margin-bottom:'.($depth > 0 ? '-'.$em($depth) : '0').'"'
+            .';vertical-align:baseline;margin-top:'.$em($top).';margin-bottom:'.($depth > 0 ? '-'.$em($depth) : '0')
+            .';margin-left:'.$em(self::SIDE_PX).';margin-right:'.$em(self::SIDE_PX).'"'
             .' alt="'.htmlspecialchars($latex, ENT_QUOTES, 'UTF-8').'" src="data:image/png;base64,'.base64_encode($png).'" />';
     }
 
