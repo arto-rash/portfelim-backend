@@ -709,6 +709,22 @@ class FigureTest extends TestCase
         $this->assertArrayNotHasKey('borders', OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['borders' => true] + $model['map']]));
     }
 
+    public function test_a_maps_capitals_keep_dots_or_names_and_nothing_else(): void
+    {
+        $this->assertSame('names', FigureSpec::clean(['kind' => 'map', 'area' => 'europe', 'capitals' => 'names'])['capitals']);
+        $this->assertSame('dots', FigureSpec::clean(['kind' => 'map', 'area' => 'world', 'capitals' => 'dots'])['capitals']);
+        foreach (['none', true, 'all', ['names'], null] as $bad) {
+            $this->assertArrayNotHasKey('capitals', FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'capitals' => $bad]));
+        }
+
+        $model = ['kind' => 'map', 'map' => ['area' => 'europe', 'detail' => 'countries', 'style' => 'political', 'names' => false, 'highlight' => [],
+            'numbered' => [], 'markers' => [], 'capitals' => 'dots', 'rivers' => false, 'lakes' => false, 'borders' => true, 'lang' => 'az']];
+        $stored = OpenRouterService::figureFrom($model);
+        $this->assertSame('dots', $stored['capitals']);
+        $this->assertSame($stored, OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored) + ['slot' => 'question']));
+        $this->assertArrayNotHasKey('capitals', OpenRouterService::figureFrom(['kind' => 'map', 'map' => ['capitals' => 'none'] + $model['map']]));
+    }
+
     public function test_a_maps_saved_view_is_kept_rounded_and_a_bad_one_dropped(): void
     {
         $view = FigureSpec::clean(['kind' => 'map', 'area' => 'AZ', 'view' => ['lon' => 47.12321, 'lat' => 40.98765, 'k' => 0.333333, 'extra' => 1]])['view'];

@@ -17,9 +17,9 @@ use App\Services\AccountDeletion;
 use App\Services\OrgPlanService;
 use App\Services\ResourceExtractor;
 use App\Support\ContentStats;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -85,7 +85,7 @@ class AdminController extends Controller
             ],
             'revenue' => [
                 'total_azn' => round((float) Purchase::sum('amount_azn'), 2),
-                'this_month_azn' => round((float) Purchase::where('created_at', '>=', now()->startOfMonth())->sum('amount_azn'), 2),
+                'this_month_azn' => round((float) Purchase::where('created_at', '>=', LocalTime::startOfMonth())->sum('amount_azn'), 2),
             ],
             'recent_users' => User::latest()->limit(6)->get(['id', 'name', 'email', 'role', 'created_at']),
         ]);
@@ -101,11 +101,12 @@ class AdminController extends Controller
 
         $query = Purchase::query()->with('user:id,name,email');
 
+        // The picked dates are Baku days; created_at is UTC.
         if ($from = $request->query('from')) {
-            $query->where('created_at', '>=', Carbon::parse($from)->startOfDay());
+            $query->where('created_at', '>=', LocalTime::startOfDay($from));
         }
         if ($to = $request->query('to')) {
-            $query->where('created_at', '<=', Carbon::parse($to)->endOfDay());
+            $query->where('created_at', '<=', LocalTime::endOfDay($to));
         }
         if ($kind = $request->query('kind')) {
             $query->where('kind', $kind);
@@ -116,18 +117,21 @@ class AdminController extends Controller
             ->selectRaw('count(*) as count, coalesce(sum(amount_azn), 0) as total')
             ->first();
 
-        // Per-day totals (portable date grouping) — newest first, cap 60 days.
+        // Per-day totals — newest first, cap 60 days. Bucketed in PHP by the
+        // Baku day (SQL date() would cut days at UTC midnight, 04:00 Baku);
+        // purchases are few, and it keeps the query portable.
         $byDay = (clone $query)
-            ->selectRaw('date(created_at) as day, coalesce(sum(amount_azn), 0) as total, count(*) as count')
-            ->groupByRaw('date(created_at)')
-            ->orderByDesc('day')
-            ->limit(60)
-            ->get()
-            ->map(fn ($row) => [
-                'day' => $row->day,
-                'total_azn' => round((float) $row->total, 2),
-                'count' => (int) $row->count,
-            ]);
+            ->without('user')
+            ->get(['created_at', 'amount_azn'])
+            ->groupBy(fn (Purchase $p) => LocalTime::day($p->created_at))
+            ->sortKeysDesc()
+            ->take(60)
+            ->map(fn ($rows, $day) => [
+                'day' => $day,
+                'total_azn' => round((float) $rows->sum(fn (Purchase $p) => (float) $p->amount_azn), 2),
+                'count' => $rows->count(),
+            ])
+            ->values();
 
         $page = $query->latest()->paginate(25);
         $page->getCollection()->transform(fn (Purchase $p) => [

@@ -450,6 +450,8 @@ final class FigureSpec
             'fills' => $fills ? array_values($fills) : null,
             'numbered' => $numbered ? array_values($numbered) : null,
             'markers' => $markers ?: null,
+            // Every capital in view: with names, or only their marks.
+            'capitals' => in_array($f['capitals'] ?? null, ['dots', 'names'], true) ? $f['capitals'] : null,
             'rivers' => ($f['rivers'] ?? null) === true ? true : null,
             'lakes' => ($f['lakes'] ?? null) === true ? true : null,
             // Borders are drawn unless turned off.

@@ -83,10 +83,12 @@ class GenerateExamJob implements ShouldQueue
         if (! $exam && ($blueprint['use_curriculum'] ?? true) && $set->subject && $set->grade && $set->curriculum) {
             $grounding = app(CurriculumGrounding::class);
             $subjectKey = $grounding->subjectKeyFor($set->subject);
-            // Prefer the textbook edition in the requested test language.
-            $book = $subjectKey ? $grounding->bookFor($set->curriculum, $subjectKey, (int) $set->grade, $this->requestedLanguage) : null;
-            if ($book) {
-                $curriculumContext = $grounding->contextFor($book, $topic, $set->instructions);
+            // Prefer the textbook edition in the requested test language; all
+            // its parts ("1-ci hissə", "2-ci hissə") hold the year's topics. The
+            // sector picks the state-language Azərbaycan dili book.
+            $books = $subjectKey ? $grounding->booksFor($set->curriculum, $subjectKey, (int) $set->grade, $this->requestedLanguage, $blueprint['sector'] ?? null) : collect();
+            if ($books->isNotEmpty()) {
+                $curriculumContext = $grounding->contextFor($books, $topic, $set->instructions);
             }
         }
 
@@ -121,6 +123,8 @@ class GenerateExamJob implements ShouldQueue
                 : null,
             'subject' => $set->subject,
             'grade' => $set->grade,
+            // The school's sector (az/ru/en): in ru/en, Azərbaycan dili is the state language.
+            'sector' => $blueprint['sector'] ?? null,
             'curriculum' => $set->curriculum,
             'exam' => $set->exam,
             'assessment_type' => $set->assessment_type,

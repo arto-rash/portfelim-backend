@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\CurriculumBook;
 use App\Models\CurriculumChapter;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -21,31 +23,99 @@ class CurriculumGrounding
 {
     public function __construct(private ?Embedder $embedder = null) {}
 
-    public function bookFor(string $curriculum, string $subjectKey, int $grade, ?string $language = null): ?CurriculumBook
+    /**
+     * The first part of the matching textbook edition (see booksFor()).
+     */
+    public function bookFor(string $curriculum, string $subjectKey, int $grade, ?string $language = null, ?string $sector = null): ?CurriculumBook
     {
-        $books = CurriculumBook::query()
-            ->where('curriculum', $curriculum)
-            ->where('subject_key', $subjectKey)
-            ->where('grade', $grade)
-            ->latest('ingested_at')
-            ->get();
+        return $this->booksFor($curriculum, $subjectKey, $grade, $language, $sector)->first();
+    }
 
-        if ($books->count() <= 1) {
-            return $books->first();
+    /**
+     * The book shelves to look on, best first. In the Russian or English
+     * sector Azərbaycan dili is the state-language course ('azlang_state')
+     * and Rus dili, in the Russian sector, the native-language one
+     * ('russian_native'); each falls back to the usual books.
+     *
+     * @return list<string>
+     */
+    public static function subjectKeysFor(string $subjectKey, ?string $sector): array
+    {
+        return match (true) {
+            $subjectKey === 'azlang' && in_array($sector, ['ru', 'en'], true) => ['azlang_state', 'azlang'],
+            $subjectKey === 'russian' && $sector === 'ru' => ['russian_native', 'russian'],
+            default => [$subjectKey],
+        };
+    }
+
+    /**
+     * Every part of the textbook edition for a (curriculum, subject, grade):
+     * many books come in parts ("Riyaziyyat 6 (1-ci hissə)", "(2-ci hissə)",
+     * "Биология - 7. (часть II)"), and the year's topics are spread across
+     * them. Parts in order; of two copies of the same part, the newest.
+     *
+     * @return Collection<int, CurriculumBook>
+     */
+    public function booksFor(string $curriculum, string $subjectKey, int $grade, ?string $language = null, ?string $sector = null): Collection
+    {
+        foreach (self::subjectKeysFor($subjectKey, $sector) as $key) {
+            $books = CurriculumBook::query()
+                ->where('curriculum', $curriculum)
+                ->where('subject_key', $key)
+                ->where('grade', $grade)
+                ->latest('ingested_at')
+                ->get();
+            if ($books->isNotEmpty()) {
+                break;
+            }
+        }
+
+        if ($books->isEmpty()) {
+            return $books;
         }
 
         // Multiple editions (e.g. Azerbaijani + Russian) for the same grade: use
         // the one whose language matches the requested test language. Falls back
         // to the Azerbaijani edition, then to the most recently ingested.
         $want = $this->normalizeLang($language);
-        if ($want !== null) {
-            $match = $books->first(fn ($b) => $this->bookLang($b) === $want);
-            if ($match !== null) {
-                return $match;
+        $edition = ($want !== null && $books->contains(fn ($b) => $this->bookLang($b) === $want))
+            ? $want
+            : ($books->contains(fn ($b) => $this->bookLang($b) === 'az') ? 'az' : $this->bookLang($books->first()));
+
+        return $books
+            ->filter(fn ($b) => $this->bookLang($b) === $edition)
+            ->unique(fn ($b) => self::partOf((string) $b->title))
+            ->sortBy(fn ($b) => self::partOf((string) $b->title))
+            ->values();
+    }
+
+    /**
+     * The part number a textbook title names: "1-ci hissə", "II hissə",
+     * "hissə 2", "часть I", "2-я часть", "Part 2". 0 for a book in one piece.
+     */
+    public static function partOf(string $title): int
+    {
+        $t = strtr(mb_strtolower($title, 'UTF-8'), ['і' => 'i', 'х' => 'x']);
+        $num = '(\d{1,2}|[ivx]{1,4})';
+        $word = '(?:hiss|част|part)';
+        if (preg_match('/(?<![\p{L}\d])'.$num.'\s*(?:-?\s*(?:ci|cı|cu|cü|ji|я|ая|ый|й)\b)?\.?\s*'.$word.'/u', $t, $m)
+            || preg_match('/'.$word.'\p{L}*\.?\s*'.$num.'(?![\p{L}\d])/u', $t, $m)) {
+            $n = $m[1];
+            if (ctype_digit($n)) {
+                return (int) $n;
             }
+            $roman = ['i' => 1, 'v' => 5, 'x' => 10];
+            $value = 0;
+            for ($i = 0, $len = strlen($n); $i < $len; $i++) {
+                $cur = $roman[$n[$i]];
+                $next = $i + 1 < $len ? $roman[$n[$i + 1]] : 0;
+                $value += $cur < $next ? -$cur : $cur;
+            }
+
+            return $value;
         }
 
-        return $books->first(fn ($b) => $this->bookLang($b) === 'az') ?? $books->first();
+        return 0;
     }
 
     /** A book's language, inferred from its title (Cyrillic → Russian, else Azerbaijani). */
@@ -78,18 +148,48 @@ class CurriculumGrounding
             return null;
         }
 
-        return config('curriculum.subject_map')[mb_strtolower(trim($subject))] ?? null;
+        // "İnformatika" lowercases to "i̇nformatika" (i + combining dot).
+        $label = str_replace("\u{0307}", '', mb_strtolower(trim($subject), 'UTF-8'));
+
+        return config('curriculum.subject_map')[$label] ?? null;
     }
 
     /**
      * @return array{toc: array<int, string>, chapters: array<int, array{section: ?string, title: string, text: string}>}
      */
-    public function contextFor(CurriculumBook $book, ?string $topic, ?string $instructions = null): array
+    public function contextFor(CurriculumBook|iterable $books, ?string $topic, ?string $instructions = null): array
     {
-        $toc = $book->topics ?? [];
+        $books = $books instanceof CurriculumBook ? collect([$books]) : collect($books)->values();
         $query = trim(($topic ?? '').' '.($instructions ?? ''));
 
-        return ['toc' => $toc, 'chapters' => $query === '' ? [] : $this->matchChapters($book, $query, (string) $topic)];
+        return ['toc' => $this->topicsOf($books), 'chapters' => $query === '' || $books->isEmpty() ? [] : $this->matchChapters($books, $query, (string) $topic)];
+    }
+
+    /**
+     * The parts' topic lists one after another, each topic once.
+     *
+     * @param  Collection<int, CurriculumBook>  $books
+     * @return array<int, string>
+     */
+    private function topicsOf(Collection $books): array
+    {
+        return array_values(array_unique(array_merge(...$books->map(fn ($b) => array_values($b->topics ?? []))->all() ?: [[]])));
+    }
+
+    /**
+     * The chapters of all the parts, part by part, each in its own order.
+     *
+     * @param  Collection<int, CurriculumBook>  $books
+     */
+    private function chaptersOf(Collection $books): Builder
+    {
+        $ids = $books->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $order = 'CASE curriculum_book_id '.implode(' ', array_map(fn ($i) => "WHEN {$ids[$i]} THEN {$i}", array_keys($ids))).' END';
+
+        return CurriculumChapter::query()
+            ->whereIn('curriculum_book_id', $ids)
+            ->orderByRaw($order)
+            ->orderBy('position');
     }
 
     /** Words that name no topic of their own: "sahəsi" fits every shape, "məsələlər" every chapter. */
@@ -157,14 +257,14 @@ class CurriculumGrounding
     public function lookup(string $curriculum, ?string $subject, int $grade): array
     {
         $key = $this->subjectKeyFor($subject);
-        $book = $key ? $this->bookFor($curriculum, $key, $grade) : null;
+        $books = $key ? $this->booksFor($curriculum, $key, $grade) : collect();
 
-        $topics = $book?->topics ?? [];
+        $topics = $this->topicsOf($books);
         // Prefer the numbered topics for the sample chip.
         $numbered = array_values(array_filter($topics, fn ($t) => (bool) preg_match('/^\d/u', $t)));
 
         return [
-            'available' => $book !== null,
+            'available' => $books->isNotEmpty(),
             'subject' => $key ? config('curriculum.subject_labels')[$key] ?? $key : null,
             'grade' => $grade,
             'topic_count' => count($topics),
@@ -179,7 +279,7 @@ class CurriculumGrounding
      *
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChapters(CurriculumBook $book, string $query, string $topic = ''): array
+    private function matchChapters(Collection $books, string $query, string $topic = ''): array
     {
         // Excerpts only when they are really about the teacher's topic: a
         // grade-11 book has no triangle chapter, and "Üçbucaq" once pulled
@@ -187,7 +287,7 @@ class CurriculumGrounding
         $stems = self::topicStems($topic !== '' ? $topic : $query);
         if (DB::connection()->getDriverName() === 'pgsql' && $this->embedder?->enabled()) {
             try {
-                $semantic = $this->matchChaptersSemantic($book, $query, $stems);
+                $semantic = $this->matchChaptersSemantic($books, $query, $stems);
                 if ($semantic !== []) {
                     return $semantic;
                 }
@@ -196,7 +296,7 @@ class CurriculumGrounding
             }
         }
 
-        return $this->matchChaptersLexical($book, $query, $stems);
+        return $this->matchChaptersLexical($books, $query, $stems);
     }
 
     /**
@@ -205,7 +305,7 @@ class CurriculumGrounding
      *
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChaptersSemantic(CurriculumBook $book, string $query, array $stems = []): array
+    private function matchChaptersSemantic(Collection $books, string $query, array $stems = []): array
     {
         $vector = $this->embedder->embedOne($query, 'query');
         if ($vector === []) {
@@ -214,7 +314,8 @@ class CurriculumGrounding
 
         $max = (int) config('curriculum.max_chapters', 3);
         $literal = Embedder::toVectorLiteral($vector);
-        $chapters = $book->chapters()
+        $chapters = CurriculumChapter::query()
+            ->whereIn('curriculum_book_id', $books->pluck('id')->all())
             ->whereNotNull('embedding')
             ->select('curriculum_chapters.*')
             ->selectRaw('embedding <=> ? AS distance', [$literal])
@@ -235,7 +336,7 @@ class CurriculumGrounding
     /**
      * @return array<int, array{section: ?string, title: string, text: string}>
      */
-    private function matchChaptersLexical(CurriculumBook $book, string $query, array $stems = []): array
+    private function matchChaptersLexical(Collection $books, string $query, array $stems = []): array
     {
         $max = (int) config('curriculum.max_chapters', 3);
         $terms = array_values(array_filter(
@@ -243,7 +344,7 @@ class CurriculumGrounding
             fn ($w) => mb_strlen($w) >= 3,
         ));
 
-        $q = $book->chapters();
+        $q = $this->chaptersOf($books);
 
         if (DB::connection()->getDriverName() === 'pgsql') {
             $q->selectRaw('curriculum_chapters.*, similarity(title, ?) AS sim', [$query])

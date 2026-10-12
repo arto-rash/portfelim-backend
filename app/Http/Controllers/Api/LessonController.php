@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Lesson;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -25,8 +25,8 @@ class LessonController extends Controller
             'to' => ['required', 'date', 'after:from'],
         ]);
 
-        $from = Carbon::parse($data['from']);
-        $to = Carbon::parse($data['to']);
+        $from = LocalTime::parse($data['from']);
+        $to = LocalTime::parse($data['to']);
 
         if ($from->diffInDays($to) > self::MAX_WINDOW_DAYS) {
             throw ValidationException::withMessages([
@@ -77,6 +77,10 @@ class LessonController extends Controller
         if (empty($data['recurs_weekly'])) {
             $data['recurrence_until'] = null;
         }
+
+        // UTC instants whatever offset (or none: Baku) was sent.
+        $data['starts_at'] = LocalTime::parse($data['starts_at']);
+        $data['ends_at'] = LocalTime::parse($data['ends_at']);
 
         return $data;
     }

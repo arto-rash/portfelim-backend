@@ -29,16 +29,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['role' => EnsureRole::class]);
     })
     ->withSchedule(function (Schedule $schedule): void {
-        // The project's only scheduled task; supervisord runs `schedule:work`
-        // in the API container (docker/supervisord.conf). 03:30 in the
-        // reporting zone is the quiet hour for both sites.
+        // supervisord runs `schedule:work` in the API container
+        // (docker/supervisord.conf). Times are Baku wall-clock: the app
+        // zone is UTC, where 04:00 would be 08:00 for the people using it.
+        // 03:30–04:15 Baku is the quiet hour for both sites.
         // Accounts whose deletion grace period has run out (AccountDeletion).
         $schedule->command('accounts:purge')
             ->dailyAt('04:00')
+            ->timezone(config('app.local_timezone'))
             ->withoutOverlapping();
         // Photo-check page photos after PhotoChecks::KEEP_DAYS.
         $schedule->command('photo:prune')
             ->dailyAt('04:15')
+            ->timezone(config('app.local_timezone'))
             ->withoutOverlapping();
         $schedule->command('analytics:prune')
             ->dailyAt('03:30')

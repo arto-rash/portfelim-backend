@@ -18,6 +18,9 @@ class TeacherOverviewTest extends TestCase
 
     public function test_overview_returns_counts_and_today_lessons(): void
     {
+        // "Today" is the Baku day; pin the clock so 15:00 UTC (19:00 Baku)
+        // is today whatever time the suite runs.
+        $this->travelTo('2026-10-12 08:00:00');
         $teacher = User::factory()->create(['credits' => 17]);
 
         // Today's lesson + one next week (only today's shows in today_lessons).

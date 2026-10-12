@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\JobApplication;
 use App\Models\JobPost;
 use App\Models\Organization;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -110,7 +111,7 @@ class JobPostController extends Controller
 
     private function validated(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'subject' => ['nullable', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:10000'],
@@ -120,5 +121,12 @@ class JobPostController extends Controller
             'status' => ['sometimes', Rule::in([JobPost::STATUS_OPEN, JobPost::STATUS_CLOSED])],
             'expires_at' => ['nullable', 'date'],
         ]);
+
+        // A UTC instant whatever offset (or none: Baku) was sent.
+        if (array_key_exists('expires_at', $data)) {
+            $data['expires_at'] = LocalTime::parse($data['expires_at']);
+        }
+
+        return $data;
     }
 }

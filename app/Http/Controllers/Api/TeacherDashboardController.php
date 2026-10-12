@@ -7,6 +7,7 @@ use App\Models\JobApplication;
 use App\Models\Lesson;
 use App\Models\QuestionSet;
 use App\Models\QuizSubmission;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,8 +22,10 @@ class TeacherDashboardController extends Controller
         $profile = $user->teacherProfile;
 
         // Schedule: today's occurrences + a 7-day count (recurrence expanded).
-        $todayLessons = Lesson::occurrencesBetween($user, now()->startOfDay(), now()->endOfDay());
-        $weekCount = count(Lesson::occurrencesBetween($user, now()->startOfDay(), now()->addDays(7)));
+        // "Today" is the teacher's day in Baku, not the UTC day.
+        $today = LocalTime::today();
+        $todayLessons = Lesson::occurrencesBetween($user, LocalTime::startOfDay($today), LocalTime::endOfDay($today));
+        $weekCount = count(Lesson::occurrencesBetween($user, LocalTime::startOfDay($today), now()->addDays(7)));
 
         // Recent work, split by purpose — homework must never show up under
         // "recent exams" (and vice versa). Newest groups with aggregate status.

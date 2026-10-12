@@ -7,12 +7,12 @@ use App\Jobs\GradeOpenAnswersJob;
 use App\Models\Quiz;
 use App\Models\QuizSubmission;
 use App\Support\CodeLanguage;
+use App\Support\LocalTime;
 use App\Support\QuestionGrading;
 use App\Support\QuizAnalysis;
 use App\Support\QuizExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -66,12 +66,12 @@ class QuizController extends Controller
 
         // The share dialog sends either an exact datetime or a duration (null = never).
         $expiresAt = ! empty($data['expires_at'])
-            ? Carbon::parse($data['expires_at'])
+            ? LocalTime::parse($data['expires_at'])
             : (! empty($data['expires_in_minutes']) ? now()->addMinutes((int) $data['expires_in_minutes']) : null);
 
         $quiz->update([
             'expires_at' => $expiresAt,
-            'opens_at' => ! empty($data['opens_at']) ? Carbon::parse($data['opens_at']) : null,
+            'opens_at' => LocalTime::parse($data['opens_at'] ?? null),
             'duration_minutes' => $data['duration_minutes'] ?? null,
             ...(array_key_exists('password_required', $data) && $data['password_required'] !== null
                 ? ['password_required' => (bool) $data['password_required']]
@@ -276,6 +276,12 @@ class QuizController extends Controller
             'one_attempt' => ['sometimes', 'boolean'],
             'fullscreen' => ['sometimes', 'boolean'],
         ]);
+        // Stored as UTC instants whatever offset (or none: Baku) was sent.
+        foreach (['opens_at', 'expires_at'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = LocalTime::parse($data[$key]);
+            }
+        }
         $quiz->update($data);
 
         return response()->json($quiz->load('classroom:id,name'));

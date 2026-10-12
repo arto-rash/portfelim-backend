@@ -48,6 +48,12 @@ final class ExamRequestInterpreter
     /** The most variants one request may ask for (the form's variant picker). */
     public const MAX_VARIANTS = 10;
 
+    /** The school sectors (language of instruction): Azerbaijani, Russian, English. */
+    public const SECTORS = ['az', 'ru', 'en'];
+
+    /** The language a sector's lessons are taught in. */
+    private const SECTOR_LANGUAGE = ['az' => 'Azerbaijani', 'ru' => 'Russian', 'en' => 'English'];
+
     public const GRADES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', 'university'];
 
     /** The clarifying question when the model gives none (or a bad one). */
@@ -93,6 +99,7 @@ final class ExamRequestInterpreter
     - difficulty: "easy" (asan, sadə, лёгкий), "medium" (orta), "hard" (çətin, сложный), "olympiad" (olimpiada səviyyəsi); "" when unsaid.
     - assessment_type: "diagnostic" (diaqnostik, ilkin yoxlama), "formative" (formativ, gündəlik yoxlama), "summative" (summativ, KSQ, BSQ, yekun), "exam_prep" (imtahana/buraxılışa hazırlıq, sınaq), "homework" (ev tapşırığı, домашнее задание), "competition" (yarış, müsabiqə); "" when unsaid.
     - language: the language the TEST must be written in, only when the sentence asks for it ("ingilis dilində", "на русском", "in English"): one of {languages}; else "". A subject such as "ingilis dili" is not a language request.
+    - sector: the school sector (language of instruction) the students are in, only when the sentence says so: "ru" for the Russian sector ("rus bölməsi", "rus sektoru", "rus sektorunda", "русский сектор", "для русского сектора", "рус. сектор", "русская секция"), "en" for the English sector ("ingilis bölməsi", "ingilis sektoru", "English sector", "английский сектор"), "az" for the Azerbaijani sector ("Azərbaycan bölməsi", "az sektor", "азербайджанский сектор"); "" when unsaid. The sector is not a language request: it does not fill "language", and it is left out of instructions.
     - written_in: the language the sentence itself is written in, one of {languages}; "" if unclear.
     - reference: when the teacher wants it like one of their earlier tests ("Kəsrlər testim kimi", "keçən dəfəki Kəsrlər testinə bənzər", "like my Fractions test"), the words that name that test ("Kəsrlər"); else "".
     - instructions: anything else the question writer should know, in the teacher's own words and language ("qrafikli suallar da olsun"), WITHOUT repeating what the fields above already hold (subject, exam, grade, topic, numbers and types of questions, difficulty, purpose, language, the earlier test). "" when nothing remains.
@@ -103,6 +110,8 @@ final class ExamRequestInterpreter
     - "Buraxılış imtahanı, ingilis dili, 30 sual" → exam buraxilis-11, exam_subject subj_english, total 30, topic "".
     - "Kəsrlər testim kimi, amma 7-ci sinif üçün" → grade "7", reference "Kəsrlər", topic "".
     - "создай тест по интегралам, 11-ый класс. 2 варианта по 5 вопросов, только открытые, очень сложные" → subject subj_math, grade "11", topic "Интегралы", variants 2, total 5, counts open 5, only ["open"], difficulty "hard".
+    - "тест по азербайджанскому языку, 5 класс, русский сектор" → subject subj_azlang, grade "5", sector "ru", language "".
+    - "rus bölməsi üçün fizika 8-ci sinif, Nyuton qanunları" → subject subj_physics, grade "8", topic "Nyuton qanunları", sector "ru".
     - "testi hazırla" → everything empty, question "Hansı mövzu? — məs. Kəsrlər".
     TXT;
 
@@ -139,7 +148,8 @@ final class ExamRequestInterpreter
             'difficulty' => $read['difficulty'] ?? null,
             'assessment_type' => $read['assessment_type'] ?? null,
             'purpose' => ($read['assessment_type'] ?? null) === 'homework' ? QuestionSet::PURPOSE_HOMEWORK : null,
-            'language' => $read['language'] ?? null,
+            'language' => $read ? ($read['language'] ?? self::defaultLanguage($read['subject'] ?? $read['exam_subject'] ?? null, $read['sector'] ?? null)) : null,
+            'sector' => $read['sector'] ?? null,
             // Not a request: what the page falls back to when nothing says
             // which language the test is in and there is no material to read.
             'sentence_language' => $read['written_in'] ?? null,
@@ -178,6 +188,26 @@ final class ExamRequestInterpreter
     }
 
     /**
+     * The test's language when the sentence asks for none: Azərbaycan dili is
+     * written in Azerbaijani (in the Russian sector too, where Azerbaijani is
+     * the state language); another subject in a named sector is taught, and
+     * tested, in the sector's language. Literature is not pinned: Russian and
+     * English literature classes exist. Null leaves it to the page (material,
+     * the sentence's language).
+     */
+    public static function defaultLanguage(?string $subject, ?string $sector): ?string
+    {
+        if ($subject === 'subj_azlang') {
+            return 'Azerbaijani';
+        }
+        if (in_array($subject, ['subj_english', 'subj_russian', 'subj_azlit'], true)) {
+            return null;
+        }
+
+        return self::SECTOR_LANGUAGE[$sector ?? ''] ?? null;
+    }
+
+    /**
      * The model's reading of the sentence, validated, or null. Cached briefly
      * by sentence: a teacher pausing twice on the same words pays once.
      *
@@ -189,7 +219,7 @@ final class ExamRequestInterpreter
             return null;
         }
 
-        $key = 'exam-interpret:v7:'.sha1($locale."\n".$text);
+        $key = 'exam-interpret:v8:'.sha1($locale."\n".$text);
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached;
@@ -262,6 +292,7 @@ final class ExamRequestInterpreter
             'assessment_type' => $enum(QuestionSet::ASSESSMENT_TYPES),
             'language' => $enum(self::LANGUAGES),
             'written_in' => $enum(self::LANGUAGES),
+            'sector' => $enum(self::SECTORS),
             'reference' => $str,
             'instructions' => $str,
             'question' => $str,
@@ -347,6 +378,7 @@ final class ExamRequestInterpreter
             'assessment_type' => $pick('assessment_type', QuestionSet::ASSESSMENT_TYPES),
             'language' => $pick('language', self::LANGUAGES),
             'written_in' => $pick('written_in', self::LANGUAGES),
+            'sector' => $pick('sector', self::SECTORS),
             'reference' => $text('reference', 120) ?? '',
             'instructions' => $text('instructions', 2000),
             'question' => $question,

@@ -81,6 +81,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Local (business) timezone
+    |--------------------------------------------------------------------------
+    |
+    | Everything is stored and served as UTC instants; this is the zone the
+    | people using the product live in (Azerbaijan, UTC+4, no DST). It decides
+    | where a calendar day starts — "today", a date picked in a form, a day in
+    | a report — and the wall-clock time written into emails and exports.
+    | See App\Support\LocalTime.
+    |
+    */
+
+    'local_timezone' => env('APP_LOCAL_TIMEZONE', 'Asia/Baku'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------
     |

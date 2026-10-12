@@ -11,6 +11,7 @@ use App\Models\QuizSubmission;
 use App\Models\RosterStudent;
 use App\Support\CodeLanguage;
 use App\Support\ExamMarkup;
+use App\Support\LocalTime;
 use App\Support\QuestionGrading;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -259,8 +260,8 @@ class StudentController extends Controller
             'to' => ['required', 'date', 'after:from'],
         ]);
 
-        $from = Carbon::parse($data['from']);
-        $to = Carbon::parse($data['to']);
+        $from = LocalTime::parse($data['from']);
+        $to = LocalTime::parse($data['to']);
 
         if ($from->diffInDays($to) > 62) {
             throw ValidationException::withMessages([

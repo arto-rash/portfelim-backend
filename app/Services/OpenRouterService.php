@@ -248,12 +248,13 @@ class OpenRouterService
                         ],
                         'required' => ['label', 'lon', 'lat', 'kind'],
                     ]],
+                    'capitals' => ['type' => 'string', 'enum' => ['none', 'dots', 'names']],
                     'rivers' => ['type' => 'boolean'],
                     'lakes' => ['type' => 'boolean'],
                     'borders' => ['type' => 'boolean'],
                     'lang' => ['type' => 'string', 'enum' => ['az', 'ru', 'en']],
                 ],
-                'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'rivers', 'lakes', 'borders', 'lang'],
+                'required' => ['area', 'detail', 'style', 'names', 'highlight', 'numbered', 'markers', 'capitals', 'rivers', 'lakes', 'borders', 'lang'],
             ],
             // A fraction: a strip or circle cut into equal parts, some shaded (lib/figures/fraction.ts).
             'fraction' => [
@@ -370,7 +371,9 @@ class OpenRouterService
         .'number is…"; "markers" cities or points by "lon", "lat" ("capital", "city" or "point") – anything that is not '
         .'a country or region (a mountain range, a lowland, a sea, a lake, a river, a city) is pointed at by a marker of '
         .'kind "point" at its place, labelled with its number or letter, which is drawn as a numbered circle; "names" '
-        .'true to print the units\' names; "rivers", "lakes"; "borders" true, false only to show the land without '
+        .'true to print the units\' names; "capitals" "names" to show every capital on the map with its name, "dots" '
+        .'its mark only, else "none" – for a question about capitals; to ask which capital a number or letter is, mark '
+        .'that city with a numbered "point" marker instead; "rivers", "lakes"; "borders" true, false only to show the land without '
         .'borders between countries or regions; "lang" the language of the test. Number each map from 1. '
         .'Every number or letter the question points at is drawn in its figure: a question about "1 rəqəmi ilə qeyd '
         .'olunmuş ərazi" has the region numbered 1 or a marker labelled 1 at the place meant, a point the question names '
@@ -975,6 +978,9 @@ PROMPT;
      * @param  array<int, string>  $images  raw JPEG/PNG binaries, in reading order
      * @return array<int, string> transcribed text per page (same order)
      */
+    /** Usage of the last ocrPages() call (OpenRouter's usage block: tokens, cost in USD). */
+    public array $lastOcrUsage = [];
+
     public function ocrPages(array $images, string $language = 'Azerbaijani'): array
     {
         $apiKey = config('services.openrouter.key');
@@ -1027,6 +1033,7 @@ PROMPT;
                 ],
             ],
             'max_tokens' => min(48000, 1000 + $count * 1200),
+            'usage' => ['include' => true],
         ];
 
         try {
@@ -1044,6 +1051,7 @@ PROMPT;
             throw new RuntimeException('OCR request failed: '.($response->json('error.message') ?? $response->body()));
         }
 
+        $this->lastOcrUsage = (array) ($response->json('usage') ?? []);
         $parsed = $this->decodeJson((string) $response->json('choices.0.message.content'));
         $rows = is_array($parsed['pages'] ?? null) ? $parsed['pages'] : [];
 
@@ -1307,6 +1315,7 @@ PROMPT;
             ! empty($spec['topic']) ? 'Topic: '.$spec['topic'] : null,
             ($exam = self::exam($spec)) !== null ? 'Exam: practice for the '.$exam['name'] : null,
             ! empty($spec['difficulty']) ? 'Difficulty: '.$spec['difficulty'] : null,
+            ltrim(self::stateLanguageRule($spec), '- ') ?: null,
         ]);
 
         $system = "You plan a school exam before it is written. Do NOT write the questions. Return exactly {$total} items, "
@@ -2148,6 +2157,29 @@ PROMPT;
         return strtolower(trim($language)) === 'auto';
     }
 
+    /**
+     * In the Russian or English sector Azerbaijani is taught as the state
+     * (second) language — "Azərbaycan dili (dövlət dili kimi)" — a different,
+     * easier programme than the native-language one, still in Azerbaijani.
+     * Empty for every other subject or sector.
+     */
+    public static function stateLanguageRule(array $spec): string
+    {
+        $sector = $spec['sector'] ?? null;
+        if (! in_array($sector, ['ru', 'en'], true)) {
+            return '';
+        }
+        $subject = config('exemplars.subject_map')[mb_strtolower(trim((string) ($spec['subject'] ?? '')))] ?? null;
+        if ($subject !== 'azlang') {
+            return '';
+        }
+        $name = $sector === 'ru' ? 'Russian' : 'English';
+
+        return "- STATE LANGUAGE: students study Azerbaijani as the state (second) language in the {$name} sector: use "
+            .'vocabulary, grammar and text length suited to learners of Azerbaijani at this grade, simpler than the '
+            ."native-language programme; write the whole test (prompts, options, explanations) in Azerbaijani.\n";
+    }
+
     private function systemPrompt(array $spec): string
     {
         $language = (string) ($spec['language'] ?? 'auto');
@@ -2241,6 +2273,7 @@ PROMPT;
             $context[] = 'Overall difficulty: '.$spec['difficulty'];
         }
         $contextRule = $context === [] ? '' : "- Assessment context:\n  ".implode("\n  ", $context)."\n";
+        $contextRule .= self::stateLanguageRule($spec);
 
         $bloomRule = '';
         if (! empty($spec['bloom']) && is_array($spec['bloom'])) {
@@ -3001,6 +3034,7 @@ PROMPT;
                 'highlight' => $kind === 'map' ? array_map(fn ($f) => ['place' => $f['id'], 'color' => $f['fill']], $figure['fills'] ?? []) : [],
                 'numbered' => $kind === 'map' ? array_map(fn ($n) => ['place' => $n['id'], 'n' => $n['n']], $figure['numbered'] ?? []) : [],
                 'markers' => $kind === 'map' ? array_map(fn ($m) => ['label' => $m['label'] ?? '', 'lon' => $m['lon'], 'lat' => $m['lat'], 'kind' => $m['kind'] ?? 'city'], $figure['markers'] ?? []) : [],
+                'capitals' => $kind === 'map' ? ($figure['capitals'] ?? 'none') : 'none',
                 'rivers' => $kind === 'map' && ! empty($figure['rivers']),
                 'lakes' => $kind === 'map' && ! empty($figure['lakes']),
                 'borders' => $kind !== 'map' || ($figure['borders'] ?? true) !== false,
@@ -3146,6 +3180,7 @@ PROMPT;
             'fills' => array_map(fn ($h) => is_array($h) ? ['id' => $place($h['place'] ?? null), 'fill' => $h['color'] ?? null] : null, (array) ($m['highlight'] ?? [])),
             'numbered' => array_map(fn ($n) => is_array($n) ? ['id' => $place($n['place'] ?? null), 'n' => $n['n'] ?? null] : null, (array) ($m['numbered'] ?? [])),
             'markers' => array_map(fn ($k) => is_array($k) ? ['lon' => $k['lon'] ?? null, 'lat' => $k['lat'] ?? null, 'label' => $k['label'] ?? null, 'kind' => $k['kind'] ?? null] : null, (array) ($m['markers'] ?? [])),
+            'capitals' => $m['capitals'] ?? null,
             'rivers' => ($m['rivers'] ?? false) === true,
             'lakes' => ($m['lakes'] ?? false) === true,
             'borders' => ($m['borders'] ?? true) === false ? false : null,

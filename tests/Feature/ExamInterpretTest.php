@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\QuestionSet;
 use App\Models\User;
 use App\Services\ExamRequestInterpreter;
+use App\Services\OpenRouterService;
+use App\Support\FigureIntent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -38,7 +40,7 @@ class ExamInterpretTest extends TestCase
 
         return array_merge([
             'subject' => '', 'course' => '', 'exam' => '', 'exam_subject' => '', 'grade' => '', 'topic' => '', 'total' => 0,
-            'only' => [], 'difficulty' => '', 'assessment_type' => '', 'language' => '', 'written_in' => '', 'reference' => '',
+            'only' => [], 'difficulty' => '', 'assessment_type' => '', 'language' => '', 'written_in' => '', 'sector' => '', 'reference' => '',
             'instructions' => '', 'question' => '',
         ], $fields, ['counts' => $counts]);
     }
@@ -98,6 +100,57 @@ class ExamInterpretTest extends TestCase
         Http::assertSent(fn (Request $r) => $r['model'] === 'small-model'
             && $r['response_format']['json_schema']['strict'] === true
             && $r['temperature'] === 0);
+    }
+
+    public function test_azerbaijani_language_in_a_russian_sentence_is_written_in_azerbaijani(): void
+    {
+        $this->fake($this->answer([
+            'subject' => 'subj_azlang', 'grade' => '5', 'total' => 10, 'written_in' => 'Russian', 'sector' => 'ru',
+        ]));
+        $teacher = User::factory()->create();
+
+        $this->interpret($teacher, 'тест по азербайджанскому языку, 5 класс, русский сектор, 10 вопросов', ['locale' => 'ru'])
+            ->assertOk()
+            ->assertJson([
+                'subject' => 'subj_azlang',
+                'grade' => '5',
+                'sector' => 'ru',
+                'language' => 'Azerbaijani',
+                'sentence_language' => 'Russian',
+            ]);
+
+        // The schema asks for the sector, strictly.
+        Http::assertSent(fn (Request $r) => in_array('sector', $r['response_format']['json_schema']['schema']['required'], true)
+            && $r['response_format']['json_schema']['schema']['properties']['sector']['enum'] === ['', 'az', 'ru', 'en']);
+    }
+
+    public function test_the_russian_sector_writes_other_subjects_in_russian(): void
+    {
+        $this->fake($this->answer(['subject' => 'subj_physics', 'grade' => '8', 'written_in' => 'Azerbaijani', 'sector' => 'ru']));
+        $teacher = User::factory()->create();
+
+        $this->interpret($teacher, 'rus bölməsi üçün fizika 8')
+            ->assertOk()
+            ->assertJson(['subject' => 'subj_physics', 'sector' => 'ru', 'language' => 'Russian']);
+    }
+
+    public function test_an_asked_language_wins_over_subject_and_sector(): void
+    {
+        $this->fake($this->answer(['subject' => 'subj_azlang', 'grade' => '7', 'language' => 'English', 'sector' => 'ru', 'written_in' => 'Azerbaijani']));
+        $teacher = User::factory()->create();
+
+        $this->interpret($teacher, 'Azərbaycan dili, 7-ci sinif, rus bölməsi, ingilis dilində')
+            ->assertOk()
+            ->assertJson(['sector' => 'ru', 'language' => 'English']);
+
+        $this->assertSame('Azerbaijani', ExamRequestInterpreter::defaultLanguage('subj_azlang', null));
+        // Literature is not pinned: Russian and English literature classes exist.
+        $this->assertNull(ExamRequestInterpreter::defaultLanguage('subj_azlit', null));
+        $this->assertNull(ExamRequestInterpreter::defaultLanguage('subj_azlit', 'ru'));
+        $this->assertNull(ExamRequestInterpreter::defaultLanguage('subj_english', 'ru'));
+        $this->assertNull(ExamRequestInterpreter::defaultLanguage('subj_math', null));
+        $this->assertSame('Azerbaijani', ExamRequestInterpreter::defaultLanguage('subj_math', 'az'));
+        $this->assertSame('English', ExamRequestInterpreter::defaultLanguage('subj_math', 'en'));
     }
 
     public function test_an_exam_takes_the_place_of_subject_and_grade(): void
@@ -375,11 +428,11 @@ class ExamInterpretTest extends TestCase
     public function test_figures_asked_words_in_three_languages(): void
     {
         foreach (['şəkilli suallar', 'şəkillər olsun', 'xəritə ilə', 'qrafiklərlə', 'fiqurlarla', 'с картинками', 'с картой', 'with pictures', 'with a map'] as $said) {
-            $this->assertNotNull(\App\Support\FigureIntent::asked("Test, {$said}"), $said);
-            $this->assertTrue(\App\Services\OpenRouterService::mentionsFigures($said), $said);
+            $this->assertNotNull(FigureIntent::asked("Test, {$said}"), $said);
+            $this->assertTrue(OpenRouterService::mentionsFigures($said), $said);
         }
         foreach (['Kəsrlər, 10 sual', 'тест по истории', 'şəkilsiz olsun', 'без рисунков'] as $said) {
-            $this->assertNull(\App\Support\FigureIntent::asked($said), $said);
+            $this->assertNull(FigureIntent::asked($said), $said);
         }
     }
 }

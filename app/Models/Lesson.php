@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LocalTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -51,7 +52,7 @@ class Lesson extends Model
                     ->orWhere(function ($w) use ($from) {
                         $w->where('recurs_weekly', true)
                             ->where(fn ($u) => $u->whereNull('recurrence_until')
-                                ->orWhereDate('recurrence_until', '>=', $from->toDateString()));
+                                ->orWhereDate('recurrence_until', '>=', LocalTime::day($from)));
                     });
             })
             ->with('student:id,name,linked_user_id')
@@ -66,7 +67,8 @@ class Lesson extends Model
             // Cap: null-until weekly series are bounded by the window itself.
             $seriesEnd = $lesson->recurs_weekly
                 ? ($lesson->recurrence_until
-                    ? CarbonImmutable::make($lesson->recurrence_until)->endOfDay()->min($to)
+                    // "Until" a date = through that day in Baku, not UTC.
+                    ? CarbonImmutable::make(LocalTime::endOfDay($lesson->recurrence_until->toDateString()))->min($to)
                     : CarbonImmutable::make($to))
                 : $start;
 
@@ -83,6 +85,7 @@ class Lesson extends Model
                     if (! $lesson->recurs_weekly) {
                         break;
                     }
+
                     continue;
                 }
 

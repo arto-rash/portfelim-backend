@@ -15,6 +15,7 @@ use App\Models\Quiz;
 use App\Models\RosterStudent;
 use App\Models\TeacherProfile;
 use App\Models\User;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -192,6 +193,14 @@ class AdminUserContentController extends Controller
             'facebook' => ['sometimes', 'nullable', 'string', 'max:200'],
             'linkedin' => ['sometimes', 'nullable', 'string', 'max:200'],
         ]);
+
+        // A picked date means "through that day" in Baku, not UTC midnight
+        // (04:00 Baku, which would end premium the morning of the day shown).
+        foreach (['premium_until', 'listing_until'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = LocalTime::until($data[$key]);
+            }
+        }
 
         // Same publish guard as the teacher's own editor: an admin can show a
         // profile, but not an empty one. Throwing inside rolls the save back.

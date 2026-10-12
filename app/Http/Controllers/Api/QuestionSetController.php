@@ -128,6 +128,9 @@ class QuestionSetController extends Controller
             'passage_text' => ['nullable', 'string', 'max:5000'],
             'passage_count' => ['nullable', 'integer', 'min:1', 'max:50'],
             'use_curriculum' => ['nullable', 'boolean'],
+            // The school's sector (Azerbaijani / Russian / English): in ru/en,
+            // Azərbaycan dili is taught as the state language.
+            'sector' => ['nullable', 'in:az,ru,en'],
             'instructions' => ['nullable', 'string', 'max:5000'],
             'num_variants' => ['nullable', 'integer', 'min:1', 'max:10'],
             // The teacher's own finished tests to model this one on ("like my X, but…").
@@ -216,6 +219,7 @@ class QuestionSetController extends Controller
             // Default ON; only stored as false when the teacher turned it off.
             'use_curriculum' => array_key_exists('use_curriculum', $data) ? (bool) $data['use_curriculum'] : true,
             'reference_set_ids' => array_values(array_map('intval', $data['reference_set_ids'] ?? [])),
+            'sector' => $data['sector'] ?? null,
         ], fn ($v) => $v !== null && $v !== []);
 
         $user = $request->user();
