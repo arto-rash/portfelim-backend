@@ -90,6 +90,47 @@ class TextbookImportTest extends TestCase
         $this->assertNull($key('Fransız dili 9 (əsas xarici dil)'));
     }
 
+    public function test_tesseract_text_with_the_cyrillic_kha_stays_whole(): void
+    {
+        // "х" is D1 85; 0x85 alone is a line break to a byte-mode \R.
+        $tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            ."5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t91\tИнформация\n"
+            ."5\t1\t1\t1\t1\t2\t0\t0\t10\t10\t88\tтехнике\n";
+        $r = TesseractOcr::parseTsv($tsv);
+
+        $this->assertSame('Информация технике', $r['text']);
+        $this->assertTrue(mb_check_encoding($r['text'], 'UTF-8'));
+        $this->assertSame(2, $r['words']);
+    }
+
+    public function test_a_scanned_contents_page_is_read_through_the_leader_junk(): void
+    {
+        $toc = "СОДЕРЖАНИЕ\n\n"
+            ."1. ИНФОРМАЦИЯ В ТЕХНИКЕ ‚ а же вт Бао наз 6\n"
+            ."4. СРЕДСТВА ПЕРЕДАЧИ ИНФОРМАЦИИ. аа в ре 3 Аа м бЬ 15\n"
+            ."ЧО ОА С с сы аль реше виа же 20\n"
+            ."9. ПРЕДСТАВЛЕНИЕ ВЫСКАЗЫВАНИЙ С ПОМОЩЬЮ СХЕМ зона: © чевиы 1\n"
+            ."11. ЛОГИЧЕСКИЕ СУЖДЕНИЯ ....... в мах а вании и жлелаа 37\n"
+            ."19, МОЗАИКАИ УЗОРЫ `, .,.. - +... сен кое еж ва 63\n"
+            ."20. ПЕЧАТЬ РИСУНКА. ....... очен я виза ее $ ее 98\n"
+            ."23. РАБОТА С ТЕКСТОМ. .......... а а ‚ ..х 75\n"
+            ."1.2. Adi kəsrlər ............ 14\n";
+
+        $this->assertSame([
+            ['title' => '1. ИНФОРМАЦИЯ В ТЕХНИКЕ', 'page' => 6],
+            ['title' => '4. СРЕДСТВА ПЕРЕДАЧИ ИНФОРМАЦИИ', 'page' => 15],
+            ['title' => '11. ЛОГИЧЕСКИЕ СУЖДЕНИЯ', 'page' => 37],
+            ['title' => '19. МОЗАИКАИ УЗОРЫ', 'page' => 63],
+            ['title' => '23. РАБОТА С ТЕКСТОМ', 'page' => 75],
+        ], PdfTextbook::parseOcrTocText($toc, 92));
+
+        $pages = array_fill(0, 92, '');
+        $pages[3] = $toc;
+        $found = PdfTextbook::structureFromOcr($pages);
+        $this->assertSame('ИНФОРМАЦИЯ В ТЕХНИКЕ', $found['sections'][0]['title']);
+        $this->assertNull(PdfTextbook::structureFromOcr(array_fill(0, 40, 'Mətn')));
+    }
+
     public function test_russian_sector_literature_gets_its_own_key(): void
     {
         $key = fn (string $t) => TextbookClassifier::classify($t)['subject_key'];

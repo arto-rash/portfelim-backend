@@ -196,6 +196,15 @@ class CurriculumIngestCommand extends Command
                 $stats = $res['stats'];
             }
 
+            // A scanned PDF: its contents page is readable only now, after OCR.
+            if ($used === 'trims' && ($book['topics'] ?? []) === [] && $stats['scanned'] > 0 && ! $this->option('dry-run')) {
+                $found = PdfTextbook::structureFromOcr(array_map(fn ($p) => (string) $p['text'], $pages));
+                if ($found !== null) {
+                    $book = array_merge($book, $found);
+                    $this->line('  contents page read from the scan: '.count($found['topics']).' topic(s)');
+                }
+            }
+
             $chapters = $epub->assembleChapters($pages, $book['sections']);
             $row = [
                 'id' => $sourceId, 'source' => $used, 'subject' => $cls['subject_key'], 'grade' => $cls['grade'] ?? $book['grade'] ?? '?',

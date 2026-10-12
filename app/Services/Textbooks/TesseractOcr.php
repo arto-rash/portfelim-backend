@@ -35,7 +35,7 @@ class TesseractOcr
         if (! $r->successful()) {
             return $this->langs = [];
         }
-        $lines = preg_split('/\R/', trim($r->output().$r->errorOutput())) ?: [];
+        $lines = preg_split('/\R/u', mb_scrub(trim($r->output().$r->errorOutput()), 'UTF-8')) ?: [];
 
         return $this->langs = array_values(array_filter(array_map('trim', $lines), fn ($l) => $l !== '' && ! str_contains($l, ' ')));
     }
@@ -80,7 +80,9 @@ class TesseractOcr
         $lines = [];
         $confs = [];
         $prevPar = null;
-        foreach (preg_split('/\R/', $tsv) ?: [] as $i => $row) {
+        // /u matters: without it \R also matches the byte 0x85, which is half
+        // of the Cyrillic "х" (D1 85) – every Russian page broke apart there.
+        foreach (preg_split('/\R/u', mb_scrub($tsv, 'UTF-8')) ?: [] as $i => $row) {
             $c = explode("\t", $row);
             if ($i === 0 || count($c) < 12 || $c[0] !== '5') {
                 continue; // header, or not a word row
