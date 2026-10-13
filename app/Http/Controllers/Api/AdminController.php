@@ -45,7 +45,10 @@ class AdminController extends Controller
     {
         $this->ensureAdmin($request);
 
-        $byRole = User::query()
+        // Own, test and friends' accounts don't count (users.exclude_from_stats).
+        $counted = fn () => User::query()->where('exclude_from_stats', false);
+
+        $byRole = $counted()
             ->selectRaw('role, count(*) as total')
             ->groupBy('role')
             ->pluck('total', 'role');
@@ -55,12 +58,12 @@ class AdminController extends Controller
 
         return response()->json([
             'users' => [
-                'total' => User::count(),
+                'total' => $counted()->count(),
                 'teachers' => (int) ($byRole['teacher'] ?? 0),
                 'staff' => (int) ($byRole['staff'] ?? 0),
                 'students' => (int) ($byRole['student'] ?? 0),
                 'admins' => User::where('is_admin', true)->count(),
-                'new_this_week' => User::where('created_at', '>=', now()->subDays(7))->count(),
+                'new_this_week' => $counted()->where('created_at', '>=', now()->subDays(7))->count(),
             ],
             'orgs' => [
                 'total' => Organization::count(),
@@ -70,7 +73,8 @@ class AdminController extends Controller
             'content' => ContentStats::for() + [
                 'exams_7d' => ContentStats::examsSince(now()->subDays(7)),
                 'quizzes' => Quiz::count(),
-                'public_profiles' => TeacherProfile::where('is_public', true)->count(),
+                'public_profiles' => TeacherProfile::where('is_public', true)
+                    ->whereHas('user', fn ($u) => $u->where('exclude_from_stats', false))->count(),
                 'global_resources' => Document::where('is_global', true)->count(),
             ],
             'jobs' => [
@@ -171,7 +175,10 @@ class AdminController extends Controller
                 ->orWhereRaw('lower(email) like ?', [$like]));
         }
 
-        $page = $query->latest()->paginate(20);
+        // ?sort=last_seen: most recently active first, never-seen last.
+        $page = ($request->query('sort') === 'last_seen'
+            ? $query->orderByRaw('last_seen_at is null')->orderByDesc('last_seen_at')->orderByDesc('id')
+            : $query->latest())->paginate(20);
         $exams = ContentStats::examsByUser($page->getCollection()->pluck('id')->all());
 
         $page->getCollection()->transform(fn (User $u) => [
@@ -183,6 +190,8 @@ class AdminController extends Controller
             'deactivated_at' => $u->deactivated_at?->toIso8601String(),
             'deletion_at' => AccountDeletion::purgeAt($u)?->toIso8601String(),
             'credits' => $u->credits,
+            'last_seen_at' => $u->last_seen_at?->toIso8601String(),
+            'exclude_from_stats' => (bool) $u->exclude_from_stats,
             // Exams, not variant rows: one exam in 5 variants is 1 here.
             'exams_count' => $exams[$u->id]['exams'] ?? 0,
             'variants_count' => $exams[$u->id]['variants'] ?? 0,

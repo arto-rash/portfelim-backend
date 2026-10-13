@@ -35,6 +35,40 @@ class AdminConsoleTest extends TestCase
         $this->assertSame(5, $response->json('premium.price_azn'));
     }
 
+    public function test_excluded_accounts_are_not_counted(): void
+    {
+        User::factory()->count(2)->create();
+        $friend = User::factory()->create();
+        $friend->forceFill(['exclude_from_stats' => true])->save();
+        TeacherProfile::create(['user_id' => $friend->id, 'slug' => 'friend', 'is_public' => true]);
+
+        $response = $this->actingAs($this->admin(), 'sanctum')->getJson('/api/admin/overview')->assertOk();
+
+        // 2 teachers + the admin; the friend is left out everywhere.
+        $this->assertSame(3, $response->json('users.total'));
+        $this->assertSame(3, $response->json('users.teachers'));
+        $this->assertSame(0, $response->json('content.public_profiles'));
+    }
+
+    public function test_users_can_be_sorted_by_last_seen(): void
+    {
+        $admin = $this->admin();
+        $old = User::factory()->create(['name' => 'Old']);
+        $old->forceFill(['last_seen_at' => now()->subDays(3)])->save();
+        $recent = User::factory()->create(['name' => 'Recent']);
+        $recent->forceFill(['last_seen_at' => now()->subHour()])->save();
+        User::factory()->create(['name' => 'Never']);
+
+        $names = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/users?sort=last_seen')
+            ->assertOk()
+            ->json('data.*.name');
+
+        // The admin has never been seen either; never-seen accounts go last.
+        $this->assertSame(['Recent', 'Old'], array_slice($names, 0, 2));
+        $this->assertContains('Never', array_slice($names, 2));
+    }
+
     public function test_users_list_filters_and_searches(): void
     {
         User::factory()->create(['name' => 'Findme Teacher', 'email' => 'find@example.com']);
