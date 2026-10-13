@@ -288,6 +288,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/users/{id}/content', [AdminUserContentController::class, 'content']);
         Route::patch('/users/{id}/teacher-profile', [AdminUserContentController::class, 'updateTeacherProfile']);
         Route::post('/users/{id}/impersonate', [AdminUserContentController::class, 'impersonate']);
+        Route::get('/exams', [AdminController::class, 'exams']);
+        Route::get('/exams/{id}', [AdminController::class, 'exam']);
         Route::get('/users', [AdminController::class, 'users']);
         Route::get('/users/{id}', [AdminController::class, 'showUser']);
         Route::patch('/users/{id}', [AdminController::class, 'updateUser']);

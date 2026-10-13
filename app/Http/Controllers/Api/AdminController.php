@@ -194,6 +194,103 @@ class AdminController extends Controller
     }
 
     /**
+     * The newest exams across every account: one row per exam (its variants
+     * counted inside), with who made it and the sentence they typed.
+     * ?q= searches the title, the sentence and the author; ?status=failed
+     * narrows to the ones that broke; ?purpose=exam|homework.
+     */
+    public function exams(Request $request): JsonResponse
+    {
+        $this->ensureAdmin($request);
+
+        $query = QuestionSet::query()
+            ->with('user:id,name,email,is_admin')
+            ->withCount('questions')
+            // The first variant stands for the exam.
+            ->where(fn ($w) => $w->whereNull('group_id')
+                ->orWhereRaw('question_sets.id = (select min(v.id) from question_sets v where v.group_id = question_sets.group_id)'))
+            ->selectRaw('question_sets.*, (select count(*) from question_sets v where v.group_id = question_sets.group_id) as variants_total');
+
+        if (in_array($request->query('purpose'), [QuestionSet::PURPOSE_EXAM, QuestionSet::PURPOSE_HOMEWORK], true)) {
+            $query->where('purpose', $request->query('purpose'));
+        }
+        if ($request->query('status') === QuestionSet::STATUS_FAILED) {
+            $query->where('status', QuestionSet::STATUS_FAILED);
+        }
+        if ($q = trim((string) $request->query('q'))) {
+            $like = '%'.mb_strtolower($q).'%';
+            $query->where(fn ($w) => $w->whereRaw('lower(title) like ?', [$like])
+                ->orWhereRaw('lower(coalesce(instructions, \'\')) like ?', [$like])
+                ->orWhereHas('user', fn ($u) => $u->whereRaw('lower(name) like ?', [$like])->orWhereRaw('lower(email) like ?', [$like])));
+        }
+
+        $page = $query->orderByDesc('question_sets.created_at')->orderByDesc('question_sets.id')->paginate(25);
+        $page->getCollection()->transform(fn (QuestionSet $set) => [
+            'id' => $set->id,
+            'title' => $set->title,
+            'instructions' => $set->instructions,
+            'subject' => $set->subject,
+            'grade' => $set->grade,
+            'purpose' => $set->purpose,
+            'status' => $set->status,
+            'error_message' => $set->status === QuestionSet::STATUS_FAILED ? mb_substr((string) $set->error_message, 0, 200) : null,
+            'questions' => $set->questions_count,
+            'variants' => max(1, (int) $set->variants_total),
+            'created_at' => $set->created_at->toIso8601String(),
+            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email, 'is_admin' => (bool) $set->user->is_admin] : null,
+        ]);
+
+        return response()->json($page);
+    }
+
+    /**
+     * One exam to read: every variant with its questions, keys and the answer
+     * check's marks, read-only. Opened from the admin's exam list.
+     */
+    public function exam(Request $request, int $id): JsonResponse
+    {
+        $this->ensureAdmin($request);
+        $set = QuestionSet::with('user:id,name,email,is_admin')->findOrFail($id);
+        $variants = $set->group_id
+            ? QuestionSet::where('group_id', $set->group_id)->orderBy('variant_number')->orderBy('id')->get()
+            : collect([$set]);
+        $variants->load(['questions' => fn ($q) => $q->orderBy('position')]);
+
+        return response()->json([
+            'id' => $set->id,
+            'title' => $set->title,
+            'instructions' => $set->instructions,
+            'subject' => $set->subject,
+            'grade' => $set->grade,
+            'purpose' => $set->purpose,
+            'language' => $set->language,
+            'created_at' => $set->created_at->toIso8601String(),
+            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email] : null,
+            'variants' => $variants->map(fn (QuestionSet $v) => [
+                'id' => $v->id,
+                'variant_number' => $v->variant_number,
+                'status' => $v->status,
+                'error_message' => $v->status === QuestionSet::STATUS_FAILED ? mb_substr((string) $v->error_message, 0, 300) : null,
+                'refine_instruction' => $v->refine_instruction,
+                'questions' => $v->questions->map(fn ($q) => [
+                    'id' => $q->id,
+                    'type' => $q->type,
+                    'prompt' => $q->prompt,
+                    'passage' => $q->passage,
+                    'figure' => $q->figure,
+                    'options' => $q->options ?? [],
+                    'option_figures' => $q->option_figures,
+                    'answer_figure' => $q->answer_figure,
+                    'answer' => $q->answer,
+                    'explanation' => $q->explanation,
+                    'meta' => $q->meta,
+                    'points' => $q->points,
+                ])->values(),
+            ])->values(),
+        ]);
+    }
+
+    /**
      * Everything known about one account, for the admin user page.
      *
      * Deliberately explicit rather than a model dump: the payload is built
