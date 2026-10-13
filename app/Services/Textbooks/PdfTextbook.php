@@ -2,6 +2,7 @@
 
 namespace App\Services\Textbooks;
 
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 
@@ -151,22 +152,33 @@ class PdfTextbook
         ];
     }
 
-    /** One page as a JPEG (for Tesseract / the AI). */
+    /**
+     * One page as a JPEG (for Tesseract / the AI), or null when it won't
+     * render. A few pages (huge vector art) take pdftoppm minutes at full
+     * resolution: those get one try at a lower one, then are skipped, so one
+     * page never fails the whole book.
+     */
     public function renderPage(string $path, int $page): ?string
     {
-        $prefix = tempnam(sys_get_temp_dir(), 'pg');
-        try {
-            $r = Process::timeout(120)->run([
-                $this->tool('pdftoppm'), '-jpeg', '-r', (string) config('curriculum.pdf_dpi', 250),
-                '-f', (string) $page, '-l', (string) $page, '-singlefile', $path, $prefix,
-            ]);
-            $file = $prefix.'.jpg';
+        foreach ([[(int) config('curriculum.pdf_dpi', 250), 120], [150, 300]] as [$dpi, $timeout]) {
+            $prefix = tempnam(sys_get_temp_dir(), 'pg');
+            try {
+                $r = Process::timeout($timeout)->run([
+                    $this->tool('pdftoppm'), '-jpeg', '-r', (string) $dpi,
+                    '-f', (string) $page, '-l', (string) $page, '-singlefile', $path, $prefix,
+                ]);
+                $file = $prefix.'.jpg';
 
-            return $r->successful() && is_file($file) ? (string) file_get_contents($file) : null;
-        } finally {
-            @unlink($prefix);
-            @unlink($prefix.'.jpg');
+                return $r->successful() && is_file($file) ? (string) file_get_contents($file) : null;
+            } catch (ProcessTimedOutException) {
+                continue;
+            } finally {
+                @unlink($prefix);
+                @unlink($prefix.'.jpg');
+            }
         }
+
+        return null;
     }
 
     private function text(string $path, int $first, int $last, bool $raw = false): string
