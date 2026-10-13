@@ -1072,7 +1072,7 @@ PROMPT;
      *
      * @param  list<array<string, mixed>>  $solve  each with an integer "id"
      * @param  list<array<string, mixed>>  $explain  each with an integer "id" and its "answer"
-     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     * @return array{solved: array<int, array{answer: string, also_correct: list<string>, confidence: string, explanation: string}>, explained: array<int, string>}
      */
     public function reviewAnswers(array $solve, array $explain, string $language): array
     {
@@ -1109,7 +1109,7 @@ PROMPT;
      *
      * @param  list<array{solve: list<array<string, mixed>>, explain: list<array<string, mixed>>}>  $batches
      * @param  (callable(int): void)|null  $onBatch
-     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     * @return array{solved: array<int, array{answer: string, also_correct: list<string>, confidence: string, explanation: string}>, explained: array<int, string>}
      */
     public function reviewAnswersBatched(array $batches, string $language, ?callable $onBatch = null): array
     {
@@ -1157,7 +1157,10 @@ PROMPT;
             .'(short notes, at most about 60 words), then give "answer": for "choice" the letter of the one correct '
             .'option; for "fill_blank" the word, number or phrase that goes in the blank; for "matching" the letters '
             .'of the right-hand items in the order of the left-hand items, comma-separated (e.g. "B,A,C"); for '
-            .'"ordering" the item letters in the correct order, comma-separated. "confidence" is "high" only when you '
+            .'"ordering" the item letters in the correct order, comma-separated. For "choice" also list in "also_correct" the letter '
+            .'of every OTHER option that is just as correct – the same value written another way (30%, 0.3 and 3/10 are '
+            .'one value), or an equally true statement – and [] when only one option is right. An option that covers the '
+            .'others ("all of the above") is the one answer, not a second one. "confidence" is "high" only when you '
             .'are certain – a question that is ambiguous, opinion-based or depends on a source you cannot see is '
             ."\"low\". Copy the item's \"id\".\n\n"
             .'EXPLAIN: the correct answer is given; write only the explanation of it.'."\n\n"
@@ -1190,10 +1193,11 @@ PROMPT;
                                     'id' => ['type' => 'integer'],
                                     'work' => ['type' => 'string'],
                                     'answer' => ['type' => 'string'],
+                                    'also_correct' => ['type' => 'array', 'items' => ['type' => 'string']],
                                     'confidence' => ['type' => 'string', 'enum' => ['high', 'medium', 'low']],
                                     'explanation' => ['type' => 'string'],
                                 ],
-                                'required' => ['id', 'work', 'answer', 'confidence', 'explanation'],
+                                'required' => ['id', 'work', 'answer', 'also_correct', 'confidence', 'explanation'],
                             ]],
                             'explained' => ['type' => 'array', 'items' => [
                                 'type' => 'object',
@@ -1218,7 +1222,7 @@ PROMPT;
     }
 
     /**
-     * @return array{solved: array<int, array{answer: string, confidence: string, explanation: string}>, explained: array<int, string>}
+     * @return array{solved: array<int, array{answer: string, also_correct: list<string>, confidence: string, explanation: string}>, explained: array<int, string>}
      */
     private function reviewReply(Response $response): array
     {
@@ -1228,6 +1232,7 @@ PROMPT;
             if (is_array($row) && is_int($row['id'] ?? null)) {
                 $solved[$row['id']] = [
                     'answer' => trim((string) ($row['answer'] ?? '')),
+                    'also_correct' => array_values(array_filter(array_map(fn ($l) => strtoupper(trim((string) $l, " \t.)")), (array) ($row['also_correct'] ?? [])))),
                     'confidence' => (string) ($row['confidence'] ?? 'low'),
                     'explanation' => trim((string) ($row['explanation'] ?? '')),
                 ];
@@ -2369,7 +2374,9 @@ PROMPT;
         - For "mcq"/"true_false": the "answer" field MUST be the full text of the correct option, copied
           verbatim from "options". Make wrong options plausible (typical student mistakes), and note the key
           misconception briefly in "explanation". Never put a letter or number label in an option ("A) …",
-          "B. …"): the app letters and shuffles the options itself.
+          "B. …"): the app letters and shuffles the options itself. EXACTLY ONE option may be correct: no
+          wrong option may equal the key in another form – 30%, 0.3, 3/10 and "twice 15%" are the same value,
+          as are 1/2 and 0.5, or two wordings of the same fact. Work every option out before writing it.
         - Set every question's "difficulty" (easy|medium|hard|olympiad) and "skill" (the ability it measures,
           in the exam language, e.g. "problem solving", "analysis").
         - Ground questions in the supplied materials. Only if the materials are insufficient, fall back to the

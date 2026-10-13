@@ -719,6 +719,8 @@ class QuestionSetController extends Controller
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],
             'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
+            'questions.*.meta.ambiguous' => ['nullable', 'array', 'max:8'],
+            'questions.*.meta.ambiguous.*' => ['string', 'max:2'],
             'questions.*.points' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -781,6 +783,10 @@ class QuestionSetController extends Controller
                     ? $was->options != $options
                     : $was->answer !== ($q['answer'] ?? ''))) {
                     unset($meta['check_key'], $meta['key_suggestion']);
+                }
+                // Several right options: settled once the teacher changes the options.
+                if ($was && ! empty($meta['ambiguous']) && $was->options != $options) {
+                    unset($meta['ambiguous']);
                 }
 
                 $attributes = [

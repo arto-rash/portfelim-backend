@@ -198,6 +198,7 @@ class GenerateExamJob implements ShouldQueue
         } catch (Throwable $e) {
             Log::warning('generation: answer check failed', ['set' => $set->id, 'error' => $e->getMessage()]);
         }
+        $questions = $this->withoutAmbiguous($questions, $ai, $set, $spec, $counts, $ready, $language);
         $this->lap($set, 'check');
 
         DB::transaction(function () use ($set, $result, $language, $questions) {
@@ -608,6 +609,41 @@ class GenerateExamJob implements ShouldQueue
      * @param  list<array<string, mixed>>  $questions
      * @return list<array<string, mixed>>
      */
+    /**
+     * A closed question with more than one right option (30% next to 0.3 and
+     * "twice 15%") cannot be saved by any key: it is replaced once by a fresh
+     * question, itself checked; one still ambiguous is dropped.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  callable(list<array<string, mixed>>): list<array<string, mixed>>  $ready
+     * @return list<array<string, mixed>>
+     */
+    private function withoutAmbiguous(array $questions, OpenRouterService $ai, QuestionSet $set, array $spec, array $counts, callable $ready, string $language): array
+    {
+        $isAmbiguous = fn (array $q) => ! empty($q['meta']['ambiguous']);
+        $bad = array_filter($questions, $isAmbiguous);
+        if ($bad === []) {
+            return $questions;
+        }
+        Log::info('generation: replacing questions with more than one right option', [
+            'set' => $set->id, 'prompts' => array_map(fn ($q) => mb_substr((string) $q['prompt'], 0, 80), array_values($bad)),
+        ]);
+        $kept = array_values(array_filter($questions, fn ($q) => ! $isAmbiguous($q)));
+        try {
+            $refilled = $ready($this->matchMix($ai, $set, $spec, $kept, $counts));
+            $old = array_flip(array_map(fn ($q) => (string) $q['prompt'], $kept));
+            $new = array_keys(array_filter($refilled, fn ($q) => ! isset($old[(string) $q['prompt']])));
+            if ($new !== []) {
+                $refilled = app(AnswerChecker::class)->check($refilled, $language, $ai, $set->id, $new);
+            }
+        } catch (Throwable $e) {
+            Log::warning('generation: replacing ambiguous questions failed', ['set' => $set->id, 'error' => $e->getMessage()]);
+            $refilled = $kept;
+        }
+
+        return array_values(array_filter($refilled, fn ($q) => ! $isAmbiguous($q)));
+    }
+
     private function withoutOrphans(array $questions, QuestionSet $set): array
     {
         return array_values(array_filter($questions, function ($q) use ($set) {

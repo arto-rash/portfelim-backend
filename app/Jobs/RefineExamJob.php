@@ -182,7 +182,7 @@ class RefineExamJob implements ShouldQueue
             if ($same === null) {
                 $changed[] = $i;
             } else {
-                $marks = array_intersect_key($same->meta ?? [], array_flip(['verified', 'key_fixed', 'check_key', 'key_suggestion']));
+                $marks = array_intersect_key($same->meta ?? [], array_flip(['verified', 'key_fixed', 'check_key', 'key_suggestion', 'ambiguous']));
                 $result['questions'][$i]['meta'] = array_merge($q['meta'] ?? [], $marks) ?: null;
             }
         }

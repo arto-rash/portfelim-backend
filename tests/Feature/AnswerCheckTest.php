@@ -232,6 +232,32 @@ class AnswerCheckTest extends TestCase
         $this->assertArrayNotHasKey('check_key', $questions['2 + 2 = ?']->meta);
     }
 
+    public function test_a_question_with_several_right_options_never_reaches_the_teacher(): void
+    {
+        $faiz = 'Aşağıdakı faizlərdən hansı ən böyükdür?';
+        $reviews = 0;
+        $this->fakeAi([
+            ['type' => 'mcq', 'prompt' => $faiz, 'options' => ['30%', '0.3 hissə', '1/4 hissə', '15%-dən iki dəfə çox'], 'answer' => '0.3 hissə'],
+            ['type' => 'mcq', 'prompt' => '2 + 2 = ?', 'options' => ['3', '4', '5', '6'], 'answer' => '4'],
+        ], function (array $sent) use ($faiz, &$reviews) {
+            $reviews++;
+            $solved = [];
+            foreach ($sent['solve'] as $item) {
+                $solved[] = $item['question'] === $faiz
+                    ? ['id' => $item['id'], 'work' => '', 'answer' => self::letterOf($item, '30%'), 'also_correct' => [self::letterOf($item, '0.3 hissə'), self::letterOf($item, '15%-dən iki dəfə çox')], 'confidence' => 'high', 'explanation' => '']
+                    : ['id' => $item['id'], 'work' => '', 'answer' => self::letterOf($item, '4'), 'also_correct' => [], 'confidence' => 'high', 'explanation' => ''];
+            }
+
+            return ['solved' => $solved, 'explained' => []];
+        });
+
+        $prompts = $this->generate(2)->questions->pluck('prompt')->all();
+
+        // Replaced once; the replacement was just as bad here, so it went too.
+        $this->assertSame(['2 + 2 = ?'], $prompts);
+        $this->assertSame(2, $reviews, 'the replacement is checked as well');
+    }
+
     public function test_a_rambling_explanation_is_replaced(): void
     {
         $this->fakeAi([[

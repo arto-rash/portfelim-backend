@@ -537,6 +537,21 @@ class AnswerChecker
                 continue;
             }
             $verdict = ($view['judge'])($row['answer']);
+            // More than one right option (30% next to 0.3): no key can fix that,
+            // the question itself goes (GenerateExamJob replaces it).
+            if (isset($view['letters']) && $row['confidence'] !== 'low') {
+                $right = array_values(array_unique(array_intersect(
+                    [strtoupper(trim($row['answer'], " \t\n.)")), ...($row['also_correct'] ?? [])],
+                    $view['letters'],
+                )));
+                if (count($right) > 1) {
+                    $q['meta'] = array_merge($q['meta'] ?? [], ['ambiguous' => $right]);
+                    $stats['ambiguous'] = ($stats['ambiguous'] ?? 0) + 1;
+                    $questions[$i] = $q;
+
+                    continue;
+                }
+            }
             if ($verdict['agrees'] === false && $row['confidence'] === 'high') {
                 $q['meta'] = array_merge($q['meta'] ?? [], [
                     'check_key' => true,
@@ -573,7 +588,7 @@ class AnswerChecker
      * Null for questions it cannot judge from text (open ones, figures).
      *
      * @param  array<string, mixed>  $q
-     * @return array{item: array<string, mixed>, judge: callable(string): array{agrees: ?bool, suggestion: string}}|null
+     * @return array{item: array<string, mixed>, letters?: list<string>, judge: callable(string): array{agrees: ?bool, suggestion: string}}|null
      */
     private function solvable(array $q): ?array
     {
@@ -598,6 +613,7 @@ class AnswerChecker
 
                 return [
                     'item' => ['type' => 'choice'] + $base + ['options' => $labelled],
+                    'letters' => array_keys($labelled),
                     'judge' => function (string $answer) use ($labelled, $key, $letter) {
                         $l = $letter($answer);
                         if (! isset($labelled[$l])) {
