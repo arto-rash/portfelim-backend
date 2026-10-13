@@ -50,6 +50,18 @@ class AdminConsoleTest extends TestCase
         $this->assertSame(0, $response->json('content.public_profiles'));
     }
 
+    public function test_an_admin_can_mark_an_account_as_not_counted(): void
+    {
+        $friend = User::factory()->create();
+
+        $this->actingAs($this->admin(), 'sanctum')
+            ->patchJson("/api/admin/users/{$friend->id}", ['exclude_from_stats' => true])
+            ->assertOk()
+            ->assertJsonPath('user.exclude_from_stats', true);
+
+        $this->assertTrue((bool) $friend->fresh()->exclude_from_stats);
+    }
+
     public function test_users_can_be_sorted_by_last_seen(): void
     {
         $admin = $this->admin();

@@ -332,6 +332,7 @@ class AdminController extends Controller
                 'email_verified_at' => $user->email_verified_at?->toIso8601String(),
                 'role' => $user->role,
                 'is_admin' => $user->is_admin,
+                'exclude_from_stats' => (bool) $user->exclude_from_stats,
                 'deactivated_at' => $user->deactivated_at?->toIso8601String(),
                 'deletion_at' => AccountDeletion::purgeAt($user)?->toIso8601String(),
                 'credits' => $user->credits,
@@ -474,6 +475,7 @@ class AdminController extends Controller
             'email_verified' => ['sometimes', 'boolean'],
             'role' => ['sometimes', 'required', Rule::in(User::ROLES)],
             'is_admin' => ['sometimes', 'boolean'],
+            'exclude_from_stats' => ['sometimes', 'boolean'],
             'credits' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
             'school' => ['sometimes', 'nullable', 'string', 'max:255'],
             'organization' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -491,6 +493,9 @@ class AdminController extends Controller
 
         DB::transaction(function () use ($user, $data, $current) {
             $user->fill(array_intersect_key($data, array_flip(['name', 'email', 'role', 'is_admin', 'school', 'organization'])));
+            if (array_key_exists('exclude_from_stats', $data)) {
+                $user->exclude_from_stats = $data['exclude_from_stats'];
+            }
 
             if (array_key_exists('referral_code', $data)) {
                 $user->referral_code = filled($data['referral_code']) ? strtoupper(trim($data['referral_code'])) : null;
