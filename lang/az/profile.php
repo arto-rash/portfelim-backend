@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'publish_empty' => 'Profili dərc etməzdən əvvəl başlıq və ya haqqında bölməsini doldurun.',
+    'publish_empty' => 'Profili açmazdan əvvəl başlıq və ya haqqında bölməsini doldurun.',
     'phone_incomplete' => 'Telefon nömrəsi tam deyil.',
     'publish_needs_phone' => 'Şagirdlərin sizinlə əlaqə saxlaması üçün telefon nömrəsi əlavə edin.',
     'publish_needs_subject' => 'Dərs dediyiniz ən azı bir fənn seçin.',
