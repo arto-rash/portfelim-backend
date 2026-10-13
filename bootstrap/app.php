@@ -43,6 +43,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->dailyAt('04:15')
             ->timezone(config('app.local_timezone'))
             ->withoutOverlapping();
+        // New teachers whose profile is still hidden a day after signing up.
+        $schedule->command('profiles:nudge-unfinished')
+            ->dailyAt('11:00')
+            ->timezone(config('app.local_timezone'))
+            ->withoutOverlapping();
         $schedule->command('analytics:prune')
             ->dailyAt('03:30')
             ->timezone(config('analytics.timezone'));

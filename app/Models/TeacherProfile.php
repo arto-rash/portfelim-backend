@@ -69,7 +69,8 @@ class TeacherProfile extends Model
         if (blank($this->headline) && blank($this->bio)) {
             $errors['is_public'][] = trans('profile.publish_empty');
         }
-        if (blank($this->phone)) {
+        // Either number will do: many teachers would rather be reached on WhatsApp.
+        if (blank($this->phone) && blank($this->whatsapp)) {
             $errors['phone'][] = trans('profile.publish_needs_phone');
         }
         if ($this->subjectRows->isEmpty()) {
@@ -91,6 +92,44 @@ class TeacherProfile extends Model
         }
 
         return $errors;
+    }
+
+    /**
+     * A headline made from the subjects ("Riyaziyyat və Fizika müəllimi"), for
+     * a teacher who left "about you" empty: writing about yourself is where
+     * people stop, and it should never be what keeps a profile hidden. Null
+     * without subjects. In Azerbaijani, the language of the public pages.
+     */
+    public function defaultHeadline(): ?string
+    {
+        $order = array_flip((array) config('teaching.subjects'));
+        $labels = $this->subjectRows->pluck('subject')
+            ->sortBy(fn (string $slug) => $order[$slug] ?? PHP_INT_MAX)
+            ->map(fn (string $slug) => trans('teaching.subjects.'.$slug, [], 'az') !== 'teaching.subjects.'.$slug
+                ? trans('teaching.subjects.'.$slug, [], 'az')
+                : (CustomSubject::where('slug', $slug)->value('label') ?? null))
+            ->filter()
+            ->reject(fn (string $label) => $label === trans('teaching.subjects.imtahana-hazirliq', [], 'az'))
+            ->take(2)
+            ->values();
+
+        return $labels->isEmpty() ? null : $labels->implode(' və ').' müəllimi';
+    }
+
+    /**
+     * What still keeps the profile hidden (publishErrors keys), not counting
+     * "about you" when a headline can be made for it.
+     *
+     * @return list<string>
+     */
+    public function stillMissing(): array
+    {
+        $errors = $this->publishErrors();
+        if (isset($errors['is_public']) && $this->defaultHeadline() !== null) {
+            unset($errors['is_public']);
+        }
+
+        return array_keys($errors);
     }
 
     /** Free listing has no end; a paid one lasts until `listing_until`. */

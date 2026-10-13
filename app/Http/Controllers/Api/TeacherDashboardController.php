@@ -117,6 +117,10 @@ class TeacherDashboardController extends Controller
                 'exists' => $profile !== null,
                 'is_public' => $profile?->is_public ?? false,
                 'slug' => $profile?->slug,
+                // What keeps it hidden, so the dashboard can say exactly that.
+                'missing' => $profile === null
+                    ? ['subjects', 'grades', 'rates', 'phone']
+                    : $profile->stillMissing(),
             ],
         ]);
     }

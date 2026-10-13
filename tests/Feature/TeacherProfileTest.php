@@ -145,6 +145,37 @@ class TeacherProfileTest extends TestCase
             ->assertOk();
     }
 
+    public function test_whatsapp_alone_is_enough_and_a_missing_headline_is_made_from_the_subjects(): void
+    {
+        $teacher = User::factory()->create();
+
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [
+                ...$this->publishable(),
+                'headline' => null,
+                'phone' => null,
+                'whatsapp' => '+994 50 111 22 33',
+                'subjects' => ['riyaziyyat', 'fizika'],
+                'is_public' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('is_public', true)
+            ->assertJsonPath('headline', 'Riyaziyyat və Fizika müəllimi');
+    }
+
+    public function test_the_dashboard_says_what_keeps_the_profile_hidden(): void
+    {
+        $teacher = User::factory()->create();
+        $this->actingAs($teacher, 'sanctum')
+            ->patchJson('/api/teacher-profile', [...$this->publishable(), 'headline' => null, 'phone' => null])
+            ->assertOk();
+
+        // No headline is not counted: one is made from the subjects on publish.
+        $this->actingAs($teacher, 'sanctum')->getJson('/api/teacher/overview')
+            ->assertOk()
+            ->assertJsonPath('profile.missing', ['phone']);
+    }
+
     public function test_a_free_listing_never_runs_out(): void
     {
         $teacher = User::factory()->create();

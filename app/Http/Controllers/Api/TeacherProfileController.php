@@ -152,6 +152,10 @@ class TeacherProfileController extends Controller
             // goes (or stays) hidden: checking only after the commit used to
             // leave an empty profile public behind the error message.
             $profile->load(['rates', 'subjectRows', 'gradeRows', 'languageRows', 'daypartRows']);
+            if ($profile->is_public && blank($profile->headline) && blank($profile->bio)
+                && ($headline = $profile->defaultHeadline()) !== null) {
+                $profile->forceFill(['headline' => $headline])->save();
+            }
             if ($profile->is_public && ($errors = $profile->publishErrors()) !== []) {
                 $profile->forceFill(['is_public' => false])->save();
 
