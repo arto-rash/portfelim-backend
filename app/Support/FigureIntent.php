@@ -20,8 +20,8 @@ final class FigureIntent
 
     /** Folded stems per kind; matched at the start of a word unless noted. */
     private const TERMS = [
-        'geometry' => '/(*UCP)bucaq|bucag|\bparaleloqram|\bromb|\btrapes|\bcevre|\bdaire(?!vi)|\bhundurluy|\bhundurluk|\bmedian|\btenbolen|\bpifaqor|\boxsarliq|\boxsar ucbucaq|\bvatar|\btoxunan|\bdiaqonal|\bperpendikulyar|\bmerkezi bucaq|\bkvadrat(in|i|a|da)? (sahe|perimetr|teref|diaqonal)|\bduzbucaqli'
-            .'|треугольн|четырехугольн|четырёхугольн|окружност|\bкруг(?!ов)|\bугол|\bугл[аыу]|трапеци|параллелограм|\bромб|многоугольн|пифагор|биссектрис|медиан|высот[аы] треуг|хорд|касательн'
+        'geometry' => '/(*UCP)bucaq|bucag|\bparaleloqram|\bromb|\btrapes|\bcevre|\bdaire(?!vi)|\bhundurluy|\bhundurluk|\bmedian(?=\w* (ucbucag|ucbucaq|cekil|uzunlug))|\btenbolen|\bpifaqor|\boxsarliq|\boxsar ucbucaq|\bvatar|\btoxunan|\bdiaqonal|\bperpendikulyar|\bmerkezi bucaq|\bkvadrat(in|i|a|da)? (sahe|perimetr|teref|diaqonal)|\bduzbucaqli'
+            .'|треугольн|четырехугольн|четырёхугольн|окружност|\bкруг(?!ов)|\bугол|\bугл[аыу]|трапеци|параллелограм|\bромб|многоугольн|пифагор|биссектрис|медиан(?=\w* треуг)|высот[аы] треуг|хорд|касательн'
             .'|\btriangl|\bcircle|\bangle|\bpolygon|\bquadrilateral|\btrapezoid|\bparallelogram|\brhombus|\bpythagor|\bchord|\btangent|\bbisector|\bgeometr|\bhendese/u',
         'solids' => '/(*UCP)\bprizma|\bpiramida|\bkub(?!\s*kok|\s*koku|\s*tenlik)|\bsilindr|\bkonus|\bkure|\bparalelepiped|\bfirlanma cism|\bkesik konus|\bcoxuzlu'
             .'|призм|пирамид|\bкуб(?!ическ)|цилиндр|\bконус|\bшар(?!ик)|\bсфер|параллелепипед|многогранник'
@@ -32,12 +32,17 @@ final class FigureIntent
         'physics' => '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\belektrik dovre|\bdovre|\bmuqavimet|\blinza|\bguzgu|\bsurtunme|\bmexaniki hereket|\bsuret qrafik|\bomks|\bkondensator|\bseri birles|\bparalel birles|\bisig|\bsinma'
             .'|\bсил[аыу]\b|ньютон|наклонн|электрическ(ая|ой) цеп|\bцеп[иь]|сопротивлен|\bлинз|зеркал|рычаг|трени|конденсатор'
             .'|\bforce|\bnewton|\binclin|\bcircuit|\bresist|\blens|\bmirror|\blever|\bfriction|\bfree.body/u',
+        // Data and its measures, data displays, distributions: the stats figures.
+        // "Median" alone is statistics; a triangle's median is geometry by "bucaq".
+        'statistics' => '/(*UCP)\bstatistik|\bededi orta|\borta qiymet|\bmedian|\bmoda(si|ni|sini)?\b|\bkvartil|\bhistoqram|\bqutu.?qulp|\byarpaq.?govde|\bdairevi diaqram|\bsepelenme|\bpaylanma|\bstandart meyl|\bdispersiya|\btezlik|\bvariasiya sira'
+            .'|статисти|среднее арифмет|медиан[аыу]? (и|ряда|набора)|\bмод[аыу]\b|квартил|гистограм|ящик с усами|распределени|стандартн\w* отклонен|дисперси|\bчастот|полигон'
+            .'|\bstatistic|\bmean\b|\bmedian\b|\bmode\b|\bquartile|\bhistogram|\bbox.?plot|\bstem.and.leaf|\bpie chart|\bscatter|\bdistribution|\bstandard deviation|\bvariance|\bfrequenc/u',
         'map' => '/(*UCP)\bmaterik|\bokean|\bolke|\bcay(lar|i)?\b|\brelyef|\biqlim qursag|\bxerite|\bdag silsile|\bovalig|\byayla|\biqtisadi rayon'
             .'|материк|океан|рельеф|климатическ|\bкарт[аеуы]|\bрек[аиу]\b|горн|равнин'
             .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
     ];
 
-    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2];
+    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2];
 
     /**
      * Fractions as the early grades teach them: a part of a whole, shown as a
@@ -99,10 +104,10 @@ final class FigureIntent
         }
 
         $order = match ($area) {
-            'math' => ['geometry', 'solids', 'graphs'],
+            'math' => ['geometry', 'solids', 'graphs', 'statistics'],
             'physics' => ['physics', 'graphs', 'solids'],
             'geography' => ['map'],
-            default => ['geometry', 'solids', 'graphs', 'physics', 'map'],
+            default => ['geometry', 'solids', 'graphs', 'statistics', 'physics', 'map'],
         };
         $best = null;
         $hits = 0;
@@ -207,6 +212,7 @@ final class FigureIntent
             $kind === 'graph' => preg_match(self::PROGRAMMING, ' '.$text.' ') !== 1,
             $physics => preg_match(self::TERMS['physics'], $text) === 1,
             $kind === 'chart' => preg_match(self::DATA, $text) === 1,
+            $kind === 'stats' => preg_match(self::TERMS['statistics'], $text) === 1 || preg_match(self::DATA, $text) === 1,
             $kind === 'map' => preg_match(self::TERMS['map'], $text) === 1,
             $kind === 'solid' => preg_match(self::TERMS['solids'], $text) === 1,
             $kind === 'fraction' => preg_match(self::FRACTIONS, $text) === 1 || preg_match(self::SHADED, $text) === 1 || preg_match('/(*UCP)\bhisse|\bчаст|\bpart/u', $text) === 1,
@@ -260,7 +266,8 @@ final class FigureIntent
         if ($area === 'open' && $about !== '' && preg_match(self::LIVING, $about)) {
             return 'picture';
         }
-        if ($area !== 'geography' && $about !== '' && preg_match(self::STATISTICS, $about)) {
+        if ($area !== 'geography' && $about !== '' && (preg_match(self::STATISTICS, $about) || preg_match(self::TERMS['statistics'], $about))
+            && ! in_array(self::for($subject, $topic, null, $grade)['kind'], ['geometry', 'solids'], true)) {
             return 'graphs';
         }
         if ($area === 'open' && $about === '') {
@@ -270,7 +277,7 @@ final class FigureIntent
 
         return match ($kind) {
             'geometry', 'solids', 'physics' => 'figures',
-            'graphs' => 'graphs',
+            'graphs', 'statistics' => 'graphs',
             'map' => 'map',
             'fractions' => null,
             // Maths with no topic yet may well be geometry; algebra and fractions are text.

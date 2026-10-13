@@ -77,7 +77,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -267,11 +267,47 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'parts', 'shaded', 'wholes'],
             ],
+            // Statistics: only the data or parameters; the drawing computes the rest (FigureSpec::stats).
+            'stats' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'plot' => ['type' => 'string', 'enum' => ['none', 'histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist']],
+                    'data' => ['type' => 'array', 'items' => ['type' => 'number']],
+                    'groups' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['label' => ['type' => 'string'], 'data' => ['type' => 'array', 'items' => ['type' => 'number']]],
+                        'required' => ['label', 'data'],
+                    ]],
+                    'class_from' => ['type' => 'number'],
+                    'class_width' => ['type' => 'number'],
+                    'class_counts' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                    'cats' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['label' => ['type' => 'string'], 'value' => ['type' => 'number']],
+                        'required' => ['label', 'value'],
+                    ]],
+                    'points' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number']],
+                        'required' => ['x', 'y'],
+                    ]],
+                    'dist' => ['type' => 'string', 'enum' => ['none', 'normal', 'skew']],
+                    'mu' => ['type' => 'number'],
+                    'sigma' => ['type' => 'number'],
+                    'z_axis' => ['type' => 'boolean'],
+                    'shape' => ['type' => 'string', 'enum' => ['none', 'left', 'right', 'symmetric', 'bimodal', 'uniform']],
+                    'shade' => ['type' => 'string', 'enum' => ['none', 'between', 'left', 'right', 'tails']],
+                    'shade_a' => ['type' => 'number'],
+                    'shade_b' => ['type' => 'number'],
+                    'show' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => FigureSpec::STATS_SHOW]],
+                ],
+                'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'mu', 'sigma', 'z_axis', 'shape', 'shade', 'shade_a', 'shade_b', 'show'],
+            ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -405,6 +441,28 @@ class OpenRouterService
         .'"fraction": "fraction.shape" "bar" (a strip) or "circle", "parts" the number of equal parts, "shaded" how many '
         .'are shaded, "wholes" 1 (2–4 strips or circles side by side for a fraction above one, like 7/4); shape "none" for '
         .'other kinds. Ask only what the drawing shows; nothing is written on it. '
+        .'Statistics and probability of data – mean, median, mode, quartiles, range, σ, frequencies, shares, '
+        .'correlation, the normal curve, the shape of a distribution – use kind "stats" (not "chart"): "stats.plot" '
+        .'"histogram" (bars over classes; "polygon" for a frequency polygon, "ogive" for cumulative frequency), "box" '
+        .'(the book\'s "qutu-qulp diaqramı"; several "groups" with a "label" each to compare classes), "dot", "stem" '
+        .'(stem-and-leaf, "yarpaq-gövdə"), "pie" ("cats": a "label" and a "value" each), "scatter" ("points" x, y) or '
+        .'"dist" (a curve: "dist" "normal" with "mu" and "sigma", or "skew" with "shape" left, right, symmetric, '
+        .'bimodal or uniform). Give only the raw numbers in "data" (or a class table: "class_from", "class_width", '
+        .'"class_counts") – never computed results: the drawing works out quartiles, classes, percents and areas '
+        .'itself, exactly. Write data that gives the intended answer with tidy numbers (a whole-number median and '
+        .'mean when asked, one clear mode when the mode is asked, 7–20 values). Quartiles are the book\'s: Q1 and Q3 are '
+        .'the medians of the lower and upper halves, the median itself left out when the count is odd (for 5, 7, 9, 10, '
+        .'11, 13, 14, 15, 16, 17, 18, 18, 20, 21, 37: Q1 = 10, Q2 = 15, Q3 = 18; for 10, 20, 30, 40, 50: Q1 = 15, Q3 = 45); '
+        .'variance is Σ(x − x̄)²/n. Ask a median, mean, mode or quartile only of raw data (box, dot, stem, or a '
+        .'histogram from "data"), never of a class table, which has no exact one. For a normal curve shade the region '
+        .'asked about ("shade" between, left, right or tails with "shade_a", "shade_b"; "z_axis" true for a standard '
+        .'normal on z). "show" lists what the drawing may write on itself – "values" (bar counts, a pie\'s degrees, '
+        .'r), "percents", "quartiles", "mean", "median", "mode", "sigma" (μ±kσ marks), "rule" (the 68–95–99.7 bands), '
+        .'"area", "trend", "outliers", "polygon", "relative" – and NEVER contains what the question asks the student '
+        .'to find. A question that asks the student to choose or build the right display ("which histogram shows this '
+        .'table?") gives the data as a table in its text and draws no display: drawing it would be the answer. Name '
+        .'what is measured in "xlabel" ("Bal", "Boy, sm"). Unused stats fields are 0, [], false or '
+        .'"none", plot "none" for other kinds. '
         .'For a question that needs a real picture – an organ, a plant or animal, a landform, an instrument, a '
         .'map, a historical object – and only when the teacher asks for pictures (şəkil, картинка) or the question '
         .'cannot be asked without one, use kind "image" with "image_query": a short search phrase for a web image search, '
@@ -1162,7 +1220,8 @@ PROMPT;
             .'one value), or an equally true statement – and [] when only one option is right. An option that covers the '
             .'others ("all of the above") is the one answer, not a second one. "confidence" is "high" only when you '
             .'are certain – a question that is ambiguous, opinion-based or depends on a source you cannot see is '
-            ."\"low\". Copy the item's \"id\".\n\n"
+            ."\"low\". Copy the item's \"id\". An item may carry \"figure\" (what its statistics drawing shows) and "
+            .'"figure_facts" (numbers computed exactly from that drawing\'s data): trust the facts over your own arithmetic.'."\n\n"
             .'EXPLAIN: the correct answer is given; write only the explanation of it.'."\n\n"
             ."Every explanation you write (EXPLAIN items, and SOLVE items marked \"explain\": true – for your own answer) is 1-3 short sentences in {$language}, "
             .'giving only the final reasoning – never thinking aloud, self-corrections, "wait", "let me re-check" or '
@@ -1988,6 +2047,7 @@ PROMPT;
         'graphs' => ['a topic about functions and graphs', 'the function\'s graph (kind "graph") where the student reads or interprets it'],
         'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit")'],
         'map' => ['a geography topic', 'the map (kind "map")'],
+        'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
     ];
 
@@ -2968,6 +3028,7 @@ PROMPT;
         $keys = [
             'graph' => ['functions', 'points', 'areas', 'segments', 'lines', 'xlabel', 'ylabel'],
             'chart' => ['chart', 'xlabel', 'ylabel'],
+            'stats' => ['stats', 'xlabel', 'ylabel'],
             'construction' => ['objects'],
         ][$figure['kind']] ?? [$figure['kind']];
 
@@ -3005,7 +3066,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3025,8 +3086,8 @@ PROMPT;
                 'hidden' => ! empty($o['style']['hidden']),
                 'arrow' => ! empty($o['style']['arrow']),
             ], $figure['objects'] ?? []) : [],
-            'xlabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['xlabel'] ?? '') : '',
-            'ylabel' => in_array($kind, ['graph', 'chart'], true) ? (string) ($figure['ylabel'] ?? '') : '',
+            'xlabel' => in_array($kind, ['graph', 'chart', 'stats'], true) ? (string) ($figure['xlabel'] ?? '') : '',
+            'ylabel' => in_array($kind, ['graph', 'chart', 'stats'], true) ? (string) ($figure['ylabel'] ?? '') : '',
             'circuit' => [
                 'main' => $kind === 'circuit' ? array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $figure['main'] ?? []) : [],
                 'branches' => $kind === 'circuit' ? array_map(fn ($b) => ['parts' => array_map(fn ($p) => ['type' => $p['type'], 'label' => $p['label'] ?? '', 'open' => ! empty($p['open'])], $b)], $figure['branches'] ?? []) : [],
@@ -3052,6 +3113,7 @@ PROMPT;
                 'categories' => $kind === 'chart' ? $figure['categories'] : [],
                 'series' => $kind === 'chart' ? array_map(fn ($sr) => ['label' => $sr['label'] ?? '', 'values' => $sr['values']], $figure['series']) : [],
             ],
+            'stats' => self::statsForModel($kind === 'stats' ? $figure : null),
             'fraction' => [
                 'shape' => $kind === 'fraction' ? $figure['shape'] : 'none',
                 'parts' => $kind === 'fraction' ? (int) $figure['parts'] : 0,
@@ -3127,6 +3189,7 @@ PROMPT;
                 'wholes' => $figure['fraction']['wholes'] ?? null,
                 'alt' => $figure['alt'] ?? null,
             ]),
+            'stats' => self::statsFrom($figure),
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',
@@ -3160,6 +3223,62 @@ PROMPT;
                 : null,
             default => null,
         };
+    }
+
+    /**
+     * A stored stats figure in the model's flat shape (FIGURE_SCHEMA "stats");
+     * every field present, unused ones empty.
+     *
+     * @return array<string, mixed>
+     */
+    private static function statsForModel(?array $f): array
+    {
+        $f ??= [];
+
+        return [
+            'plot' => $f['plot'] ?? 'none',
+            'data' => $f['data'] ?? [],
+            'groups' => array_map(fn ($g) => ['label' => $g['label'] ?? '', 'data' => $g['data']], $f['groups'] ?? []),
+            'class_from' => $f['freq']['from'] ?? 0,
+            'class_width' => $f['freq']['width'] ?? 0,
+            'class_counts' => $f['freq']['counts'] ?? [],
+            'cats' => $f['cats'] ?? [],
+            'points' => array_map(fn ($p) => ['x' => $p[0], 'y' => $p[1]], $f['xy'] ?? []),
+            'dist' => $f['dist'] ?? 'none',
+            'mu' => $f['params']['mu'] ?? 0,
+            'sigma' => $f['params']['sigma'] ?? 0,
+            'z_axis' => ($f['axis'] ?? null) === 'z',
+            'shape' => $f['params']['shape'] ?? 'none',
+            'shade' => $f['shade']['mode'] ?? 'none',
+            'shade_a' => $f['shade']['a'] ?? 0,
+            'shade_b' => $f['shade']['b'] ?? 0,
+            'show' => array_keys($f['show'] ?? []),
+        ];
+    }
+
+    /** The model's flat "stats" as the stored figure, cleaned (FigureSpec::stats). */
+    private static function statsFrom(array $figure): ?array
+    {
+        $s = is_array($figure['stats'] ?? null) ? $figure['stats'] : [];
+        $shade = ($s['shade'] ?? 'none') !== 'none' ? ['mode' => $s['shade'], 'a' => $s['shade_a'] ?? null, 'b' => $s['shade_b'] ?? null] : null;
+
+        return FigureSpec::clean([
+            'kind' => 'stats',
+            'plot' => $s['plot'] ?? null,
+            'data' => $s['data'] ?? [],
+            'groups' => $s['groups'] ?? [],
+            'freq' => ($s['class_width'] ?? 0) > 0 && ! empty($s['class_counts']) ? ['from' => $s['class_from'] ?? 0, 'width' => $s['class_width'], 'counts' => $s['class_counts']] : null,
+            'cats' => $s['cats'] ?? [],
+            'xy' => array_map(fn ($p) => is_array($p) ? [$p['x'] ?? null, $p['y'] ?? null] : null, (array) ($s['points'] ?? [])),
+            'dist' => ($s['dist'] ?? 'none') === 'none' ? null : $s['dist'],
+            'params' => ['mu' => $s['mu'] ?? null, 'sigma' => $s['sigma'] ?? null, 'shape' => ($s['shape'] ?? 'none') === 'none' ? null : $s['shape']],
+            'axis' => ! empty($s['z_axis']) ? 'z' : null,
+            'shade' => $shade,
+            'show' => array_values(array_filter((array) ($s['show'] ?? []), 'is_string')),
+            'xlabel' => $figure['xlabel'] ?? null,
+            'ylabel' => $figure['ylabel'] ?? null,
+            'alt' => $figure['alt'] ?? null,
+        ]);
     }
 
     /**

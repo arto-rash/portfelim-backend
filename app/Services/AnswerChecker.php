@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\StatsMath;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -57,6 +58,14 @@ class AnswerChecker
             if (isset($skip[$i])) {
                 continue;
             }
+            // A statistics question's key against the number its own data gives.
+            if (($q['figure']['kind'] ?? null) === 'stats') {
+                $questions[$i] = $q = $this->checkStats($q, $note);
+                if ($note !== null) {
+                    $stats['fixed']++;
+                    $explain[$i] = $note;
+                }
+            }
             try {
                 $questions[$i] = $this->runCode($q, $note);
                 if ($note !== null) {
@@ -86,6 +95,59 @@ class AnswerChecker
         Log::info('answer check', ['set' => $setId] + $stats);
 
         return $questions;
+    }
+
+    /**
+     * A statistics question asking one measure (median, Q3, the shaded share…)
+     * checked against the value its figure's data gives: the drawing computes
+     * it exactly, so the key must agree. The figure also stops writing that
+     * value on itself. A key that disagrees moves to the option that agrees;
+     * with no such option the question is marked to be replaced
+     * (meta.stats_wrong). $note is set when the key was moved.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkStats(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $name = StatsMath::asked((string) $q['prompt']);
+        if ($name === null) {
+            return $q;
+        }
+        $q['figure'] = StatsMath::hideAnswer($q['figure'], $name);
+        $value = StatsMath::measure($q['figure'], $name);
+        $type = $q['type'] ?? '';
+        $written = StatsMath::numberIn((string) ($q['answer'] ?? ''));
+        if ($value === null || $written === null || ! in_array($type, ['mcq', 'fill_blank'], true)) {
+            return $q;
+        }
+        $fmt = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        if (StatsMath::matches($written, $value, $name)) {
+            $q['meta']['verified'] = 'stats';
+
+            return $q;
+        }
+        $right = $type === 'mcq'
+            ? array_values(array_filter((array) ($q['options'] ?? []), fn ($o) => ($n = StatsMath::numberIn((string) $o)) !== null && StatsMath::matches($n, $value, $name)))
+            : [];
+        if (count($right) === 1) {
+            $q['answer'] = $right[0];
+            $q['meta']['key_fixed'] = true;
+            $q['meta']['verified'] = 'stats';
+            $note = "The figure's data gives {$name} = {$fmt}.";
+            Log::info('answer check: stats key fixed', ['measure' => $name, 'value' => $fmt]);
+        } elseif ($type === 'fill_blank') {
+            $q['answer'] = $fmt;
+            $q['meta']['key_fixed'] = true;
+            $q['meta']['verified'] = 'stats';
+            $note = "The figure's data gives {$name} = {$fmt}.";
+        } else {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: stats key wrong, no option right', ['measure' => $name, 'value' => $fmt]);
+        }
+
+        return $q;
     }
 
     // ---- 1. Running the code -------------------------------------------------
@@ -479,7 +541,7 @@ class AnswerChecker
             if (isset($skip[$i])) {
                 continue;
             }
-            if (isset($explain[$i]) || ($q['meta']['verified'] ?? null) === 'run') {
+            if (isset($explain[$i]) || in_array($q['meta']['verified'] ?? null, ['run', 'stats'], true)) {
                 if (! isset($explain[$i]) && self::badExplanation($q['explanation'] ?? null)) {
                     $explain[$i] = '';
                 }
@@ -592,12 +654,17 @@ class AnswerChecker
      */
     private function solvable(array $q): ?array
     {
-        if (! empty($q['figure']) || ! empty($q['option_figures'])) {
+        // A statistics figure can be put into words exactly (its data and what
+        // follows from it); any other drawing cannot, so it is not judged.
+        $stats = ($q['figure']['kind'] ?? null) === 'stats' ? StatsMath::facts($q['figure']) : null;
+        if ((! empty($q['figure']) && $stats === null) || ! empty($q['option_figures'])) {
             return null;
         }
         $base = array_filter([
             'question' => (string) $q['prompt'],
             'passage' => isset($q['passage']) && $q['passage'] !== '' ? mb_substr((string) $q['passage'], 0, 4000) : null,
+            'figure' => $stats !== null ? StatsMath::describe($q['figure']) : null,
+            'figure_facts' => $stats,
         ]);
         $options = array_values(is_array($q['options'] ?? null) ? $q['options'] : []);
         $letter = fn (string $a) => strtoupper(trim($a, " \t\n.)"));

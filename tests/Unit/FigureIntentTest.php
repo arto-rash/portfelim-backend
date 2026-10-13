@@ -23,6 +23,22 @@ class FigureIntentTest extends TestCase
         $this->assertSame(['kind' => 'map', 'share' => 0.3], FigureIntent::for('Coğrafiya', 'Materiklər və okeanlar'));
     }
 
+    public function test_statistics_topics_get_stats_figures_and_the_graphs_hint(): void
+    {
+        $this->assertSame(['kind' => 'statistics', 'share' => 0.5], FigureIntent::for('Riyaziyyat', 'Median və moda', null, 6));
+        $this->assertSame('statistics', FigureIntent::for('Riyaziyyat', 'Qutu-qulp diaqramı')['kind']);
+        $this->assertSame('statistics', FigureIntent::for('Riyaziyyat', 'Normal paylanma')['kind']);
+        $this->assertSame('statistics', FigureIntent::for('Математика', 'Медиана и мода')['kind']);
+        $this->assertSame('statistics', FigureIntent::for('Math', 'Histograms and box plots')['kind']);
+        // A triangle's median is still geometry.
+        $this->assertSame('geometry', FigureIntent::for('Riyaziyyat', 'Üçbucağın medianı')['kind']);
+        $this->assertSame('figures', FigureIntent::hint('Riyaziyyat', 'Üçbucağın medianı'));
+        $this->assertSame('graphs', FigureIntent::hint('Riyaziyyat', 'Median və moda'));
+        $this->assertSame('graphs', FigureIntent::hint('Riyaziyyat', 'Normal paylanma'));
+        // A stats figure fits a question about data even where figures are not planned.
+        $this->assertNull(FigureIntent::misfit(['kind' => 'stats', 'plot' => 'box'], 'Verilən məlumatın medianını tapın.', FigureIntent::NONE));
+    }
+
     public function test_subject_defaults_when_no_term_matches(): void
     {
         $this->assertSame(['kind' => 'physics', 'share' => 0.25], FigureIntent::for('Fizika', 'Atomun quruluşu'));

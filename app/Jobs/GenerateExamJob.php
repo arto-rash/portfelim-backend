@@ -620,7 +620,8 @@ class GenerateExamJob implements ShouldQueue
      */
     private function withoutAmbiguous(array $questions, OpenRouterService $ai, QuestionSet $set, array $spec, array $counts, callable $ready, string $language): array
     {
-        $isAmbiguous = fn (array $q) => ! empty($q['meta']['ambiguous']);
+        // Several right options, or a statistics key no option matches (AnswerChecker::checkStats).
+        $isAmbiguous = fn (array $q) => ! empty($q['meta']['ambiguous']) || ! empty($q['meta']['stats_wrong']);
         $bad = array_filter($questions, $isAmbiguous);
         if ($bad === []) {
             return $questions;
@@ -649,8 +650,9 @@ class GenerateExamJob implements ShouldQueue
         return array_values(array_filter($questions, function ($q) use ($set) {
             $has = ! empty($q['figure']) || array_filter($q['option_figures'] ?? []) !== [];
             $prompt = (string) $q['prompt'];
-            // "Cədvəldə verilmiş…" with no table in the prompt and no chart drawn: the table is missing.
-            $tableless = self::refersToTable($prompt) && stripos($prompt, '<table') === false && ($q['figure']['kind'] ?? null) !== 'chart';
+            // "Cədvəldə verilmiş…" with no table in the prompt and no chart or stem-and-leaf drawn: the table is missing.
+            $drawnTable = ($q['figure']['kind'] ?? null) === 'chart' || (($q['figure']['kind'] ?? null) === 'stats' && ($q['figure']['plot'] ?? null) === 'stem');
+            $tableless = self::refersToTable($prompt) && stripos($prompt, '<table') === false && ! $drawnTable;
             if ((! $has && self::refersToFigure($prompt)) || $tableless) {
                 Log::info('generation: dropped a question about a figure it does not have', ['set' => $set->id]);
 

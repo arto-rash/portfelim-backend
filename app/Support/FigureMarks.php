@@ -174,6 +174,12 @@ class FigureMarks
                     $add($s['label'] ?? null);
                 }
                 break;
+            case 'stats':
+                // Group names beside the boxes, category names on a pie or dot plot.
+                foreach ([...($f['groups'] ?? []), ...($f['cats'] ?? [])] as $x) {
+                    $add($x['label'] ?? null);
+                }
+                break;
             case 'circuit':
                 foreach ([...($f['main'] ?? []), ...array_merge(...array_values($f['branches'] ?? [[]])), ...($f['meters'] ?? [])] as $p) {
                     $add($p['label'] ?? null);

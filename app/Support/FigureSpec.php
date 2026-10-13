@@ -20,7 +20,20 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats'];
+
+    /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
+    public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
+
+    /** Distributions drawn so far; the rest of StatsDist comes in release 2. */
+    public const STATS_DISTS = ['normal', 'skew'];
+
+    public const STATS_SHAPES = ['left', 'right', 'symmetric', 'bimodal', 'uniform'];
+
+    public const STATS_SHADES = ['between', 'left', 'right', 'tails'];
+
+    /** Numbers and marks a statistics figure may write on itself; each is off unless asked. */
+    public const STATS_SHOW = ['mean', 'median', 'mode', 'quartiles', 'sigma', 'rule', 'percents', 'values', 'trend', 'outliers', 'polygon', 'area', 'relative'];
 
     public const MAP_STYLES = ['political', 'blank', 'physical'];
 
@@ -104,6 +117,7 @@ final class FigureSpec
             'circuit' => self::circuit($figure),
             'map' => self::map($figure),
             'fraction' => self::fraction($figure),
+            'stats' => self::stats($figure),
         };
         if ($clean === null) {
             return null;
@@ -368,6 +382,110 @@ final class FigureSpec
             'chart' => ($f['chart'] ?? null) === 'line' ? 'line' : 'bar',
             'categories' => $categories,
             'series' => $series,
+            'xlabel' => self::text($f['xlabel'] ?? null, 30),
+            'ylabel' => self::text($f['ylabel'] ?? null, 30),
+        ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A statistics figure (frontend lib/figures/stats.ts): only what the
+     * question gives — raw values (≤ 200), up to 4 groups, a class table, up
+     * to 12 categories, up to 60 points, or a distribution's parameters. The
+     * drawing works out the rest. Null when there is nothing to draw.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function stats(array $f): ?array
+    {
+        $plot = in_array($f['plot'] ?? null, self::STATS_PLOTS, true) ? $f['plot'] : null;
+        if ($plot === null) {
+            return null;
+        }
+        // Data can be large (populations, prices): a wider range than drawings' coordinates.
+        $num = fn ($v) => (is_int($v) || is_float($v) || (is_string($v) && is_numeric($v))) && is_finite((float) $v) && abs((float) $v) <= 1e9
+            ? (round((float) $v, 4) == (int) round((float) $v, 4) ? (int) round((float) $v) : round((float) $v, 4)) : null;
+        $nums = fn ($list, int $max) => array_slice(array_values(array_filter(array_map($num, self::list($list)), fn ($v) => $v !== null)), 0, $max);
+
+        $out = ['plot' => $plot];
+        if ($plot === 'dist') {
+            $dist = in_array($f['dist'] ?? null, self::STATS_DISTS, true) ? $f['dist'] : 'normal';
+            $out['dist'] = $dist;
+            $p = is_array($f['params'] ?? null) ? $f['params'] : [];
+            $out['params'] = $dist === 'skew'
+                ? ['shape' => in_array($p['shape'] ?? null, self::STATS_SHAPES, true) ? $p['shape'] : 'symmetric']
+                : array_filter(['mu' => $num($p['mu'] ?? null) ?? 0, 'sigma' => ($s = $num($p['sigma'] ?? null)) !== null && $s > 0 ? $s : 1], fn ($v) => $v !== null);
+            if (($f['axis'] ?? null) === 'z') {
+                $out['axis'] = 'z';
+            }
+            $shade = is_array($f['shade'] ?? null) ? $f['shade'] : null;
+            if ($dist === 'normal' && $shade !== null && in_array($shade['mode'] ?? null, self::STATS_SHADES, true)) {
+                $a = $num($shade['a'] ?? null);
+                $b = $num($shade['b'] ?? null);
+                $two = in_array($shade['mode'], ['between', 'tails'], true);
+                if ($a !== null && (! $two || $b !== null)) {
+                    $out['shade'] = ['mode' => $shade['mode'], 'a' => $a] + ($two ? ['b' => $b] : []);
+                }
+            }
+        } else {
+            $data = $nums($f['data'] ?? [], 200);
+            $groups = [];
+            foreach (array_slice(self::list($f['groups'] ?? []), 0, 4) as $g) {
+                $values = is_array($g) ? $nums($g['data'] ?? [], 200) : [];
+                if ($values !== []) {
+                    $groups[] = array_filter(['label' => self::text($g['label'] ?? null, 30), 'data' => $values], fn ($v) => $v !== null);
+                }
+            }
+            $freq = is_array($f['freq'] ?? null) ? $f['freq'] : null;
+            $counts = $freq !== null ? array_map(fn ($c) => max(0, (int) round((float) $c)), $nums($freq['counts'] ?? [], 12)) : [];
+            $width = $freq !== null ? $num($freq['width'] ?? null) : null;
+            $cats = [];
+            foreach (array_slice(self::list($f['cats'] ?? []), 0, 12) as $c) {
+                $value = is_array($c) ? $num($c['value'] ?? null) : null;
+                if ($value !== null && $value >= 0) {
+                    $cats[] = ['label' => self::text($c['label'] ?? null, 30) ?? '', 'value' => $value];
+                }
+            }
+            $xy = [];
+            foreach (array_slice(self::list($f['xy'] ?? []), 0, 60) as $pt) {
+                [$x, $y] = is_array($pt) ? [$num($pt[0] ?? $pt['x'] ?? null), $num($pt[1] ?? $pt['y'] ?? null)] : [null, null];
+                if ($x !== null && $y !== null) {
+                    $xy[] = [$x, $y];
+                }
+            }
+
+            $has = match ($plot) {
+                'histogram', 'polygon', 'ogive' => ($counts !== [] && $width !== null && $width > 0) || $data !== [],
+                'box' => $groups !== [] || $data !== [],
+                'dot' => $data !== [] || $cats !== [],
+                'stem' => $data !== [],
+                'pie' => array_sum(array_column($cats, 'value')) > 0,
+                'scatter' => count($xy) >= 2,
+            };
+            if (! $has) {
+                return null;
+            }
+            if (in_array($plot, ['histogram', 'polygon', 'ogive'], true) && $counts !== [] && $width > 0) {
+                $out['freq'] = ['from' => $num($freq['from'] ?? null) ?? 0, 'width' => $width, 'counts' => $counts];
+            } elseif ($plot === 'box' && $groups !== []) {
+                $out['groups'] = $groups;
+            } elseif (in_array($plot, ['pie', 'dot'], true) && $cats !== [] && ($plot === 'pie' || $data === [])) {
+                $out['cats'] = $cats;
+            } elseif ($plot === 'scatter') {
+                $out['xy'] = $xy;
+            } else {
+                $out['data'] = $data;
+            }
+        }
+
+        $show = [];
+        foreach (self::STATS_SHOW as $k) {
+            if (is_array($f['show'] ?? null) && (($f['show'][$k] ?? false) === true || in_array($k, $f['show'], true))) {
+                $show[$k] = true;
+            }
+        }
+
+        return $out + array_filter([
+            'show' => $show === [] ? null : $show,
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             'ylabel' => self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null);
