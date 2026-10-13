@@ -426,6 +426,11 @@ class QuestionSetController extends Controller
         if ($intent['kind'] === 'new_variants') {
             return $this->makeVariants($user, $set, $intent['count'], $intent['note'] ?: null);
         }
+        // "Cavablar altında olmasın": students get the test without answers
+        // already – the page says so and offers both files; nothing is rewritten.
+        if ($intent['kind'] === 'answers_apart') {
+            return response()->json(['kind' => 'answers_apart']);
+        }
         if ($request->boolean('only_variants')) {
             return response()->json(['kind' => 'edit']);
         }

@@ -160,7 +160,7 @@ class RefineExamTest extends TestCase
         $questions[] = ['type' => 'mcq', 'prompt' => 'Catch-all', 'options' => ['Hamısı', 'p', 'q', 'r'], 'answer' => 'Hamısı'];
         $this->fakeAi($questions);
 
-        RefineExamJob::dispatchSync($set->id, 'Again', 2);
+        RefineExamJob::dispatchSync($set->id, '41 sual olsun', 2);
 
         $mcqs = $set->refresh()->questions()->orderBy('position')->get();
         $positions = $mcqs->take(40)->map(fn ($q) => array_search($q->answer, $q->options, true));
@@ -186,12 +186,97 @@ class RefineExamTest extends TestCase
             ['type' => 'mcq', 'prompt' => 'Hansı doğrudur?', 'options' => ['a > 0 olduqda', 'x^2 həmişə müsbətdir', 'Heç biri'], 'answer' => 'Heç biri'],
         ]);
 
-        RefineExamJob::dispatchSync($set->id, 'Again', 2);
+        RefineExamJob::dispatchSync($set->id, 'Hamısı qapalı sual olsun', 2);
 
         [$roots, $prose] = $set->refresh()->questions()->orderBy('position')->get();
         $this->assertEqualsCanonicalizing(['$x_{1}=2, x_{2}=5$', '$\\sqrt{9}$', 'Kökü yoxdur', '$x=3$'], $roots->options);
         $this->assertSame('$x_{1}=2, x_{2}=5$', $roots->answer);
         $this->assertEqualsCanonicalizing(['a > 0 olduqda', 'x^2 həmişə müsbətdir', 'Heç biri'], $prose->options);
+    }
+
+    public function test_asking_for_the_answers_apart_changes_nothing_and_says_so(): void
+    {
+        Queue::fake();
+        config(['services.openrouter.key' => '']);
+        $teacher = User::factory()->create(['credits' => 50]);
+        $set = $this->completedSet($teacher);
+
+        foreach (['Sualları ayrı yaz cavabları ayri altinda olmasin', 'Cavabları ayri duzelt', 'сделай без ответов', 'answer key separately'] as $words) {
+            foreach ([true, false] as $onlyVariants) {
+                $this->actingAs($teacher, 'sanctum')
+                    ->postJson("/api/question-sets/{$set->id}/refine", ['instruction' => $words] + ($onlyVariants ? ['only_variants' => true] : []))
+                    ->assertOk()
+                    ->assertExactJson(['kind' => 'answers_apart']);
+            }
+        }
+
+        Queue::assertNothingPushed();
+        $set->refresh();
+        $this->assertSame(QuestionSet::STATUS_COMPLETED, $set->status);
+        $this->assertNull($set->refine_instruction);
+        $this->assertSame(50, $teacher->fresh()->credits);
+    }
+
+    public function test_changing_which_answer_is_right_is_still_an_edit(): void
+    {
+        Queue::fake();
+        config(['services.openrouter.key' => '']);
+        $teacher = User::factory()->create(['credits' => 50]);
+        $set = $this->completedSet($teacher);
+
+        $this->actingAs($teacher, 'sanctum')
+            ->postJson("/api/question-sets/{$set->id}/refine", ['instruction' => '1-ci sualın düzgün cavabını dəyiş'])
+            ->assertOk()
+            ->assertJsonPath('status', QuestionSet::STATUS_PROCESSING);
+    }
+
+    public function test_a_rewrite_that_adds_questions_unasked_is_not_kept(): void
+    {
+        $teacher = User::factory()->create(['credits' => 10]);
+        $set = $this->completedSet($teacher);
+        $set->update(['status' => QuestionSet::STATUS_PROCESSING, 'previous_questions' => [['type' => 'mcq']]]);
+        // Asked twice, it answers with three questions both times.
+        $this->fakeAi([
+            ['type' => 'mcq', 'prompt' => 'New one', 'options' => ['x', 'y'], 'answer' => 'x'],
+            ['type' => 'mcq', 'prompt' => 'New two', 'options' => ['x', 'y'], 'answer' => 'x'],
+            ['type' => 'open', 'prompt' => 'New three', 'options' => [], 'answer' => 'g'],
+        ]);
+
+        RefineExamJob::dispatchSync($set->id, 'Sualları daha aydın yaz', 2);
+
+        $set->refresh()->load('questions');
+        $this->assertSame(QuestionSet::STATUS_COMPLETED, $set->status);
+        $this->assertSame(['Original one', 'Original two'], $set->questions->pluck('prompt')->all());
+        $this->assertSame(RefineExamJob::COUNT_KEPT, $set->error_message);
+        $this->assertSame(12, $teacher->fresh()->credits, 'refunded');
+        // The second try was told to keep the questions as they are.
+        Http::assertSent(fn ($r) => str_contains(json_encode($r->data(), JSON_UNESCAPED_UNICODE), 'KEEP THE SAME QUESTIONS'));
+    }
+
+    public function test_asked_for_more_questions_the_rewrite_may_add_them(): void
+    {
+        $teacher = User::factory()->create(['credits' => 10]);
+        $set = $this->completedSet($teacher);
+        $set->update(['status' => QuestionSet::STATUS_PROCESSING]);
+        $this->fakeAi([
+            ['type' => 'mcq', 'prompt' => 'One', 'options' => ['x', 'y'], 'answer' => 'x'],
+            ['type' => 'open', 'prompt' => 'Two', 'options' => [], 'answer' => 'g'],
+            ['type' => 'mcq', 'prompt' => 'Three', 'options' => ['x', 'y'], 'answer' => 'x'],
+        ]);
+
+        RefineExamJob::dispatchSync($set->id, '1 sual əlavə et', 2);
+
+        $this->assertSame(['One', 'Two', 'Three'], $set->refresh()->load('questions')->questions->pluck('prompt')->all());
+    }
+
+    public function test_what_counts_as_asking_for_other_questions(): void
+    {
+        foreach (['5 sual əlavə et', '3-cü sualı sil', 'hamısı açıq sual olsun', 'убери два вопроса', 'add two matching questions', '20 sual olsun', 'make 10 questions'] as $yes) {
+            $this->assertTrue(RefineExamJob::asksForCountOrTypes($yes), $yes);
+        }
+        foreach (['Cavabları ayri duzelt', '3-cü sualı çətinləşdir', 'rus dilinə tərcümə et', 'make it more difficult', 'nəsil haqqında yaz', 'сделай сложнее'] as $no) {
+            $this->assertFalse(RefineExamJob::asksForCountOrTypes($no), $no);
+        }
     }
 
     public function test_a_failed_refine_keeps_the_exam_refunds_and_explains(): void
@@ -225,7 +310,7 @@ class RefineExamTest extends TestCase
             'answer' => $q->answer, 'explanation' => '', 'meta' => null, 'points' => $q->points,
         ])->all()]);
 
-        RefineExamJob::dispatchSync($set->id, 'Rewrite', 0);
+        RefineExamJob::dispatchSync($set->id, 'Bir sual saxla, qalanını sil', 0);
         $this->assertSame(['Rewritten'], $set->fresh()->questions->pluck('prompt')->all());
 
         $this->actingAs($teacher, 'sanctum')

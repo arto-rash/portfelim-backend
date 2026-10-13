@@ -91,16 +91,34 @@ class RefineExamJob implements ShouldQueue
             return;
         }
 
+        $context = [
+            'language' => $set->language,
+            'topic' => $set->title,
+            'subject' => $set->subject,
+            'grade' => $set->grade,
+            'curriculum' => $set->curriculum,
+            'exam' => $set->exam,
+            'difficulty' => $set->difficulty,
+        ];
+        // How many questions of each type the test has; an instruction that
+        // says nothing about adding, removing or retyping questions must not
+        // change it ("Cavabları ayrı düzəlt" once turned 12 questions into 30).
+        $mix = self::mix(array_column($current, 'type'));
+        $keepMix = ! self::asksForCountOrTypes($this->instruction);
+
         try {
-            $result = $ai->refineQuestions($current, $this->instruction, [
-                'language' => $set->language,
-                'topic' => $set->title,
-                'subject' => $set->subject,
-                'grade' => $set->grade,
-                'curriculum' => $set->curriculum,
-                'exam' => $set->exam,
-                'difficulty' => $set->difficulty,
-            ]);
+            $result = $ai->refineQuestions($current, $this->instruction, $context);
+            if ($keepMix && self::mix(array_column($result['questions'], 'type')) !== $mix) {
+                Log::info('refine: the rewrite changed the question count or types unasked; trying once more', [
+                    'set' => $set->id, 'before' => $mix, 'after' => self::mix(array_column($result['questions'], 'type')),
+                ]);
+                $result = $ai->refineQuestions($current, $this->instruction."\n\n".self::keepMixNote($mix), $context);
+                if (self::mix(array_column($result['questions'], 'type')) !== $mix) {
+                    $this->giveUp($set, self::COUNT_KEPT);
+
+                    return;
+                }
+            }
         } catch (Throwable $e) {
             $this->giveUp($set, $e->getMessage());
 
@@ -240,6 +258,49 @@ class RefineExamJob implements ShouldQueue
      * this only has to refund, drop the now-meaningless undo snapshot, and say
      * what went wrong.
      */
+    /** What the page shows (translated) when a rewrite would have changed the questions' number or types unasked. */
+    public const COUNT_KEPT = 'refine:count_kept';
+
+    /**
+     * Whether the instruction asks for more or fewer questions, or other
+     * types: "5 sual əlavə et", "3-cü sualı sil", "hamısı açıq olsun",
+     * "убери два вопроса", "add matching questions". Stems at a word start,
+     * so "nəsil" is not "sil".
+     */
+    public static function asksForCountOrTypes(string $instruction): bool
+    {
+        $stem = '(?<!\p{L})(?:əlavə|elave|artır|artir|azalt|sil|çıxar|cixar|ixtisar|qısalt|qisalt|daha\s+çox|daha\s+az|tip|növ|açıq|aciq|qapalı|qapali|doğru|dogru|yanlış|yanlis|uyğunlaşdır|uygunlasdir|ardıcıl|ardicil|boşluq|bosluq|добав|убер|удал|больше|меньше|сократ|тип|открыт|закрыт|верно|неверно|соответств|порядк|пропуск|add|remove|delete|more\s+(?:\p{L}+\s+)?questions|fewer|less\s+questions|shorten|type|open|closed|true|false|matching|ordering|blank)';
+
+        return preg_match('/'.$stem.'/iu', $instruction) === 1
+            // "15 sual olsun", "20 вопросов", "10 questions" – a number of questions, not "3-cü sual".
+            || preg_match('/(?<![\d-])\d+\s+(?:sual|test|tapşırıq|вопрос|задани|question|task)/iu', $instruction) === 1;
+    }
+
+    /**
+     * @param  list<string>  $types
+     * @return array<string, int>
+     */
+    private static function mix(array $types): array
+    {
+        $mix = array_count_values($types);
+        ksort($mix);
+
+        return $mix;
+    }
+
+    /** @param  array<string, int>  $mix */
+    private static function keepMixNote(array $mix): string
+    {
+        $parts = [];
+        foreach ($mix as $type => $n) {
+            $parts[] = "{$n} {$type}";
+        }
+
+        return 'KEEP THE SAME QUESTIONS: return exactly '.array_sum($mix).' questions of the same types ('.implode(', ', $parts).'), in the same order. '
+            .'This instruction does not ask for more or fewer questions or other types – change only what it asks. '
+            .'If it is about how answers are shown (separately, at the end, an answer key), change nothing: the app already prints the test without answers.';
+    }
+
     private function giveUp(QuestionSet $set, string $message): void
     {
         DB::transaction(function () use ($set, $message) {
