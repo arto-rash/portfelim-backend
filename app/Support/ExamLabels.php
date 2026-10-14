@@ -29,6 +29,8 @@ class ExamLabels
         'match_hint' => 'Write the letter of the matching item in the box',
         'order_hint' => 'Number the items in the correct order (1, 2, 3…)',
         'passage_title' => 'Read the text and answer the questions below',
+        'passage_one' => 'Question :n refers to this text.',
+        'passage_range' => 'Questions :from–:to refer to this text.',
         'accepted' => 'Also accepted',
         'variant' => 'Variant',
         'diff_easy' => 'easy', 'diff_medium' => 'medium', 'diff_hard' => 'hard', 'diff_olympiad' => 'olympiad',
@@ -45,6 +47,8 @@ class ExamLabels
             'match_hint' => 'Установите соответствие – впишите нужную букву в поле',
             'order_hint' => 'Укажите правильный порядок (1, 2, 3…)',
             'passage_title' => 'Прочитайте текст и ответьте на вопросы',
+            'passage_one' => 'Вопрос :n относится к этому тексту.',
+            'passage_range' => 'Вопросы :from–:to относятся к этому тексту.',
             'accepted' => 'Также принимается',
             'variant' => 'Вариант',
             'diff_easy' => 'лёгкий', 'diff_medium' => 'средний', 'diff_hard' => 'сложный', 'diff_olympiad' => 'олимпиадный',
@@ -59,6 +63,8 @@ class ExamLabels
             'match_hint' => 'Uyğunluğu qurun – düzgün hərfi xanaya yazın',
             'order_hint' => 'Düzgün ardıcıllığı göstərin (1, 2, 3…)',
             'passage_title' => 'Mətni oxuyun və aşağıdakı suallara cavab verin',
+            'passage_one' => ':n_ord sual bu mətnə aiddir.',
+            'passage_range' => ':from–:to_ord suallar bu mətnə aiddir.',
             'accepted' => 'Qəbul olunan digər cavablar',
             'variant' => 'Variant',
             'diff_easy' => 'asan', 'diff_medium' => 'orta', 'diff_hard' => 'çətin', 'diff_olympiad' => 'olimpiada',
@@ -73,6 +79,8 @@ class ExamLabels
             'match_hint' => 'Eşleştirin – doğru harfi kutuya yazın',
             'order_hint' => 'Doğru sırayı belirtin (1, 2, 3…)',
             'passage_title' => 'Metni okuyun ve aşağıdaki soruları cevaplayın',
+            'passage_one' => ':n. soru bu metne göre cevaplanacaktır.',
+            'passage_range' => ':from–:to. sorular bu metne göre cevaplanacaktır.',
             'accepted' => 'Kabul edilen diğer cevaplar',
             'diff_easy' => 'kolay', 'diff_medium' => 'orta', 'diff_hard' => 'zor', 'diff_olympiad' => 'olimpiyat',
             'bloom_remember' => 'hatırlama', 'bloom_understand' => 'anlama', 'bloom_apply' => 'uygulama',
@@ -86,6 +94,8 @@ class ExamLabels
             'match_hint' => 'Ordnen Sie zu – schreiben Sie den passenden Buchstaben in das Feld',
             'order_hint' => 'Nummerieren Sie die Elemente in der richtigen Reihenfolge (1, 2, 3…)',
             'passage_title' => 'Lesen Sie den Text und beantworten Sie die Fragen',
+            'passage_one' => 'Frage :n bezieht sich auf diesen Text.',
+            'passage_range' => 'Die Fragen :from–:to beziehen sich auf diesen Text.',
             'accepted' => 'Ebenfalls akzeptiert',
         ],
         'french' => [
@@ -96,6 +106,8 @@ class ExamLabels
             'match_hint' => 'Associez – écrivez la bonne lettre dans la case',
             'order_hint' => 'Numérotez les éléments dans le bon ordre (1, 2, 3…)',
             'passage_title' => 'Lisez le texte et répondez aux questions',
+            'passage_one' => 'La question :n porte sur ce texte.',
+            'passage_range' => 'Les questions :from à :to portent sur ce texte.',
             'accepted' => 'Également accepté',
         ],
         'spanish' => [
@@ -106,6 +118,8 @@ class ExamLabels
             'match_hint' => 'Relaciona – escribe la letra correcta en la casilla',
             'order_hint' => 'Numera los elementos en el orden correcto (1, 2, 3…)',
             'passage_title' => 'Lee el texto y responde las preguntas',
+            'passage_one' => 'La pregunta :n se refiere a este texto.',
+            'passage_range' => 'Las preguntas :from–:to se refieren a este texto.',
             'accepted' => 'También se acepta',
         ],
     ];
@@ -116,6 +130,38 @@ class ExamLabels
         $lang = strtolower(trim((string) $set->language));
 
         return array_merge(self::DEFAULTS, self::DICT[$lang] ?? []);
+    }
+
+    /**
+     * "10–13-cü suallar bu mətnə aiddir." — which questions a reading text
+     * belongs to, numbered as printed (1-based).
+     */
+    public static function passageRange(array $t, int $from, int $to): string
+    {
+        $line = $from === $to ? $t['passage_one'] : $t['passage_range'];
+
+        return strtr($line, [
+            ':n_ord' => self::azOrdinal($from), ':to_ord' => self::azOrdinal($to),
+            ':from' => (string) $from, ':to' => (string) $to, ':n' => (string) $from,
+        ]);
+    }
+
+    /**
+     * An Azerbaijani ordinal in digits, its suffix following the vowel of the
+     * number's last spoken word: 1-ci, 3-cü, 6-cı, 9-cu, 10-cu, 40-cı, 100-cü.
+     */
+    public static function azOrdinal(int $n): string
+    {
+        $units = ['cı', 'ci', 'ci', 'cü', 'cü', 'ci', 'cı', 'ci', 'ci', 'cu'];
+        $tens = [1 => 'cu', 'ci', 'cu', 'cı', 'ci', 'cı', 'ci', 'ci', 'cı'];
+        $suffix = match (true) {
+            $n % 10 !== 0 || $n === 0 => $units[abs($n) % 10],
+            $n % 100 !== 0 => $tens[intdiv(abs($n) % 100, 10)],
+            $n % 1000 !== 0 => 'cü',
+            default => 'ci',
+        };
+
+        return $n.'-'.$suffix;
     }
 
     /**

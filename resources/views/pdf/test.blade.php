@@ -75,16 +75,15 @@
         <div class="clear"></div>
     </div>
 
-    @php $prevPassage = null; @endphp
+    @php $passageRuns = \App\Support\Passages::runs($questions); @endphp
     @foreach ($questions as $i => $q)
             @php $lang = $codeLangs[$i] ?? null; @endphp
-            @if ($q->passage && $q->passage !== $prevPassage)
+            @if (isset($passageRuns[$i]))
                 <div class="passage">
-                    <div class="passage-title">{{ $t['passage_title'] }}</div>
+                    <div class="passage-title">{{ \App\Support\ExamLabels::passageRange($t, $i + 1, $passageRuns[$i] + 1) }} {{ $t['passage_title'] }}</div>
                     {!! \App\Support\ExamMarkup::render($q->passage, $lang) !!}
                 </div>
             @endif
-            @php $prevPassage = $q->passage; @endphp
 
             <div class="q">
                 {{-- A question's text, its figure and its choices stay on one page. --}}

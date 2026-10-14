@@ -9,6 +9,7 @@ use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
 use App\Support\FigureImages;
 use App\Support\MathImages;
+use App\Support\Passages;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\Element\Section;
@@ -183,17 +184,17 @@ class ExamExport
      */
     private function addMixedQuestions(Section $section, $questions, bool $withAnswers, array $t): void
     {
-        $prevPassage = null;
+        $passageRuns = Passages::runs($questions);
         // The language each question's inline code is coloured in, as on screen.
         $codeLangs = CodeLanguage::forQuestions($questions);
 
         foreach ($questions as $i => $q) {
             $lang = $codeLangs[$i] ?? null;
-            if (! $withAnswers && $q->passage && $q->passage !== $prevPassage) {
+            if (! $withAnswers && isset($passageRuns[$i])) {
+                $title = ExamLabels::passageRange($t, $i + 1, $passageRuns[$i] + 1).' '.$t['passage_title'];
                 $section->addTextBreak();
-                $this->addHtml($section, '<p><strong>'.$t['passage_title'].'</strong></p><p>'.ExamMarkup::render($q->passage, $lang).'</p>');
+                $this->addHtml($section, '<p><strong>'.e($title).'</strong></p><p>'.ExamMarkup::render($q->passage, $lang).'</p>');
             }
-            $prevPassage = $q->passage;
 
             $html = $this->promptHtml($i, $q, $withAnswers, $t, $lang);
             $pad = '<p>&nbsp;&nbsp;&nbsp;';
