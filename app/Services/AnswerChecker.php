@@ -68,9 +68,14 @@ class AnswerChecker
                     $explain[$i] = $note;
                 }
             }
-            // A music figure never names what its question asks (a marked key, a note, a chord).
+            // A music question: its figure never names the answer, and its key is what the notes give.
             if (($q['figure']['kind'] ?? null) === 'music') {
                 $questions[$i] = $q = ['figure' => MusicMath::hideAnswer($q['figure'], (string) ($q['prompt'] ?? ''))] + $q;
+                $questions[$i] = $q = $this->checkMusic($q, $note);
+                if ($note !== null) {
+                    $stats['fixed']++;
+                    $explain[$i] = $note;
+                }
             }
             // A matrix question's key against the value computed from its matrices.
             if (str_contains((string) ($q['prompt'] ?? ''), '\\begin{')) {
@@ -187,6 +192,64 @@ class AnswerChecker
         } else {
             $q['meta']['stats_wrong'] = true;
             Log::info('answer check: stats key wrong, no option right', ['measure' => $name, 'value' => $fmt]);
+        }
+
+        return $q;
+    }
+
+    /**
+     * A music question checked against its figure: a note's name, an
+     * interval, a chord, a key, beats — as MusicMath::judge works them out
+     * from the notes drawn. A key that disagrees moves to the one option that
+     * agrees; with none (or two) the question is marked to be replaced; a
+     * blank gets the right name. $note is set when the key was changed.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkMusic(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $figure = $q['figure'] ?? null;
+        $prompt = (string) ($q['prompt'] ?? '');
+        $type = $q['type'] ?? '';
+        if (! is_array($figure) || ! in_array($type, ['mcq', 'fill_blank'], true) || MusicMath::asked($prompt) === null) {
+            return $q;
+        }
+        $lang = preg_match('/\p{Cyrillic}/u', $prompt) ? 'ru' : 'az';
+        if ($type === 'fill_blank') {
+            $verdict = MusicMath::judge($figure, $prompt, (string) ($q['answer'] ?? ''));
+            if ($verdict === true) {
+                $q['meta']['verified'] = 'music';
+            } elseif ($verdict === false && ($right = MusicMath::expected($figure, $prompt, $lang)) !== null) {
+                $q['answer'] = $right;
+                $q = self::settled($q, 'music');
+                $note = "The notes drawn give: {$right}.";
+                Log::info('answer check: music blank fixed', ['answer' => $right]);
+            }
+
+            return $q;
+        }
+        $options = array_values(array_map('strval', (array) ($q['options'] ?? [])));
+        $verdicts = array_map(fn ($o) => MusicMath::judge($figure, $prompt, $o), $options);
+        if (count(array_filter($verdicts, fn ($v) => $v !== null)) < 2) {
+            return $q;
+        }
+        $hits = array_keys(array_filter($verdicts, fn ($v) => $v === true));
+        $key = array_search((string) ($q['answer'] ?? ''), $options, true);
+        if (count($hits) === 1) {
+            if ($hits[0] !== $key) {
+                $q['answer'] = $options[$hits[0]];
+                $q = self::settled($q, 'music');
+                $note = 'Worked out from the notes drawn, the right option is: '.$options[$hits[0]];
+                Log::info('answer check: music key fixed', ['answer' => $options[$hits[0]]]);
+            } else {
+                $q['meta']['verified'] = 'music';
+            }
+        } elseif (count($hits) > 1 || ($key !== false && $verdicts[$key] === false)) {
+            // Two right options, or a wrong key with no right option to move to: replace the question.
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: music key wrong', ['hits' => count($hits), 'prompt' => mb_substr($prompt, 0, 80)]);
         }
 
         return $q;
@@ -823,13 +886,15 @@ class AnswerChecker
         // A statistics figure can be put into words exactly (its data and what
         // follows from it); any other drawing cannot, so it is not judged.
         $stats = ($q['figure']['kind'] ?? null) === 'stats' ? StatsMath::facts($q['figure']) : null;
-        if ((! empty($q['figure']) && $stats === null) || ! empty($q['option_figures'])) {
+        // A music figure is put into words too: its notes, their names, the key.
+        $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
+        if ((! empty($q['figure']) && $stats === null && $music === null) || ! empty($q['option_figures'])) {
             return null;
         }
         $base = array_filter([
             'question' => (string) $q['prompt'],
             'passage' => isset($q['passage']) && $q['passage'] !== '' ? mb_substr((string) $q['passage'], 0, 4000) : null,
-            'figure' => $stats !== null ? StatsMath::describe($q['figure']) : null,
+            'figure' => $stats !== null ? StatsMath::describe($q['figure']) : $music,
             'figure_facts' => $stats,
         ]);
         $options = array_values(is_array($q['options'] ?? null) ? $q['options'] : []);

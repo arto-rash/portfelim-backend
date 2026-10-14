@@ -399,6 +399,308 @@ final class MusicMath
         return implode(', ', array_map(fn ($c) => implode('+', array_map(fn ($p) => self::name(self::parse($p), $names, $lang, true), $c)), $parsed));
     }
 
+    // ── Checking the AI's keys ───────────────────────────────────────────
+
+    /** What a question asks, by its (folded) words: a note's name, an interval, a chord, a key, beats. */
+    public static function asked(string $prompt): ?string
+    {
+        $t = ExamRequestInterpreter::fold(strip_tags($prompt));
+
+        return match (true) {
+            preg_match('/(*UCP)\binterval|интервал/u', $t) === 1 => 'interval',
+            preg_match('/(*UCP)\btonalliq|тональност|\bkey of|\bwhich key|\bwhat key/u', $t) === 1 => 'key',
+            preg_match('/(*UCP)\bakkord|\buscses|аккорд|трезвучи|\bchord|\btriad/u', $t) === 1 => 'chord',
+            preg_match('/(*UCP)\bnece xal|\bxal(dir|dan|i)?\b|\bnece vurus|\bneçə vuruş|сколько (долей|четвертей)|\bhow many beats|\bbeats?\b/u', $t) === 1 => 'beats',
+            preg_match(self::ASKS_NAME, $t) === 1 || preg_match('/(*UCP)\bhansi not|\bnot(u|dur)? hansi|\bnotu(n)? ad|\bhansi notu|\bwhich note|какая нота|какую ноту/u', $t) === 1 => 'name',
+            default => null,
+        };
+    }
+
+    private const ORDINALS = ['birinci' => 1, 'ikinci' => 2, 'ucuncu' => 3, 'dorduncu' => 4, 'besinci' => 5, 'altinci' => 6, 'yeddinci' => 7, 'sekkizinci' => 8, 'doqquzuncu' => 9, 'onuncu' => 10,
+        'первая' => 1, 'первой' => 1, 'вторая' => 2, 'второй' => 2, 'третья' => 3, 'третьей' => 3, 'четвертая' => 4, 'четвертой' => 4, 'пятая' => 5, 'пятой' => 5, 'шестая' => 6, 'шестой' => 6,
+        'first' => 1, 'second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5, 'sixth' => 6, 'seventh' => 7, 'eighth' => 8];
+
+    /** @return list<list<array{step:int, alter:int, octave:int}>> the stave's notes and chords in order */
+    private static function chords(array $figure): array
+    {
+        $out = [];
+        foreach ($figure['stave']['items'] ?? [] as $it) {
+            if (($it['t'] ?? null) === 'note') {
+                $out[] = array_values(array_filter(array_map([self::class, 'parse'], $it['p'] ?? [])));
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<array{step:int, alter:int, octave:int}> the piano's marked keys or the guitar's sounding notes, low to high */
+    private static function sounding(array $figure): array
+    {
+        if (($figure['view'] ?? null) === 'piano') {
+            $ps = array_values(array_filter(array_map([self::class, 'parse'], $figure['piano']['marked'] ?? [])));
+        } elseif (($figure['view'] ?? null) === 'guitar') {
+            $ps = array_map(fn ($m) => self::ofMidi(self::GUITAR_TUNING[$m['s'] - 1] + $m['f']), $figure['guitar']['marks'] ?? []);
+            foreach ($figure['guitar']['open'] ?? [] as $s) {
+                $ps[] = self::ofMidi(self::GUITAR_TUNING[$s - 1]);
+            }
+        } else {
+            return [];
+        }
+        usort($ps, fn ($a, $b) => self::midi($a) <=> self::midi($b));
+
+        return $ps;
+    }
+
+    /**
+     * The pitches a question is about: the note marked "?", the nth note
+     * named in words, the only note there is; or all notes for an interval
+     * or a chord. Null when it is not clear which.
+     *
+     * @return list<array{step:int, alter:int, octave:int}>|null
+     */
+    private static function subject(array $figure, string $asked, string $prompt): ?array
+    {
+        $view = $figure['view'] ?? null;
+        if ($view !== 'stave') {
+            $ps = self::sounding($figure);
+            $want = ['name' => 1, 'interval' => 2, 'chord' => 3][$asked] ?? null;
+
+            return $want !== null && count($ps) === $want ? $ps : null;
+        }
+        $chords = self::chords($figure);
+        if ($asked === 'name') {
+            $items = array_values(array_filter($figure['stave']['items'] ?? [], fn ($it) => ($it['t'] ?? null) === 'note'));
+            $marked = array_keys(array_filter($items, fn ($it) => ($it['label'] ?? null) === '?'));
+            if (count($marked) === 1) {
+                $i = $marked[0];
+            } else {
+                $t = ExamRequestInterpreter::fold(strip_tags($prompt));
+                $i = null;
+                if (preg_match('/(*UCP)\b(\d{1,2})-?(ci|cu|cı|cü|ый|ой|ая|th|st|nd|rd)\b/u', $t, $m)) {
+                    $i = (int) $m[1] - 1;
+                } else {
+                    foreach (self::ORDINALS as $w => $n) {
+                        if (preg_match('/(*UCP)\b'.$w.'\b/u', $t)) {
+                            $i = $n - 1;
+                            break;
+                        }
+                    }
+                }
+                if ($i === null && preg_match('/(*UCP)\b(sonuncu|son not|последн|\blast\b)/u', $t)) {
+                    $i = count($chords) - 1;
+                }
+                if ($i === null && count($chords) === 1) {
+                    $i = 0;
+                }
+            }
+
+            return $i !== null && isset($chords[$i]) && count($chords[$i]) === 1 ? $chords[$i] : null;
+        }
+        if ($asked === 'interval') {
+            $flat = count($chords) === 1 ? $chords[0] : (count($chords) === 2 && count($chords[0]) === 1 && count($chords[1]) === 1 ? [$chords[0][0], $chords[1][0]] : []);
+
+            return count($flat) === 2 ? $flat : null;
+        }
+        if ($asked === 'chord') {
+            $flat = count($chords) === 1 ? $chords[0] : (count($chords) === 3 && max(array_map('count', $chords)) === 1 ? array_merge(...$chords) : []);
+
+            return count($flat) === 3 ? $flat : null;
+        }
+
+        return null;
+    }
+
+    private const NAME_TOKENS = ['do' => 0, 're' => 1, 'mi' => 2, 'fa' => 3, 'sol' => 4, 'lya' => 5, 'la' => 5, 'si' => 6, 'ti' => 6,
+        'до' => 0, 'ре' => 1, 'ми' => 2, 'фа' => 3, 'соль' => 4, 'ля' => 5, 'си' => 6];
+
+    /** The note a piece of text names ("Sol", "fa diyez", "F#", "Si♭ (Bb3)"), as [step, alter], or null. */
+    public static function nameIn(string $text): ?array
+    {
+        $t = mb_strtolower(trim(strip_tags($text)));
+        $t = str_replace(['♯', '♭'], ['#', 'b'], $t);
+        if (preg_match('/(?<![\p{L}])(соль|lya|sol|ля|до|ре|ми|фа|си|do|re|mi|fa|la|si|ti)(?![\p{L}])\s*(#|b(?![\p{L}])|диез|бемоль|diyez|bemol|sharp|flat|dies)?/u', $t, $m)) {
+            $acc = $m[2] ?? '';
+
+            return [self::NAME_TOKENS[$m[1]], in_array($acc, ['#', 'диез', 'diyez', 'sharp', 'dies'], true) ? 1 : ($acc !== '' ? -1 : 0)];
+        }
+        if (preg_match('/(?<![\p{L}])([a-g])\s*(#|b(?=\d|\s|$|[^\p{L}])|sharp|flat)?\d?(?![\p{L}])/u', $t, $m)) {
+            $acc = $m[2] ?? '';
+
+            return [array_search(strtoupper($m[1]), self::LETTERS, true), $acc === '#' || $acc === 'sharp' ? 1 : ($acc !== '' ? -1 : 0)];
+        }
+
+        return null;
+    }
+
+    private const INTERVAL_WORDS = ['prima' => 1, 'sekunda' => 2, 'tersiya' => 3, 'tersa' => 3, 'kvarta' => 4, 'kvinta' => 5, 'seksta' => 6, 'septima' => 7, 'oktava' => 8,
+        'прима' => 1, 'секунд' => 2, 'терци' => 3, 'кварт' => 4, 'квинт' => 5, 'секст' => 6, 'септим' => 7, 'октав' => 8,
+        'unison' => 1, 'second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5, 'sixth' => 6, 'seventh' => 7, 'octave' => 8];
+
+    private const QUALITY_WORDS = ['xalis' => 'P', 'temiz' => 'P', 'boyuk' => 'M', 'kicik' => 'm', 'artirilmis' => 'A', 'azaldilmis' => 'd',
+        'чист' => 'P', 'больш' => 'M', 'мал' => 'm', 'увелич' => 'A', 'уменьш' => 'd', 'perfect' => 'P', 'major' => 'M', 'minor' => 'm', 'augmented' => 'A', 'diminished' => 'd'];
+
+    /**
+     * Whether an option (or a blank's answer) is right for a music question:
+     * true, false, or null when it cannot be told (the question or the option
+     * does not read).
+     */
+    public static function judge(array $figure, string $prompt, string $option): ?bool
+    {
+        if (($figure['kind'] ?? null) !== 'music' || ($asked = self::asked($prompt)) === null) {
+            return null;
+        }
+        $o = ExamRequestInterpreter::fold(strip_tags($option));
+        if ($asked === 'key') {
+            $st = $figure['stave'] ?? null;
+            if ($st === null) {
+                return null;
+            }
+            $mode = preg_match('/(*UCP)\bminor|минор|moll/u', $o) ? 'minor' : (preg_match('/(*UCP)\bmajor|мажор|dur\b/u', $o) ? 'major' : null);
+            $name = self::nameIn($option);
+            if ($mode === null || $name === null) {
+                return null;
+            }
+            $tonic = self::keyOf((int) ($st['key'] ?? 0))[$mode];
+
+            return $name === [$tonic['step'], $tonic['alter']];
+        }
+        if ($asked === 'beats') {
+            $st = $figure['stave'] ?? null;
+            $notes = array_values(array_filter($st['items'] ?? [], fn ($it) => in_array($it['t'] ?? null, ['note', 'rest'], true)));
+            if ($st === null || count($notes) !== 1 || ! preg_match('/^\s*(\d+(?:[.,]\d+)?)/u', $option, $m)) {
+                return null;
+            }
+            // Beats count in the time signature's unit (a quarter in 4/4, an eighth in 6/8).
+            $unit = ($st['time'] ?? '4/4') === '6/8' ? 0.5 : (in_array($st['time'] ?? null, ['2/4', '3/4', '4/4', 'C'], true) || ! isset($st['time']) ? 1 : null);
+            if ($unit === null) {
+                return null;
+            }
+
+            return abs((float) str_replace(',', '.', $m[1]) - self::quarters($notes[0]['d'], ! empty($notes[0]['dot'])) / $unit) < 1e-9;
+        }
+        $ps = self::subject($figure, $asked, $prompt);
+        if ($ps === null) {
+            return null;
+        }
+        $exact = ($figure['view'] ?? null) === 'stave';
+        if ($asked === 'name') {
+            $n = self::nameIn($option);
+            if ($n === null) {
+                return null;
+            }
+            // On a stave the spelling counts; a key or a fret is the same sound either way.
+            return $exact ? $n === [$ps[0]['step'], $ps[0]['alter']]
+                : ((self::SEMITONE[$n[0]] + $n[1] + 12) % 12) === self::midi($ps[0]) % 12;
+        }
+        if ($asked === 'interval') {
+            $iv = self::interval($ps[0], $ps[1]);
+            $number = null;
+            foreach (self::INTERVAL_WORDS as $w => $k) {
+                if (preg_match('/(*UCP)'.$w.'/u', $o)) {
+                    $number = $k;
+                    break;
+                }
+            }
+            if ($iv === null || $number === null) {
+                return null;
+            }
+            $quality = null;
+            foreach (self::QUALITY_WORDS as $w => $q) {
+                if (preg_match('/(*UCP)\b'.$w.'/u', $o)) {
+                    $quality = $q;
+                    break;
+                }
+            }
+
+            return $number === $iv['number'] && ($quality === null || $quality === $iv['quality']);
+        }
+        // A chord: its kind, and its root when the option names one.
+        $tr = self::triad($ps);
+        $kind = match (true) {
+            preg_match('/(*UCP)\bartirilmis|увелич|augmented/u', $o) === 1 => 'augmented',
+            preg_match('/(*UCP)\bazaldilmis|уменьш|diminished/u', $o) === 1 => 'diminished',
+            preg_match('/(*UCP)\bminor|минор/u', $o) === 1 => 'minor',
+            preg_match('/(*UCP)\bmajor|мажор/u', $o) === 1 => 'major',
+            default => null,
+        };
+        if ($kind === null) {
+            return null;
+        }
+        if ($tr === null) {
+            return false;
+        }
+        $root = self::nameIn(preg_replace('/(?i)\b(major|minor)\b/u', '', $option) ?? $option);
+
+        return $kind === $tr['quality'] && ($root === null || ($exact ? $root === [$tr['root']['step'], $tr['root']['alter']] : ((self::SEMITONE[$root[0]] + $root[1] + 12) % 12) === self::midi($tr['root']) % 12));
+    }
+
+    /** The right answer, as it would be written in a blank ("Sol", "Xalis kvarta", "Do major", "2"), or null. */
+    public static function expected(array $figure, string $prompt, string $lang = 'az'): ?string
+    {
+        $asked = self::asked($prompt);
+        $names = ($figure['names'] ?? null) === 'letters' ? 'letters' : 'solfege';
+        if ($asked === null) {
+            return null;
+        }
+        if ($asked === 'beats') {
+            $notes = array_values(array_filter($figure['stave']['items'] ?? [], fn ($it) => in_array($it['t'] ?? null, ['note', 'rest'], true)));
+            if (count($notes) !== 1 || ($figure['stave']['time'] ?? '4/4') === '6/8') {
+                return null;
+            }
+            $b = self::quarters($notes[0]['d'], ! empty($notes[0]['dot']));
+
+            return rtrim(rtrim(number_format($b, 2, '.', ''), '0'), '.');
+        }
+        if ($asked === 'key') {
+            return null; // a signature means a major and a minor key: a blank cannot be filled for sure
+        }
+        $ps = self::subject($figure, $asked, $prompt);
+        if ($ps === null) {
+            return null;
+        }
+
+        return match ($asked) {
+            'name' => self::upperFirst(self::name($ps[0], $names, $lang)),
+            'interval' => ($iv = self::interval($ps[0], $ps[1])) ? (($n = self::intervalName($iv, $lang)) ? self::upperFirst($n) : null) : null,
+            'chord' => ($tr = self::triad($ps)) ? self::upperFirst(self::name($tr['root'], $names, $lang)).' '.(['az' => ['major' => 'major', 'minor' => 'minor'], 'ru' => ['major' => 'мажор', 'minor' => 'минор']][$lang][$tr['quality']] ?? self::triadName($tr['quality'], $lang)) : null,
+            default => null,
+        };
+    }
+
+    /** The figure in words, for the AI reviewer: what is drawn and what follows from it. */
+    public static function describe(array $figure, string $lang = 'az'): string
+    {
+        $view = $figure['view'] ?? 'stave';
+        if ($view === 'stave') {
+            $st = $figure['stave'] ?? [];
+            $parts = [($st['clef'] ?? 'treble') === 'bass' ? 'bass clef' : 'treble clef'];
+            $key = (int) ($st['key'] ?? 0);
+            $k = self::keyOf($key);
+            $parts[] = 'key signature '.($key === 0 ? 'none' : abs($key).($key > 0 ? ' sharp(s)' : ' flat(s)')).' ('.self::keyName($k['major'], 'major').' / '.self::keyName($k['minor'], 'minor').')';
+            if (isset($st['time'])) {
+                $parts[] = 'time '.$st['time'];
+            }
+            $dur = ['w' => 'whole', 'h' => 'half', 'q' => 'quarter', 'e' => 'eighth', 's' => 'sixteenth'];
+            $items = [];
+            $n = 0;
+            foreach ($st['items'] ?? [] as $it) {
+                $items[] = match ($it['t'] ?? null) {
+                    'note' => (++$n).') '.implode('+', array_map(fn ($p) => self::name(self::parse($p), 'solfege', $lang).' ('.$p.')', $it['p'])).' '.($it['dot'] ?? false ? 'dotted ' : '').$dur[$it['d']].(isset($it['label']) ? ' labelled "'.$it['label'].'"' : ''),
+                    'rest' => ($it['dot'] ?? false ? 'dotted ' : '').$dur[$it['d']].' rest',
+                    'bar' => '|',
+                    'slot' => '[empty place for the answer]',
+                    default => '',
+                };
+            }
+
+            return 'A stave: '.implode(', ', $parts).'. Notes in order: '.implode(' ', $items).'.';
+        }
+        $ps = self::sounding($figure);
+        $names = implode(', ', array_map(fn ($p) => self::name($p, 'solfege', $lang).' ('.self::format($p).')', $ps));
+
+        return $view === 'piano' ? "A piano keyboard with these keys marked: {$names}." : "A guitar chord diagram sounding (standard tuning): {$names}.";
+    }
+
     // ── Never giving the answer away ─────────────────────────────────────
 
     /** A question that asks for a name: of a note, a key, an interval, a chord. Folded text. */

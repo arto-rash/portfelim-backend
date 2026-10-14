@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\AnswerChecker;
 use App\Services\OpenRouterService;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
@@ -80,5 +81,74 @@ class MusicFigureTest extends TestCase
         $this->assertNotSame('music', FigureIntent::for('Riyaziyyat', 'Notlar və açarlar')['kind']);
         $this->assertNull(FigureIntent::misfit(['kind' => 'music', 'view' => 'stave'], 'Hansı notdur?', FigureIntent::NONE));
         $this->assertNotNull(FigureIntent::misfit(['kind' => 'music', 'view' => 'stave'], 'Paytaxt hansı şəhərdir?', FigureIntent::NONE));
+    }
+
+    private function stave(array $tokens, int $key = 0, ?string $time = null): array
+    {
+        return FigureSpec::clean(['kind' => 'music', 'view' => 'stave', 'stave' => ['clef' => 'treble', 'key' => $key, 'time' => $time, 'items' => \App\Support\MusicMath::itemsFromTokens($tokens)]]);
+    }
+
+    private function check(array $q): array
+    {
+        return app(AnswerChecker::class)->checkMusic($q + ['meta' => []], $note);
+    }
+
+    public function test_a_notes_name_is_worked_out_from_the_stave(): void
+    {
+        $fig = $this->stave(['C4/q', 'D4/q', 'E4/q', 'F4/q', 'G4/q']);
+        $q = ['type' => 'mcq', 'prompt' => 'Şəkildə verilmiş not sırasındakı beşinci notun adı nədir?', 'options' => ['Fa', 'Lya', 'Si', 'Sol'], 'figure' => $fig];
+        $this->assertSame('music', $this->check($q + ['answer' => 'Sol'])['meta']['verified']);
+        $this->assertSame('Do', $this->check(['type' => 'mcq', 'prompt' => 'Şəkildə verilmiş not hansıdır?', 'options' => ['Fa', 'Re', 'Mi', 'Do'], 'answer' => 'Re', 'figure' => $this->stave(['C4/q'])])['answer']);
+        $fixed = $this->check($q + ['answer' => 'Fa']);
+        $this->assertSame('Sol', $fixed['answer']);
+        $this->assertTrue($fixed['meta']['key_fixed']);
+        // The note marked "?" is the one asked; letters and accidentals read too.
+        $marked = $this->stave(['G4/q', 'F#4/q:?']);
+        $this->assertSame('F#', $this->check(['type' => 'mcq', 'prompt' => 'Hansı notdur?', 'options' => ['F', 'F#', 'G', 'Gb'], 'answer' => 'G', 'figure' => $marked])['answer']);
+        $this->assertSame('Fa diyez', $this->check(['type' => 'mcq', 'prompt' => 'Hansı notdur?', 'options' => ['Fa', 'Fa diyez', 'Sol bemol', 'Sol'], 'answer' => 'Sol bemol', 'figure' => $marked])['answer']);
+    }
+
+    public function test_intervals_chords_keys_and_beats(): void
+    {
+        $iv = ['type' => 'mcq', 'prompt' => 'Aşağıdakı şəkildə verilmiş iki not arasındakı interval nədir?', 'options' => ['Kvinta', 'Kvarta', 'Tersiya', 'Sekunda'], 'figure' => $this->stave(['E4/q', 'A4/q'])];
+        $this->assertSame('Kvarta', $this->check($iv + ['answer' => 'Kvinta'])['answer']);
+        $q = ['type' => 'mcq', 'prompt' => 'Hansı intervaldır?', 'options' => ['Böyük tersiya', 'Kiçik tersiya', 'Xalis kvarta', 'Böyük sekunda'], 'figure' => $this->stave(['E4/q', 'G4/q'])];
+        $this->assertSame('Kiçik tersiya', $this->check($q + ['answer' => 'Böyük tersiya'])['answer']);
+
+        $chord = ['type' => 'mcq', 'prompt' => 'Verilmiş notlar hansı akkordu əmələ gətirir?', 'options' => ['F major akkordu', 'C major akkordu', 'C minor akkordu', 'G major akkordu'], 'figure' => $this->stave(['C4+E4+G4/h'])];
+        $this->assertSame('C major akkordu', $this->check($chord + ['answer' => 'C minor akkordu'])['answer']);
+        $this->assertSame('Lya minor', $this->check(['type' => 'mcq', 'prompt' => 'Hansı akkorddur?', 'options' => ['Do major', 'Lya minor', 'Lya major', 'Mi minor'], 'answer' => 'Do major', 'figure' => $this->stave(['A3/q', 'C4/q', 'E4/q'])])['answer']);
+        // An inversion question has no chord kind in its options: left to the reviewer.
+        $inv = ['type' => 'mcq', 'prompt' => 'Akkord hansı çevrilişdədir?', 'options' => ['Əsas vəziyyət', 'Birinci çevriliş', 'İkinci çevriliş'], 'answer' => 'İkinci çevriliş', 'figure' => $this->stave(['G3/q', 'C4/q', 'E4/q'])];
+        $this->assertSame($inv['answer'], $this->check($inv)['answer']);
+        $this->assertArrayNotHasKey('verified', $this->check($inv)['meta']);
+
+        $key = ['type' => 'mcq', 'prompt' => 'Açar işarələrinə görə tonallıq hansıdır?', 'options' => ['Do major', 'Sol major', 'Re major', 'Fa major'], 'figure' => $this->stave(['G4/q'], 1)];
+        $this->assertSame('Sol major', $this->check($key + ['answer' => 'Re major'])['answer']);
+        // Sol major and Mi minor are the same signature: two right options, the question is replaced.
+        $both = ['type' => 'mcq', 'prompt' => 'Tonallıq hansıdır?', 'options' => ['Sol major', 'Mi minor', 'Re major', 'Fa major'], 'answer' => 'Sol major', 'figure' => $this->stave(['G4/q'], 1)];
+        $this->assertTrue($this->check($both)['meta']['stats_wrong']);
+
+        $beats = ['type' => 'fill_blank', 'prompt' => 'Göstərilən dörddəbir notun müddəti ____ xaldır.', 'answer' => '2', 'figure' => $this->stave(['G4/q'], 0, '4/4')];
+        $this->assertSame('1', $this->check($beats)['answer']);
+        $this->assertSame('1.5', $this->check(['answer' => '1'] + ['figure' => $this->stave(['G4/q.'], 0, '4/4')] + $beats)['answer']);
+    }
+
+    public function test_piano_and_guitar_questions_go_by_sound(): void
+    {
+        $piano = FigureSpec::clean(['kind' => 'music', 'view' => 'piano', 'piano' => ['from' => 'C4', 'octaves' => 1, 'marked' => ['E4']]]);
+        $this->assertSame('Mi', $this->check(['type' => 'mcq', 'prompt' => 'İşarələnmiş dil hansı notdur?', 'options' => ['Do', 'Re', 'Mi', 'Fa'], 'answer' => 'Re', 'figure' => $piano])['answer']);
+        $chord = FigureSpec::clean(['kind' => 'music', 'view' => 'piano', 'piano' => ['from' => 'C4', 'octaves' => 1, 'marked' => ['D4', 'F4', 'A4']]]);
+        $this->assertSame('Re minor', $this->check(['type' => 'mcq', 'prompt' => 'Hansı akkord işarələnib?', 'options' => ['Re major', 'Re minor', 'Fa major', 'Lya minor'], 'answer' => 'Fa major', 'figure' => $chord])['answer']);
+        // A guitar's 5th string, 3rd fret is C.
+        $gtr = FigureSpec::clean(['kind' => 'music', 'view' => 'guitar', 'guitar' => ['view' => 'box', 'start' => 0, 'frets' => 4, 'marks' => [['s' => 5, 'f' => 3]]]]);
+        $this->assertSame('Do', $this->check(['type' => 'mcq', 'prompt' => 'Gitarada göstərilən yerdə hansı not səslənir?', 'options' => ['Do', 'Re', 'Si', 'Lya'], 'answer' => 'Si', 'figure' => $gtr])['answer']);
+    }
+
+    public function test_the_reviewer_reads_a_music_figure_as_words(): void
+    {
+        $d = \App\Support\MusicMath::describe($this->stave(['G4/q', 'B4/q', 'D5/h'], 1, '4/4'));
+        $this->assertStringContainsString('Sol major / Mi minor', $d);
+        $this->assertStringContainsString('1) sol (G4) quarter', $d);
     }
 }
