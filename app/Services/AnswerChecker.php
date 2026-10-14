@@ -142,6 +142,10 @@ class AnswerChecker
         if ($name === null) {
             return $q;
         }
+        // A named distribution's probability is read to the table's four digits.
+        if ($name === 'percent' && ! in_array($figure['dist'] ?? 'normal', ['normal', 'skew'], true)) {
+            $name = 'prob';
+        }
         if ($drawn) {
             $q['figure'] = StatsMath::hideAnswer($q['figure'], $name);
         }
@@ -150,7 +154,12 @@ class AnswerChecker
         if ($value === null || $written === null || ! in_array($type, ['mcq', 'fill_blank'], true)) {
             return $q;
         }
-        $fmt = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        // A table probability is written as one (0.1172), a critical value to three places.
+        $fmt = match ($name) {
+            'prob' => rtrim(rtrim(number_format($value / 100, 4, '.', ''), '0'), '.'),
+            'critical' => rtrim(rtrim(number_format($value, 3, '.', ''), '0'), '.'),
+            default => rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.'),
+        };
         if (StatsMath::matches($written, $value, $name)) {
             $q['meta']['verified'] = 'stats';
 

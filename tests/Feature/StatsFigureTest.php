@@ -206,4 +206,61 @@ class StatsFigureTest extends TestCase
         $q = app(AnswerChecker::class)->checkStats(['type' => 'mcq', 'prompt' => 'İki qrafikdən hansında yayılma böyükdür?', 'options' => ['A', 'B'], 'answer' => 'B', 'figure' => $groups, 'meta' => []]);
         $this->assertArrayNotHasKey('stats_wrong', $q['meta']);
     }
+
+    public function test_release_2_distributions_are_kept_and_round_trip_through_the_model(): void
+    {
+        $bin = FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 'binomial', 'params' => ['n' => 10, 'p' => 0.5, 'df' => 3, 'level' => 0.05],
+            'shade' => ['mode' => 'points', 'k' => [3, '3', 4]], 'overlay' => [['dist' => 'normal'], ['dist' => 'skew'], ['dist' => 'normal']], 'cumulative' => true, 'show' => ['values', 'critical']]);
+        $this->assertSame('binomial', $bin['dist']);
+        $this->assertSame(['n' => 10, 'p' => 0.5, 'level' => 0.05], $bin['params'], 'only its own parameters');
+        $this->assertSame(['mode' => 'points', 'k' => [3, 4]], $bin['shade']);
+        $this->assertSame([['dist' => 'normal'], ['dist' => 'binomial'], ], array_slice($bin['overlay'], 0, 2), 'a skew overlay falls back to the figure\'s own distribution');
+        $this->assertTrue($bin['cumulative']);
+        $this->assertSame(['values' => true, 'critical' => true], $bin['show']);
+        // Points are for discrete distributions only; parameters are clamped.
+        $t = FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 't', 'params' => ['df' => 5000], 'shade' => ['mode' => 'points', 'k' => [1]]]);
+        $this->assertSame(['df' => 1000], $t['params']);
+        $this->assertArrayNotHasKey('shade', $t);
+
+        $model = OpenRouterService::figureForModel(null);
+        $model['kind'] = 'stats';
+        $model['stats'] = array_merge($model['stats'], [
+            'plot' => 'dist', 'dist' => 'chi2', 'dist_params' => array_merge($model['stats']['dist_params'], ['df' => 5, 'level' => 0.05]),
+            'shade' => 'none', 'show' => ['area'], 'normal_overlay' => false, 'cumulative' => false,
+        ]);
+        $stored = OpenRouterService::figureFrom($model);
+        $this->assertSame(['df' => 5, 'level' => 0.05], $stored['params']);
+        $this->assertSame(OpenRouterService::figureFrom(OpenRouterService::figureForModel($stored)), $stored, 'a refine returns it as it was');
+        $schema = (new \ReflectionClassConstant(OpenRouterService::class, 'FIGURE_SCHEMA'))->getValue()['properties']['stats']['properties']['dist']['enum'] ?? null;
+        $this->assertSame(array_merge(['none'], FigureSpec::STATS_DISTS), $schema, 'the model can name every distribution we draw');
+    }
+
+    public function test_a_distribution_key_is_computed(): void
+    {
+        $checker = app(AnswerChecker::class);
+        $bin = FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 'binomial', 'params' => ['n' => 10, 'p' => 0.5], 'shade' => ['mode' => 'points', 'k' => [3]], 'show' => ['values', 'area']]);
+        $q = ['type' => 'mcq', 'prompt' => 'Qrafikdəki binomial paylanmaya görə P(X = 3) ehtimalını tapın.', 'figure' => $bin, 'meta' => []];
+        $moved = $checker->checkStats($q + ['options' => ['0,1250', '0,1172', '0,2051', '0,0439'], 'answer' => '0,1250']);
+        $this->assertSame('0,1172', $moved['answer'], 'four digits: 0,1250 is not 0,1172');
+        $this->assertArrayNotHasKey('show', $moved['figure'], 'the bars no longer write the asked probability');
+
+        $t = FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 't', 'params' => ['df' => 10, 'level' => 0.05], 'show' => ['critical']]);
+        $q = ['type' => 'mcq', 'prompt' => 'α = 0,05 üçün ikitərəfli kritik qiyməti tapın.', 'figure' => $t, 'meta' => []];
+        $this->assertSame('2,228', $checker->checkStats($q + ['options' => ['2,262', '2,228', '1,812', '1,96'], 'answer' => '2,262'])['answer']);
+        $this->assertTrue($checker->checkStats($q + ['options' => ['2,262', '1,812', '1,96'], 'answer' => '2,262'])['meta']['stats_wrong']);
+
+        // Production-like (local set 198): the normal curve printed ±1.96 in its shading and its labels.
+        $z = FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 'normal', 'axis' => 'z', 'params' => ['mu' => 0, 'sigma' => 1, 'level' => 0.05], 'shade' => ['mode' => 'tails', 'a' => -1.96, 'b' => 1.96], 'show' => ['critical']]);
+        $zq = $checker->checkStats(['type' => 'mcq', 'prompt' => 'α = 0.05 olduqda iki tərəfli test üçün kritik $z$-qiymətləri hansılardır?', 'options' => ['$-1.645$ və $1.645$', '$-1.96$ və $1.96$'], 'answer' => '$-1.96$ və $1.96$', 'figure' => $z, 'meta' => []]);
+        $this->assertArrayNotHasKey('shade', $zq['figure']);
+        $this->assertArrayNotHasKey('show', $zq['figure']);
+        $this->assertSame('stats', $zq['meta']['verified'] ?? null);
+
+        $blank = $checker->checkStats(['type' => 'fill_blank', 'prompt' => 'Puasson paylanması üçün P(X ≤ 2) ehtimalı ____-dir.', 'options' => [], 'answer' => '0,5',
+            'figure' => FigureSpec::clean(['kind' => 'stats', 'plot' => 'dist', 'dist' => 'poisson', 'params' => ['lambda' => 3], 'shade' => ['mode' => 'left', 'a' => 2]]), 'meta' => []]);
+        $this->assertSame('0.4232', $blank['answer']);
+
+        $mean = $checker->checkStats(['type' => 'mcq', 'prompt' => 'Bu binomial paylanmanın riyazi gözləntisini tapın.', 'options' => ['5', '2,5', '10'], 'answer' => '2,5', 'figure' => $bin, 'meta' => []]);
+        $this->assertSame('5', $mean['answer']);
+    }
 }

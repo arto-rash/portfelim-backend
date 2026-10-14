@@ -189,10 +189,11 @@ final class StatsMath
         'range' => '/diapazon|deyisme (araligi|hududu|diapazonu)|\\bразмах|\\brange\\b/u',
         'median' => '/\\bmedian(?!\\w* (ucbucag|ucbucaq))|\\bмедиан/u',
         'mode' => '/\\bmoda(si|ni|sini)?\\b|\\bмод[аыуе]\\b|\\bmode\\b/u',
-        'mean' => '/ededi orta|orta qiymet|\\bortasi\\b|\\bortalama|среднее|\\bmean\\b|\\baverage\\b/u',
+        'mean' => '/ededi orta|orta qiymet|\\bortasi\\b|\\bortalama|riyazi gozlenti|gozlenilen qiymet|среднее|математическ\\w* ожидани|\\bmean\\b|\\baverage\\b|expected value|expectation/u',
         'sd' => '/standart mey(i)?l|standart kenarlasma|\\bσ\\b|стандартн\\w* отклонен|standard deviation/u',
         'variance' => '/dispersiya|дисперси|\\bvariance/u',
         'percent' => '/\\bfaiz|%|\\behtimal|процент|вероятн|percent|probability/u',
+        'critical' => '/kritik (?:(?:t|z|f|xi|chi|χ2|χ²|kvadrat)\\s+)?(qiymet|noqte|hedd)|критическ\\w* (?:(?:t|z|f)\\s+)?(значени|точк)|critical (?:(?:t|z|f)\\s+)?(value|point)/u',
     ];
 
     /** The smallest and largest value, named only inside a statement ("ən kiçik qiyməti 5"). */
@@ -222,6 +223,10 @@ final class StatsMath
         if (in_array('iqr', $found, true)) {
             $found = array_diff($found, ['q1', 'q3']);
         }
+        // A critical value is asked with α (a probability) given: the value is the question.
+        if (in_array('critical', $found, true)) {
+            return 'critical';
+        }
         // A share asked of a curve whose mean and σ are given: the share is the question.
         if (in_array('percent', $found, true)) {
             $found = array_diff($found, ['mean', 'sd', 'variance']);
@@ -233,7 +238,36 @@ final class StatsMath
     /** The value of a measure for the figure's data, or null when it does not have one. */
     public static function measure(array $figure, string $name): ?float
     {
+        if (($figure['plot'] ?? null) === 'dist' && ! in_array($figure['dist'] ?? 'normal', ['normal', 'skew'], true)) {
+            // Release 2: a probability, a critical value or a moment of a named distribution.
+            $dist = $figure['dist'];
+            $params = $figure['params'] ?? [];
+            if ($name === 'percent' || $name === 'prob') {
+                $p = DistMath::shaded($dist, $params, $figure['shade'] ?? null);
+
+                return $p === null ? null : $p * 100;
+            }
+            if ($name === 'critical') {
+                $c = DistMath::critical($dist, $params, (float) ($params['level'] ?? 0.05), DistMath::criticalSide($dist, $figure['shade'] ?? null));
+
+                return (float) end($c);
+            }
+            $m = DistMath::moments($dist, $params);
+
+            return match ($name) {
+                'mean' => $m['mean'],
+                'variance' => $m['variance'],
+                'sd' => $m['variance'] === null ? null : sqrt($m['variance']),
+                default => null,
+            };
+        }
         if (($figure['plot'] ?? null) === 'dist') {
+            if ($name === 'critical' && ($figure['dist'] ?? 'normal') === 'normal') {
+                $params = ($figure['axis'] ?? null) === 'z' ? ['mu' => 0, 'sigma' => 1] : ($figure['params'] ?? []) + ['mu' => 0, 'sigma' => 1];
+                $c = DistMath::critical('normal', $params, (float) ($figure['params']['level'] ?? 0.05), DistMath::criticalSide('normal', $figure['shade'] ?? null));
+
+                return (float) end($c);
+            }
             if ($name !== 'percent' || ($figure['dist'] ?? null) !== 'normal' || empty($figure['shade'])) {
                 return null;
             }
@@ -289,9 +323,14 @@ final class StatsMath
     /** Whether a written number is the measure, allowing for the usual rounding. */
     public static function matches(float $written, float $value, string $name): bool
     {
-        return $name === 'percent'
-            ? abs($written - $value) <= 1.0 || abs($written * 100 - $value) <= 1.0 // 95% for 95.45%; 0.95 as a probability
-            : abs($written - $value) <= max(0.051, abs($value) * 0.005);
+        return match ($name) {
+            'percent' => abs($written - $value) <= 1.0 || abs($written * 100 - $value) <= 1.0, // 95% for 95.45%; 0.95 as a probability
+            // A table probability to its four digits: 0,1172 or 11,72%, never the neighbour's 0,1250.
+            'prob' => abs($written * 100 - $value) <= 0.06 || abs($written - $value) <= 0.06,
+            // A table's critical value: 2,228 is not 2,262 (one degree of freedom less).
+            'critical' => abs(abs($written) - abs($value)) <= max(0.006, abs($value) * 0.003),
+            default => abs($written - $value) <= max(0.051, abs($value) * 0.005),
+        };
     }
 
     /**
@@ -459,9 +498,14 @@ final class StatsMath
             'median', 'q1', 'q3', 'iqr', 'range' => ['quartiles', 'median'],
             'mean' => ['mean'],
             'mode' => ['mode'],
-            'percent' => ['rule', 'percents', 'area', 'values'],
+            'percent', 'prob' => ['rule', 'percents', 'area', 'values'],
+            'critical' => ['critical'],
             default => [],
         };
+        // A shading's edges are named on the axis: for a critical value they are the answer.
+        if ($name === 'critical') {
+            unset($figure['shade']);
+        }
         if (! empty($figure['show'])) {
             $figure['show'] = array_diff_key($figure['show'], array_flip($hide));
             if ($figure['show'] === []) {
@@ -481,6 +525,10 @@ final class StatsMath
             'dot' => 'dot plot', 'stem' => 'stem-and-leaf table', 'pie' => 'pie chart', 'scatter' => 'scatter plot'][$plot] ?? 'distribution curve';
         $what = match (true) {
             $plot === 'dist' && ($figure['dist'] ?? null) === 'skew' => 'a '.($figure['params']['shape'] ?? 'symmetric').' distribution shape',
+            $plot === 'dist' && ! in_array($figure['dist'] ?? 'normal', ['normal', 'skew'], true) => (DistMath::isDiscrete($figure['dist']) ? 'probability bars of ' : 'the curve of ').DistMath::name($figure['dist'], $figure['params'] ?? [])
+                .(! empty($figure['cumulative']) ? ' (cumulative)' : '')
+                .(isset($figure['shade']) ? ' shaded '.$figure['shade']['mode'].' '.$list(array_values(array_intersect_key($figure['shade'], array_flip(['a', 'b', 'k'])))) : '')
+                .(isset($figure['params']['level']) ? ' with α='.$figure['params']['level'] : ''),
             $plot === 'dist' => 'a normal curve'.(isset($figure['shade']) ? ' shaded '.$figure['shade']['mode'].' '.$list(array_values(array_intersect_key($figure['shade'], array_flip(['a', 'b'])))) : ''),
             ! empty($figure['groups']) => "{$named} of groups ".implode('; ', array_map(fn ($g) => ($g['label'] ?? '').': '.$list($g['data']), $figure['groups'])),
             ! empty($figure['freq']) => "{$named} of a class table",
@@ -517,6 +565,19 @@ final class StatsMath
 
         switch ($figure['plot'] ?? null) {
             case 'dist':
+                if (! in_array($figure['dist'] ?? 'normal', ['normal', 'skew'], true)) {
+                    $dist = $figure['dist'];
+                    $params = $figure['params'] ?? [];
+                    $m = DistMath::moments($dist, $params);
+                    $p = DistMath::shaded($dist, $params, $figure['shade'] ?? null);
+                    $level = (float) ($params['level'] ?? 0.05);
+                    $crit = DistMath::critical($dist, $params, $level, DistMath::criticalSide($dist, $figure['shade'] ?? null));
+
+                    return DistMath::name($dist, $params)
+                        .($m['mean'] !== null ? '; mean='.$r($m['mean']) : '').($m['variance'] !== null ? '; variance='.$r($m['variance']) : '')
+                        .($p !== null ? '; shaded probability='.$r($p) : '')
+                        .(DistMath::isContinuous($dist) ? '; critical value(s) for α='.$r($level).': '.implode(', ', array_map($r, $crit)) : '');
+                }
                 if (($figure['dist'] ?? null) === 'normal') {
                     $mu = (float) ($figure['params']['mu'] ?? 0);
                     $sigma = (float) ($figure['params']['sigma'] ?? 1);

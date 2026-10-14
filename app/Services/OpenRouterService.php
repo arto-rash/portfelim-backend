@@ -313,7 +313,21 @@ class OpenRouterService
                         'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number']],
                         'required' => ['x', 'y'],
                     ]],
-                    'dist' => ['type' => 'string', 'enum' => ['none', 'normal', 'skew']],
+                    'dist' => ['type' => 'string', 'enum' => ['none', 'normal', 'skew', 't', 'chi2', 'f', 'uniform', 'exponential', 'gamma', 'beta', 'lognormal', 'binomial', 'poisson', 'geometric', 'hypergeometric', 'negbinomial', 'duniform', 'bernoulli']],
+                    // The other distributions' parameters; 0 for those a distribution does not use.
+                    'dist_params' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => [
+                            'n' => ['type' => 'number'], 'p' => ['type' => 'number'], 'lambda' => ['type' => 'number'], 'df' => ['type' => 'number'],
+                            'df2' => ['type' => 'number'], 'a' => ['type' => 'number'], 'b' => ['type' => 'number'], 'N' => ['type' => 'number'],
+                            'K' => ['type' => 'number'], 'r' => ['type' => 'number'], 'alpha' => ['type' => 'number'], 'beta' => ['type' => 'number'],
+                            'level' => ['type' => 'number'],
+                        ],
+                        'required' => ['n', 'p', 'lambda', 'df', 'df2', 'a', 'b', 'N', 'K', 'r', 'alpha', 'beta', 'level'],
+                    ],
+                    'cumulative' => ['type' => 'boolean'],
+                    'normal_overlay' => ['type' => 'boolean'],
+                    'shade_k' => ['type' => 'array', 'items' => ['type' => 'integer']],
                     'mu' => ['type' => 'number'],
                     'sigma' => ['type' => 'number'],
                     'z_axis' => ['type' => 'boolean'],
@@ -324,12 +338,12 @@ class OpenRouterService
                         'properties' => ['mark' => ['type' => 'string', 'enum' => ['mode', 'median', 'mean']], 'value' => ['type' => 'number']],
                         'required' => ['mark', 'value'],
                     ]],
-                    'shade' => ['type' => 'string', 'enum' => ['none', 'between', 'left', 'right', 'tails']],
+                    'shade' => ['type' => 'string', 'enum' => ['none', 'between', 'left', 'right', 'tails', 'points']],
                     'shade_a' => ['type' => 'number'],
                     'shade_b' => ['type' => 'number'],
                     'show' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => FigureSpec::STATS_SHOW]],
                 ],
-                'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'mu', 'sigma', 'z_axis', 'shape', 'skew_strength', 'marks_at', 'shade', 'shade_a', 'shade_b', 'show'],
+                'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'dist_params', 'cumulative', 'normal_overlay', 'mu', 'sigma', 'z_axis', 'shape', 'skew_strength', 'marks_at', 'shade', 'shade_a', 'shade_b', 'shade_k', 'show'],
             ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
@@ -494,9 +508,18 @@ class OpenRouterService
         .'option is the answer. Ask a median, mean, mode or quartile only of raw data (box, dot, stem, or a '
         .'histogram from "data"), never of a class table, which has no exact one. For a normal curve shade the region '
         .'asked about ("shade" between, left, right or tails with "shade_a", "shade_b"; "z_axis" true for a standard '
-        .'normal on z). "show" lists what the drawing may write on itself – "values" (bar counts, a pie\'s degrees, '
-        .'r), "percents", "quartiles", "mean", "median", "mode", "sigma" (μ±kσ marks), "rule" (the 68–95–99.7 bands), '
-        .'"area", "trend", "outliers", "polygon", "relative" – and NEVER contains what the question asks the student '
+        .'normal on z). Other distributions are "dist" with their numbers in "dist_params" (0 for the ones they do not use): '
+        .'"binomial" (n, p), "poisson" (lambda), "geometric" (p; X counts trials to the first success), "hypergeometric" '
+        .'(N, K, n), "negbinomial" (r, p; trials to the r-th success), "duniform" (a, b), "bernoulli" (p), "t" (df), '
+        .'"chi2" (df), "f" (df, df2), "uniform" (a, b), "exponential" (lambda), "gamma" (alpha = shape, beta = scale), '
+        .'"beta" (alpha, beta), "lognormal" (mu, sigma). For a discrete one shade the k asked: "points" with "shade_k" '
+        .'[3] for P(X = 3), "left" with "shade_a" 3 for P(X ≤ 3), "right" for P(X ≥ a), "between" for a ≤ X ≤ b; '
+        .'"cumulative" true draws F(x) as steps. For a continuous one shade like the normal curve. A critical-value '
+        .'question gives α in "dist_params.level" (0.05, 0.01) and draws no shading: t and z are two-sided, χ² and F '
+        .'the right tail – ask exactly that. "normal_overlay" true draws the normal approximation over a binomial, or '
+        .'the normal curve over a t curve. Keep n ≤ 30 for bars. "show" lists what the drawing may write on itself – "values" (bar counts, a pie\'s degrees, '
+        .'r, each bar\'s probability), "percents", "quartiles", "mean" (also E(X)), "median", "mode", "sigma" (μ±kσ marks), "rule" (the 68–95–99.7 bands), '
+        .'"area" (the shaded probability), "critical" (the critical values), "trend", "outliers", "polygon", "relative" – and NEVER contains what the question asks the student '
         .'to find. A question that asks the student to choose or build the right display ("which histogram shows this '
         .'table?") gives the data as a table in its text and draws no display: drawing it would be the answer. Name '
         .'what is measured in "xlabel" ("Bal", "Boy, sm"). Unused stats fields are 0, [], false or '
@@ -3295,6 +3318,13 @@ PROMPT;
             'shade' => $f['shade']['mode'] ?? 'none',
             'shade_a' => $f['shade']['a'] ?? 0,
             'shade_b' => $f['shade']['b'] ?? 0,
+            'shade_k' => $f['shade']['k'] ?? [],
+            'dist_params' => array_map(fn ($k) => $f['params'][$k] ?? 0, array_combine(
+                ['n', 'p', 'lambda', 'df', 'df2', 'a', 'b', 'N', 'K', 'r', 'alpha', 'beta', 'level'],
+                ['n', 'p', 'lambda', 'df', 'df2', 'a', 'b', 'N', 'K', 'r', 'alpha', 'beta', 'level'],
+            )),
+            'cumulative' => ! empty($f['cumulative']),
+            'normal_overlay' => in_array('normal', array_column($f['overlay'] ?? [], 'dist'), true),
             'show' => array_keys($f['show'] ?? []),
         ];
     }
@@ -3303,7 +3333,9 @@ PROMPT;
     private static function statsFrom(array $figure): ?array
     {
         $s = is_array($figure['stats'] ?? null) ? $figure['stats'] : [];
-        $shade = ($s['shade'] ?? 'none') !== 'none' ? ['mode' => $s['shade'], 'a' => $s['shade_a'] ?? null, 'b' => $s['shade_b'] ?? null] : null;
+        $shade = ($s['shade'] ?? 'none') !== 'none' ? ['mode' => $s['shade'], 'a' => $s['shade_a'] ?? null, 'b' => $s['shade_b'] ?? null, 'k' => $s['shade_k'] ?? []] : null;
+        // Unused parameters come as 0: only the ones a distribution has, and never a 0 level.
+        $dp = array_filter((array) ($s['dist_params'] ?? []), fn ($v) => is_numeric($v) && $v != 0);
 
         return FigureSpec::clean([
             'kind' => 'stats',
@@ -3318,7 +3350,9 @@ PROMPT;
                 'mu' => $s['mu'] ?? null, 'sigma' => $s['sigma'] ?? null, 'shape' => ($s['shape'] ?? 'none') === 'none' ? null : $s['shape'],
                 'strength' => ($s['skew_strength'] ?? 'none') === 'none' ? null : $s['skew_strength'],
                 'at' => array_column(array_filter((array) ($s['marks_at'] ?? []), 'is_array'), 'value', 'mark'),
-            ],
+            ] + $dp,
+            'cumulative' => ! empty($s['cumulative']),
+            'overlay' => ! empty($s['normal_overlay']) ? [['dist' => 'normal']] : [],
             'axis' => ! empty($s['z_axis']) ? 'z' : null,
             'shade' => $shade,
             'show' => array_values(array_filter((array) ($s['show'] ?? []), 'is_string')),

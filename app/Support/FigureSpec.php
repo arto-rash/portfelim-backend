@@ -25,17 +25,28 @@ final class FigureSpec
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
 
-    /** Distributions drawn so far; the rest of StatsDist comes in release 2. */
-    public const STATS_DISTS = ['normal', 'skew'];
+    /** Every distribution a statistics figure draws (frontend lib/figures/distMath.ts). */
+    public const STATS_DISTS = [
+        'normal', 'skew', 't', 'chi2', 'f', 'uniform', 'exponential', 'gamma', 'beta', 'lognormal',
+        'binomial', 'poisson', 'geometric', 'hypergeometric', 'negbinomial', 'duniform', 'bernoulli',
+    ];
+
+    /** Parameters kept per distribution (DistMath::params clamps them the same way). */
+    private const DIST_PARAMS = [
+        't' => ['df'], 'chi2' => ['df'], 'f' => ['df', 'df2'], 'uniform' => ['a', 'b'], 'exponential' => ['lambda'],
+        'gamma' => ['alpha', 'beta'], 'beta' => ['alpha', 'beta'], 'lognormal' => ['mu', 'sigma'],
+        'binomial' => ['n', 'p'], 'poisson' => ['lambda'], 'geometric' => ['p'], 'hypergeometric' => ['N', 'K', 'n'],
+        'negbinomial' => ['r', 'p'], 'duniform' => ['a', 'b'], 'bernoulli' => ['p'],
+    ];
 
     public const STATS_STRENGTHS = ['weak', 'medium', 'strong'];
 
     public const STATS_SHAPES = ['left', 'right', 'symmetric', 'bimodal', 'uniform'];
 
-    public const STATS_SHADES = ['between', 'left', 'right', 'tails'];
+    public const STATS_SHADES = ['between', 'left', 'right', 'tails', 'points'];
 
     /** Numbers and marks a statistics figure may write on itself; each is off unless asked. */
-    public const STATS_SHOW = ['mean', 'median', 'mode', 'quartiles', 'sigma', 'rule', 'percents', 'values', 'trend', 'outliers', 'polygon', 'area', 'relative'];
+    public const STATS_SHOW = ['mean', 'median', 'mode', 'quartiles', 'sigma', 'rule', 'percents', 'values', 'trend', 'outliers', 'polygon', 'area', 'relative', 'critical'];
 
     public const MAP_STYLES = ['political', 'blank', 'physical'];
 
@@ -415,17 +426,50 @@ final class FigureSpec
             $p = is_array($f['params'] ?? null) ? $f['params'] : [];
             $out['params'] = $dist === 'skew'
                 ? self::skewParams($p, $num)
-                : array_filter(['mu' => $num($p['mu'] ?? null) ?? 0, 'sigma' => ($s = $num($p['sigma'] ?? null)) !== null && $s > 0 ? $s : 1], fn ($v) => $v !== null);
+                : ($dist === 'normal'
+                    ? array_filter(['mu' => $num($p['mu'] ?? null) ?? 0, 'sigma' => ($s = $num($p['sigma'] ?? null)) !== null && $s > 0 ? $s : 1], fn ($v) => $v !== null)
+                    : self::distParams($dist, $p, $num));
+            if ($dist !== 'skew' && ($level = $num($p['level'] ?? null)) !== null && $level > 0 && $level < 0.5) {
+                $out['params']['level'] = $level;
+            }
             if (($f['axis'] ?? null) === 'z') {
                 $out['axis'] = 'z';
             }
             $shade = is_array($f['shade'] ?? null) ? $f['shade'] : null;
-            if ($dist === 'normal' && $shade !== null && in_array($shade['mode'] ?? null, self::STATS_SHADES, true)) {
-                $a = $num($shade['a'] ?? null);
-                $b = $num($shade['b'] ?? null);
-                $two = in_array($shade['mode'], ['between', 'tails'], true);
-                if ($a !== null && (! $two || $b !== null)) {
-                    $out['shade'] = ['mode' => $shade['mode'], 'a' => $a] + ($two ? ['b' => $b] : []);
+            if ($dist !== 'skew' && $shade !== null && in_array($shade['mode'] ?? null, self::STATS_SHADES, true)) {
+                if ($shade['mode'] === 'points') {
+                    // "X = 2 or 3" — discrete distributions only.
+                    $k = array_values(array_unique(array_map('intval', array_filter(self::list($shade['k'] ?? []), 'is_numeric'))));
+                    if (DistMath::isDiscrete($dist) && $k !== []) {
+                        $out['shade'] = ['mode' => 'points', 'k' => array_slice($k, 0, 20)];
+                    }
+                } else {
+                    $a = $num($shade['a'] ?? null);
+                    $b = $num($shade['b'] ?? null);
+                    $two = in_array($shade['mode'], ['between', 'tails'], true);
+                    if ($a !== null && (! $two || $b !== null)) {
+                        $out['shade'] = ['mode' => $shade['mode'], 'a' => $a] + ($two ? ['b' => $b] : []);
+                    }
+                }
+            }
+            if ($dist !== 'skew' && ($f['cumulative'] ?? false) === true) {
+                $out['cumulative'] = true;
+            }
+            // Up to two more curves over it: another distribution or other parameters.
+            if ($dist !== 'skew') {
+                $overlay = [];
+                foreach (array_slice(self::list($f['overlay'] ?? []), 0, 2) as $o) {
+                    if (! is_array($o)) {
+                        continue;
+                    }
+                    $od = in_array($o['dist'] ?? null, self::STATS_DISTS, true) && ($o['dist'] ?? null) !== 'skew' ? $o['dist'] : $dist;
+                    $op = $od === 'normal'
+                        ? array_filter(['mu' => $num($o['mu'] ?? null), 'sigma' => ($s = $num($o['sigma'] ?? null)) !== null && $s > 0 ? $s : null], fn ($v) => $v !== null)
+                        : array_filter(self::distParams($od, $o, $num, false), fn ($v) => $v !== null);
+                    $overlay[] = ['dist' => $od] + $op;
+                }
+                if ($overlay !== []) {
+                    $out['overlay'] = $overlay;
                 }
             }
         } else {
@@ -492,6 +536,28 @@ final class FigureSpec
             // A curve has no y axis to name.
             'ylabel' => $plot === 'dist' ? null : self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A distribution's own parameters, each clamped like DistMath::params.
+     * With $defaults false only the given ones are kept (an overlay changes
+     * just what it names).
+     *
+     * @return array<string, int|float>
+     */
+    private static function distParams(string $dist, array $p, callable $num, bool $defaults = true): array
+    {
+        $clamped = DistMath::params($dist, $p);
+        $out = [];
+        foreach (self::DIST_PARAMS[$dist] ?? [] as $key) {
+            if (! $defaults && $num($p[$key] ?? null) === null) {
+                continue;
+            }
+            $v = $clamped[$key];
+            $out[$key] = is_float($v) && $v == (int) $v ? (int) $v : (is_float($v) ? round($v, 4) : $v);
+        }
+
+        return $out;
     }
 
     /**

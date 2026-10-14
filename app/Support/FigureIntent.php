@@ -34,9 +34,9 @@ final class FigureIntent
             .'|\bforce|\bnewton|\binclin|\bcircuit|\bresist|\blens|\bmirror|\blever|\bfriction|\bfree.body/u',
         // Data and its measures, data displays, distributions: the stats figures.
         // "Median" alone is statistics; a triangle's median is geometry by "bucaq".
-        'statistics' => '/(*UCP)\bstatistik|\bededi orta|\borta qiymet|\bmedian|\bmoda(si|ni|sini)?\b|\bkvartil|\bhistoqram|\bqutu.?qulp|\byarpaq.?govde|\bdairevi diaqram|\bsepelenme|\bpaylanma|\bstandart meyl|\bdispersiya|\btezlik|\bvariasiya sira'
-            .'|статисти|среднее арифмет|медиан[аыу]? (и|ряда|набора)|\bмод[аыу]\b|квартил|гистограм|ящик с усами|распределени|стандартн\w* отклонен|дисперси|\bчастот|полигон'
-            .'|\bstatistic|\bmean\b|\bmedian\b|\bmode\b|\bquartile|\bhistogram|\bbox.?plot|\bstem.and.leaf|\bpie chart|\bscatter|\bdistribution|\bstandard deviation|\bvariance|\bfrequenc/u',
+        'statistics' => '/(*UCP)\bstatistik|\bededi orta|\borta qiymet|\bmedian|\bmoda(si|ni|sini)?\b|\bkvartil|\bhistoqram|\bqutu.?qulp|\byarpaq.?govde|\bdairevi diaqram|\bsepelenme|\bpaylanma|\bstandart meyl|\bdispersiya|\btezlik|\bvariasiya sira|\bbinom|\bpuasson|\bstyudent|\bxi.?kvadrat|\bkritik qiymet|\beksponensial|\behtimal paylanma|\briyazi gozlenti|\bhendesi paylanma'
+            .'|статисти|среднее арифмет|медиан[аыу]? (и|ряда|набора)|\bмод[аыу]\b|квартил|гистограм|ящик с усами|распределени|стандартн\w* отклонен|дисперси|\bчастот|полигон|биномиал|пуассон|стьюдент|хи.?квадрат|критическ\w* значени|экспоненциал|математическ\w* ожидани'
+            .'|\bstatistic|\bmean\b|\bmedian\b|\bmode\b|\bquartile|\bhistogram|\bbox.?plot|\bstem.and.leaf|\bpie chart|\bscatter|\bdistribution|\bstandard deviation|\bvariance|\bfrequenc|\bbinomial|\bpoisson|\bstudent|\bchi.?square|\bcritical value|\bexponential distribution|\bexpected value/u',
         'map' => '/(*UCP)\bmaterik|\bokean|\bolke|\bcay(lar|i)?\b|\brelyef|\biqlim qursag|\bxerite|\bdag silsile|\bovalig|\byayla|\biqtisadi rayon'
             .'|материк|океан|рельеф|климатическ|\bкарт[аеуы]|\bрек[аиу]\b|горн|равнин'
             .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
