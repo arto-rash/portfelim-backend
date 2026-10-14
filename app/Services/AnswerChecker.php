@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\MatrixMath;
+use App\Support\MusicMath;
 use App\Support\StatsMath;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -66,6 +67,10 @@ class AnswerChecker
                     $stats['fixed']++;
                     $explain[$i] = $note;
                 }
+            }
+            // A music figure never names what its question asks (a marked key, a note, a chord).
+            if (($q['figure']['kind'] ?? null) === 'music') {
+                $questions[$i] = $q = ['figure' => MusicMath::hideAnswer($q['figure'], (string) ($q['prompt'] ?? ''))] + $q;
             }
             // A matrix question's key against the value computed from its matrices.
             if (str_contains((string) ($q['prompt'] ?? ''), '\\begin{')) {

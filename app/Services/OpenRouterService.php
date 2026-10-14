@@ -8,6 +8,7 @@ use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
+use App\Support\MusicMath;
 use App\Support\InlinePictures;
 use App\Support\MapUnits;
 use App\Support\PhysicsScene;
@@ -99,7 +100,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -289,6 +290,30 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'parts', 'shaded', 'wholes'],
             ],
+            // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
+            'music' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'view' => ['type' => 'string', 'enum' => ['none', 'stave', 'piano', 'guitar']],
+                    'names' => ['type' => 'string', 'enum' => ['solfege', 'letters']],
+                    'clef' => ['type' => 'string', 'enum' => ['treble', 'bass']],
+                    'key' => ['type' => 'integer'],
+                    'time' => ['type' => 'string', 'enum' => ['none', '2/4', '3/4', '4/4', '6/8', 'C']],
+                    'notes' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'names_under' => ['type' => 'boolean'],
+                    'piano_from' => ['type' => 'string'],
+                    'piano_octaves' => ['type' => 'integer'],
+                    'piano_marked' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'piano_labels' => ['type' => 'string', 'enum' => ['none', 'marked', 'all']],
+                    'guitar_view' => ['type' => 'string', 'enum' => ['box', 'neck']],
+                    'guitar_start' => ['type' => 'integer'],
+                    'guitar_frets' => ['type' => 'integer'],
+                    'guitar_marks' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'guitar_open' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                    'guitar_muted' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                ],
+                'required' => ['view', 'names', 'clef', 'key', 'time', 'notes', 'names_under', 'piano_from', 'piano_octaves', 'piano_marked', 'piano_labels', 'guitar_view', 'guitar_start', 'guitar_frets', 'guitar_marks', 'guitar_open', 'guitar_muted'],
+            ],
             // Statistics: only the data or parameters; the drawing computes the rest (FigureSpec::stats).
             'stats' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -349,7 +374,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -483,6 +508,25 @@ class OpenRouterService
         .'"fraction": "fraction.shape" "bar" (a strip) or "circle", "parts" the number of equal parts, "shaded" how many '
         .'are shaded, "wholes" 1 (2–4 strips or circles side by side for a fraction above one, like 7/4); shape "none" for '
         .'other kinds. Ask only what the drawing shows; nothing is written on it. '
+        .'Music – notes, the stave, clefs, keys, intervals, chords, rhythm, the piano or the guitar – uses kind "music". '
+        .'"music.view" "stave": "clef" treble or bass, "key" the number of sharps (negative for flats, 0 none), "time" '
+        .'"2/4", "3/4", "4/4", "6/8", "C" or "none", and "notes" in order as short tokens: a pitch with its octave (middle C '
+        .'is C4; "F#4", "Bb3") then "/" and the value – w whole, h half, q quarter, e eighth, s sixteenth – with a trailing '
+        .'"." for dotted: "G4/q", "D5/h."; notes sounded together joined by "+": "C4+E4+G4/h"; a rest "r/q"; a bar line '
+        .'"|"; ":" and a short label puts it under the note ("A4/q:?", "C5/q:1"); "?" alone is an empty place for the '
+        .'student\'s note. Bars add up to the time signature. "names_under" true writes every note\'s name under it – '
+        .'never when the question asks a name. "view" "piano": "piano_from" a C or F ("C4"), "piano_octaves" 1–3, '
+        .'"piano_marked" the keys to mark ("C4", "E4", "G4"; drawn as dots – the question says "işarələnmiş", never a colour), "piano_labels" none, marked or all. "view" "guitar": '
+        .'"guitar_view" "box" (a chord diagram, strings 6 to 1 left to right) or "neck", "guitar_start" 0 from the nut '
+        .'(else the fret before the first shown), "guitar_frets" 4 or 5 (12 for a neck), "guitar_marks" "string:fret" '
+        .'("5:3"; "5:3:1" adds a finger number), "guitar_open" and "guitar_muted" the strings played open or not at all. '
+        .'The notes a question is about are on the figure, in "notes" – never only in its words ("these notes (Do-Mi-Sol)" '
+        .'with an empty stave is wrong); and the words do not list them again when the student must read them off. '
+        .'Notes are named do, re, mi, fa, sol, lya, si in Azerbaijani – in the question, the options and the answer as '
+        .'well: "Sol major", "Lya minor", never "C major" or "La" (до, ре, ми… соль, ля, си in Russian); "names" '
+        .'"letters" only when the teacher writes C, D, E. The figure never names what is asked: when the '
+        .'question asks for a note, an interval, a chord or a key, nothing on the figure says it. Unused fields: view '
+        .'"none", empty lists, 0, false. '
         .'Statistics and probability of data – mean, median, mode, quartiles, range, σ, frequencies, shares, '
         .'correlation, the normal curve, the shape of a distribution – use kind "stats" (not "chart"): "stats.plot" '
         .'"histogram" (bars over classes; "polygon" for a frequency polygon, "ogive" for cumulative frequency), "box" '
@@ -2110,6 +2154,7 @@ PROMPT;
         'map' => ['a geography topic', 'the map (kind "map")'],
         'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
+        'music' => ['a music test', 'the notes on a stave, the marked piano keys or the guitar chord the question is about (kind "music")'],
     ];
 
     /**
@@ -3130,7 +3175,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3178,6 +3223,7 @@ PROMPT;
                 'series' => $kind === 'chart' ? array_map(fn ($sr) => ['label' => $sr['label'] ?? '', 'values' => $sr['values']], $figure['series']) : [],
             ],
             'stats' => self::statsForModel($kind === 'stats' ? $figure : null),
+            'music' => self::musicForModel($kind === 'music' ? $figure : null),
             'fraction' => [
                 'shape' => $kind === 'fraction' ? $figure['shape'] : 'none',
                 'parts' => $kind === 'fraction' ? (int) $figure['parts'] : 0,
@@ -3204,6 +3250,80 @@ PROMPT;
             ],
             'alt' => (string) ($figure['alt'] ?? ''),
         ];
+    }
+
+    /**
+     * A stored music figure in the model's shape (FIGURE_SCHEMA "music"); a
+     * figure of another kind fills it with its "unused" values.
+     *
+     * @return array<string, mixed>
+     */
+    private static function musicForModel(?array $f): array
+    {
+        $st = $f['stave'] ?? [];
+        $pn = $f['piano'] ?? [];
+        $g = $f['guitar'] ?? [];
+
+        return [
+            'view' => $f['view'] ?? 'none',
+            'names' => ($f['names'] ?? null) === 'letters' ? 'letters' : 'solfege',
+            'clef' => ($st['clef'] ?? null) === 'bass' ? 'bass' : 'treble',
+            'key' => (int) ($st['key'] ?? 0),
+            'time' => $st['time'] ?? 'none',
+            'notes' => MusicMath::tokensFromItems($st['items'] ?? []),
+            'names_under' => ($st['labels'] ?? null) === 'all',
+            'piano_from' => (string) ($pn['from'] ?? ''),
+            'piano_octaves' => (int) ($pn['octaves'] ?? 0),
+            'piano_marked' => $pn['marked'] ?? [],
+            'piano_labels' => $pn['labels'] ?? 'none',
+            'guitar_view' => ($g['view'] ?? null) === 'neck' ? 'neck' : 'box',
+            'guitar_start' => (int) ($g['start'] ?? 0),
+            'guitar_frets' => (int) ($g['frets'] ?? 0),
+            'guitar_marks' => array_map(fn ($m) => $m['s'].':'.$m['f'].(isset($m['label']) ? ':'.$m['label'] : ''), $g['marks'] ?? []),
+            'guitar_open' => $g['open'] ?? [],
+            'guitar_muted' => $g['muted'] ?? [],
+        ];
+    }
+
+    /**
+     * The model's music figure in the stored shape (FigureSpec::music cleans
+     * it): only the view it chose, with the stave's notes read from tokens.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function musicFrom(array $figure): ?array
+    {
+        $m = is_array($figure['music'] ?? null) ? $figure['music'] : [];
+        $view = $m['view'] ?? 'none';
+        $out = ['kind' => 'music', 'view' => $view, 'names' => $m['names'] ?? null, 'alt' => $figure['alt'] ?? null];
+        if ($view === 'stave') {
+            $items = MusicMath::itemsFromTokens(is_array($m['notes'] ?? null) ? $m['notes'] : []);
+            // An empty stave shows nothing the question is about (its notes only in the words): no figure.
+            if (! array_filter($items, fn ($it) => in_array($it['t'], ['note', 'slot'], true))) {
+                return null;
+            }
+            $out['stave'] = [
+                'clef' => $m['clef'] ?? 'treble',
+                'key' => $m['key'] ?? 0,
+                'time' => ($m['time'] ?? 'none') === 'none' ? null : $m['time'],
+                'items' => $items,
+                'labels' => ! empty($m['names_under']) ? 'all' : null,
+            ];
+        } elseif ($view === 'piano') {
+            $out['piano'] = ['from' => $m['piano_from'] ?? 'C4', 'octaves' => $m['piano_octaves'] ?? 1, 'marked' => $m['piano_marked'] ?? [], 'labels' => $m['piano_labels'] ?? null];
+        } elseif ($view === 'guitar') {
+            $marks = [];
+            foreach ((array) ($m['guitar_marks'] ?? []) as $sf) {
+                if (is_string($sf) && preg_match('/^([1-6]):(\d{1,2})(?::(.{1,3}))?$/u', trim($sf), $x)) {
+                    $marks[] = ['s' => (int) $x[1], 'f' => (int) $x[2]] + (isset($x[3]) && $x[3] !== '' ? ['label' => $x[3]] : []);
+                }
+            }
+            $out['guitar'] = ['view' => $m['guitar_view'] ?? 'box', 'start' => $m['guitar_start'] ?? 0, 'frets' => ($m['guitar_frets'] ?? 0) ?: 4, 'marks' => $marks, 'open' => $m['guitar_open'] ?? [], 'muted' => $m['guitar_muted'] ?? []];
+        } else {
+            return null;
+        }
+
+        return FigureSpec::clean($out);
     }
 
     /**
@@ -3254,6 +3374,7 @@ PROMPT;
                 'alt' => $figure['alt'] ?? null,
             ]),
             'stats' => self::statsFrom($figure),
+            'music' => self::musicFrom($figure),
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',

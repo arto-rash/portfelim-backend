@@ -40,9 +40,14 @@ final class FigureIntent
         'map' => '/(*UCP)\bmaterik|\bokean|\bolke|\bcay(lar|i)?\b|\brelyef|\biqlim qursag|\bxerite|\bdag silsile|\bovalig|\byayla|\biqtisadi rayon'
             .'|материк|океан|рельеф|климатическ|\bкарт[аеуы]|\bрек[аиу]\b|горн|равнин'
             .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
+        // Notes, the stave, keys, intervals, chords, the piano and the guitar. Only looked for in a music
+        // test (area "music"), so "not", "key" or "rest" elsewhere never draw a stave.
+        'music' => '/(*UCP)\bnot(\w{1,7})?\b|\bnota|\bnot yazis|\bnot xett|\bacar|\binterval|\bakkord|\btonalliq|\bolcu\b|\bxana olcu|\bpauza|\bdiyez|\bbemol|\bbekar|\bqamma|\bmajor|\bminor|\buscses|\bfortepiano|\bpiano|\bklavis|\bdiller(i|e)?\b|\bgitara|\blad(lar|i|da)?\b|\bsolfec|\btakt|\bmugam|\bsur\b|\bsegah|\bbayati|\bcahargah'
+            .'|\bнот|\bключ|интервал|аккорд|тональност|\bразмер|\bпауз|\bдиез|\bбемол|\bбекар|\bгамм|мажор|минор|трезвучи|фортепиано|клавиш|гитар|\bлад|\bтакт|сольфедж'
+            .'|\bnotes?\b|\bclef|\binterval|\bchord|\bkey signature|\btime signature|\brests?\b|\bsharps?\b|\bflats?\b|\bscales?\b|\bmajor\b|\bminor\b|\btriad|\bpiano|\bkeyboard|\bguitar|\bfrets?\b|\bstaff|\bstave|\bbars?\b|\bmeasures?\b/u',
     ];
 
-    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2];
+    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6];
 
     /**
      * Fractions as the early grades teach them: a part of a whole, shown as a
@@ -107,6 +112,7 @@ final class FigureIntent
             'math' => ['geometry', 'solids', 'graphs', 'statistics'],
             'physics' => ['physics', 'graphs', 'solids'],
             'geography' => ['map'],
+            'music' => ['music'],
             default => ['geometry', 'solids', 'graphs', 'statistics', 'physics', 'map'],
         };
         $best = null;
@@ -124,6 +130,8 @@ final class FigureIntent
         return match ($area) {
             'physics' => ['kind' => 'physics', 'share' => 0.25],
             'geography' => ['kind' => 'map', 'share' => 0.2],
+            // A music test is about what is written on the stave or played: most questions show it.
+            'music' => ['kind' => 'music', 'share' => self::SHARE['music']],
             default => self::NONE, // algebra, arithmetic: text
         };
     }
@@ -164,7 +172,7 @@ final class FigureIntent
         $concrete = preg_match('/\d/', $plain) === 1
             || preg_match('/\b[A-Z]{2,4}\b|\b[A-Z]\s*[A-Z]\s*=/u', $plain) === 1;
 
-        return preg_match(self::TERMS[$kind], $folded) === 1 && ($concrete || $kind === 'map');
+        return preg_match(self::TERMS[$kind], $folded) === 1 && ($concrete || $kind === 'map' || $kind === 'music');
     }
 
     /** Whether the test is about programming (a language, code, algorithms) rather than school maths. */
@@ -214,6 +222,7 @@ final class FigureIntent
             $kind === 'chart' => preg_match(self::DATA, $text) === 1,
             $kind === 'stats' => preg_match(self::TERMS['statistics'], $text) === 1 || preg_match(self::DATA, $text) === 1,
             $kind === 'map' => preg_match(self::TERMS['map'], $text) === 1,
+            $kind === 'music' => preg_match(self::TERMS['music'], $text) === 1,
             $kind === 'solid' => preg_match(self::TERMS['solids'], $text) === 1,
             $kind === 'fraction' => preg_match(self::FRACTIONS, $text) === 1 || preg_match(self::SHADED, $text) === 1 || preg_match('/(*UCP)\bhisse|\bчаст|\bpart/u', $text) === 1,
             default => true, // graphs, shapes and constructions: the writer's call
@@ -259,8 +268,12 @@ final class FigureIntent
         if (preg_match('/biolog|биолог|subj science|heyat bilgisi|tebiet|окружающ|\bscience\b/u', $s)) {
             return 'picture';
         }
-        if (preg_match('/edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|\brus\b|azlang|azlit|russian|tarix|histor|истор|kimya|chemi|хими|informat|информат|musiqi|music/u', $s)) {
+        if (preg_match('/edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|\brus\b|azlang|azlit|russian|tarix|histor|истор|kimya|chemi|хими|informat|информат/u', $s)) {
             return null;
+        }
+        // Music: the stave, the piano, the guitar — drawn.
+        if (self::area($subject) === 'music') {
+            return 'figures';
         }
         $area = self::area($subject);
         if ($area === 'open' && $about !== '' && preg_match(self::LIVING, $about)) {
@@ -308,7 +321,7 @@ final class FigureIntent
         return null;
     }
 
-    /** "math", "physics", "geography", "open" (no or an unknown subject) or "other" (nothing drawn). */
+    /** "math", "physics", "geography", "music", "open" (no or an unknown subject) or "other" (nothing drawn). */
     private static function area(?string $subject): string
     {
         $s = self::fold((string) $subject);
@@ -323,6 +336,9 @@ final class FigureIntent
         }
         if (preg_match('/cograf|geogra|географ/u', $s)) {
             return 'geography';
+        }
+        if (preg_match('/musiqi|\bmusic|музык|subj music/u', $s)) {
+            return 'music';
         }
         if (preg_match('/tarix|histor|истор|edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|rus|kimya|chemi|хими|biolog|биолог|informatik|informat|информат|musiqi|music|муз|incesenet|\bart\b/u', $s)) {
             return 'other';

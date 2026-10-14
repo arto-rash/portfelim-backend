@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -140,6 +140,7 @@ final class FigureSpec
             'map' => self::map($figure),
             'fraction' => self::fraction($figure),
             'stats' => self::stats($figure),
+            'music' => self::music($figure),
         };
         if ($clean === null) {
             return null;
@@ -658,6 +659,93 @@ final class FigureSpec
         }
 
         return ['shape' => ($f['shape'] ?? null) === 'circle' ? 'circle' : 'bar', 'parts' => $parts, 'shaded' => $shaded] + ($wholes > 1 ? ['wholes' => $wholes] : []);
+    }
+
+    /**
+     * Music (frontend lib/figures/music.ts): a stave, a piano or a guitar,
+     * whichever `view` shows; the other views' work is kept for when the
+     * teacher switches back. Pitches are respelled the standard way ("f#4" →
+     * "F#4"); anything that is not a pitch, a value or a place is dropped.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function music(array $f): ?array
+    {
+        $view = in_array($f['view'] ?? null, ['stave', 'piano', 'guitar'], true) ? $f['view'] : null;
+        if ($view === null) {
+            return null;
+        }
+        $out = ['view' => $view];
+        if (($f['names'] ?? null) === 'letters') {
+            $out['names'] = 'letters';
+        }
+        if (in_array($f['lang'] ?? null, ['ru', 'en'], true)) {
+            $out['lang'] = $f['lang'];
+        }
+        $int = fn ($v, int $lo, int $hi) => is_numeric($v) ? max($lo, min($hi, (int) round((float) $v))) : null;
+        $pitch = function ($p) {
+            $n = MusicMath::normalize($p);
+            // Within a piano's reach.
+            return $n !== null && MusicMath::midi(MusicMath::parse($n)) >= 21 && MusicMath::midi(MusicMath::parse($n)) <= 108 ? $n : null;
+        };
+
+        if (is_array($f['stave'] ?? null)) {
+            $st = $f['stave'];
+            $items = [];
+            foreach (array_slice(self::list($st['items'] ?? []), 0, 32) as $it) {
+                $t = is_array($it) ? ($it['t'] ?? null) : null;
+                $d = in_array($it['d'] ?? null, MusicMath::DURATIONS, true) ? $it['d'] : null;
+                if ($t === 'note') {
+                    $p = array_values(array_unique(array_filter(array_map($pitch, array_slice(self::list($it['p'] ?? []), 0, 4)))));
+                    if ($p === [] || $d === null) {
+                        continue;
+                    }
+                    $label = self::text($it['label'] ?? null, 6);
+                    $items[] = ['t' => 'note', 'p' => $p, 'd' => $d] + (! empty($it['dot']) ? ['dot' => true] : []) + ($label !== null ? ['label' => $label] : []);
+                } elseif ($t === 'rest' && $d !== null) {
+                    $items[] = ['t' => 'rest', 'd' => $d] + (! empty($it['dot']) ? ['dot' => true] : []);
+                } elseif ($t === 'bar' || $t === 'slot') {
+                    $items[] = ['t' => $t];
+                }
+            }
+            $time = in_array($st['time'] ?? null, MusicMath::TIMES, true) ? $st['time'] : null;
+            $out['stave'] = ['clef' => ($st['clef'] ?? null) === 'bass' ? 'bass' : 'treble', 'key' => $int($st['key'] ?? 0, -7, 7) ?? 0]
+                + ($time !== null ? ['time' => $time] : [])
+                + ['items' => $items]
+                + (($st['labels'] ?? null) === 'all' ? ['labels' => 'all'] : []);
+        }
+        if (is_array($f['piano'] ?? null)) {
+            $pn = $f['piano'];
+            $from = MusicMath::parse($pitch($pn['from'] ?? null) ?? 'C4');
+            $marked = array_values(array_unique(array_filter(array_map($pitch, array_slice(self::list($pn['marked'] ?? []), 0, 24)))));
+            $out['piano'] = ['from' => MusicMath::format(['step' => $from['step'], 'alter' => 0, 'octave' => $from['octave']]), 'octaves' => $int($pn['octaves'] ?? 1, 1, 3) ?? 1, 'marked' => $marked]
+                + (in_array($pn['labels'] ?? null, ['marked', 'all'], true) ? ['labels' => $pn['labels']] : []);
+        }
+        if (is_array($f['guitar'] ?? null)) {
+            $g = $f['guitar'];
+            $neck = ($g['view'] ?? null) === 'neck';
+            $marks = [];
+            foreach (array_slice(self::list($g['marks'] ?? []), 0, 12) as $m) {
+                $sNo = is_array($m) ? $int($m['s'] ?? null, 0, 7) : null;
+                $fNo = is_array($m) ? $int($m['f'] ?? null, -1, 25) : null;
+                if ($sNo === null || $sNo < 1 || $sNo > 6 || $fNo === null || $fNo < 1 || $fNo > 24) {
+                    continue;
+                }
+                $label = self::text($m['label'] ?? null, 3);
+                $marks[] = ['s' => $sNo, 'f' => $fNo] + ($label !== null ? ['label' => $label] : []);
+            }
+            $strings = fn ($v) => array_values(array_unique(array_filter(array_map(fn ($x) => $int($x, 0, 7), self::list($v)), fn ($x) => $x !== null && $x >= 1 && $x <= 6)));
+            $out['guitar'] = ['view' => $neck ? 'neck' : 'box', 'start' => $int($g['start'] ?? 0, 0, 15) ?? 0, 'frets' => $int($g['frets'] ?? ($neck ? 12 : 4), 3, 12) ?? 4, 'marks' => $marks]
+                + (($open = $strings($g['open'] ?? [])) !== [] ? ['open' => $open] : [])
+                + (($muted = $strings($g['muted'] ?? [])) !== [] ? ['muted' => $muted] : []);
+            $b = $g['barre'] ?? null;
+            if (is_array($b) && ($bf = $int($b['f'] ?? null, 1, 24)) !== null) {
+                $out['guitar']['barre'] = ['f' => $bf, 'from' => $int($b['from'] ?? 6, 1, 6) ?? 6, 'to' => $int($b['to'] ?? 1, 1, 6) ?? 1];
+            }
+        }
+
+        // The view shown must have something to draw on.
+        return isset($out[$view]) ? $out : null;
     }
 
     /**

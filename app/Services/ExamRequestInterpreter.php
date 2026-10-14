@@ -40,6 +40,7 @@ final class ExamRequestInterpreter
         'subj_geography' => 'Geography – "coğrafiya", "география"',
         'subj_informatics' => 'Informatics / computer science / programming – "informatika", "информатика"',
         'subj_science' => 'Primary-school science – "həyat bilgisi", "təbiət", "окружающий мир"',
+        'subj_music' => 'Music – "musiqi", "solfecio", "musiqi nəzəriyyəsi", "музыка", "сольфеджио", "music"',
     ];
 
     /** The values the frontend's language list sends (lib/examLanguages.ts). */
@@ -76,6 +77,7 @@ final class ExamRequestInterpreter
         'subj_english' => ['az' => 'Present Simple', 'ru' => 'Present Simple', 'en' => 'Present Simple'],
         'subj_russian' => ['az' => 'Существительное', 'ru' => 'Существительное', 'en' => 'Nouns'],
         'subj_science' => ['az' => 'Bitkilər', 'ru' => 'Растения', 'en' => 'Plants'],
+        'subj_music' => ['az' => 'İntervallar', 'ru' => 'Интервалы', 'en' => 'Intervals'],
     ];
 
     private const UI_LANGUAGE = ['az' => 'Azerbaijani', 'ru' => 'Russian', 'en' => 'English'];
