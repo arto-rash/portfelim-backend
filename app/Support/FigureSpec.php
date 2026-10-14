@@ -95,9 +95,9 @@ final class FigureSpec
     private const MAX_FUNCTIONS = 5;
 
     /** A curve's line and colour as the teacher chose them (lib/figures/svg.ts LINE_DASHES, CURVE_COLORS). */
-    private const LINES = ['solid', 'dashed', 'dotted'];
+    private const LINES = ['solid', 'dashed', 'dotted', 'dashdot'];
 
-    private const CURVE_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'black'];
+    private const CURVE_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'teal', 'gray', 'yellow', 'black'];
 
     private const MAX_SEGMENT_POINTS = 20;
 
@@ -213,7 +213,9 @@ final class FigureSpec
             if (count($points) === self::MAX_POINTS) {
                 break;
             }
-            $points[] = array_filter(['x' => $x, 'y' => $y, 'label' => self::text($p['label'] ?? null, 20)], fn ($v) => $v !== null);
+            $points[] = array_filter(['x' => $x, 'y' => $y, 'label' => self::text($p['label'] ?? null, 20),
+                'color' => in_array($p['color'] ?? null, self::CURVE_COLORS, true) ? $p['color'] : null,
+                'marker' => in_array($p['marker'] ?? null, self::LOOK_MARKERS, true) && $p['marker'] !== 'none' ? $p['marker'] : null], fn ($v) => $v !== null);
         }
 
         // Asymptotes and other straight guides: x = a (vertical) or y = b.

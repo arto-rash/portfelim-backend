@@ -294,4 +294,13 @@ class StatsFigureTest extends TestCase
         $this->assertSame([[1, 2], [2, 3]], $plain['xy'], 'an old scatter is unchanged');
         $this->assertArrayNotHasKey('look', $plain);
     }
+
+    public function test_graph_curves_and_points_keep_their_looks(): void
+    {
+        $g = FigureSpec::clean(['kind' => 'graph', 'functions' => [['expr' => 'x^2', 'color' => 'teal', 'line' => 'dashdot']], 'points' => [['x' => 1, 'y' => 1, 'color' => 'red', 'marker' => 'star'], ['x' => 2, 'y' => 4, 'marker' => 'none']]]);
+        $this->assertSame('teal', $g['functions'][0]['color']);
+        $this->assertSame('dashdot', $g['functions'][0]['line']);
+        $this->assertSame(['x' => 1, 'y' => 1, 'color' => 'red', 'marker' => 'star'], $g['points'][0]);
+        $this->assertSame(['x' => 2, 'y' => 4], $g['points'][1], 'a point is never invisible');
+    }
 }
