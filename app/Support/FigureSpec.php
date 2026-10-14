@@ -41,9 +41,14 @@ final class FigureSpec
 
     public const STATS_STRENGTHS = ['weak', 'medium', 'strong'];
 
-    public const STATS_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'gray', 'yellow', 'teal'];
+    /** An element's look (frontend lib/figures/look.ts): colour, marker, line, fill pattern. */
+    public const STATS_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'teal', 'gray', 'yellow', 'black'];
 
-    public const STATS_PATTERNS = ['plain', 'diagonal', 'back', 'horizontal', 'vertical', 'cross', 'dots', 'dashed'];
+    public const STATS_PATTERNS = ['solid', 'plain', 'diagonal', 'back', 'horizontal', 'vertical', 'cross', 'dots', 'dashed'];
+
+    public const LOOK_MARKERS = ['none', 'circle', 'triangle', 'square', 'diamond', 'cross', 'star'];
+
+    public const LOOK_LINES = ['none', 'solid', 'dashed', 'dotted', 'dashdot'];
 
     public const STATS_SHAPES = ['left', 'right', 'symmetric', 'bimodal', 'uniform'];
 
@@ -389,7 +394,7 @@ final class FigureSpec
             if (array_filter($values, fn ($v) => $v !== null) === []) {
                 continue;
             }
-            $series[] = array_filter(['label' => self::text($sr['label'] ?? null, 30), 'values' => $values], fn ($v) => $v !== null);
+            $series[] = array_filter(['label' => self::text($sr['label'] ?? null, 30), 'values' => $values, 'look' => self::look($sr['look'] ?? null)], fn ($v) => $v !== null);
         }
         if ($series === []) {
             return null;
@@ -401,6 +406,7 @@ final class FigureSpec
             'series' => $series,
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             'ylabel' => self::text($f['ylabel'] ?? null, 30),
+            'show' => (($f['show']['values'] ?? false) === true) ? ['values' => true] : null,
         ], fn ($v) => $v !== null);
     }
 
@@ -470,7 +476,7 @@ final class FigureSpec
                     $op = $od === 'normal'
                         ? array_filter(['mu' => $num($o['mu'] ?? null), 'sigma' => ($s = $num($o['sigma'] ?? null)) !== null && $s > 0 ? $s : null], fn ($v) => $v !== null)
                         : array_filter(self::distParams($od, $o, $num, false), fn ($v) => $v !== null);
-                    $overlay[] = ['dist' => $od] + $op;
+                    $overlay[] = ['dist' => $od] + $op + array_filter(['look' => self::look($o['look'] ?? null)]);
                 }
                 if ($overlay !== []) {
                     $out['overlay'] = $overlay;
@@ -482,7 +488,7 @@ final class FigureSpec
             foreach (array_slice(self::list($f['groups'] ?? []), 0, 4) as $g) {
                 $values = is_array($g) ? $nums($g['data'] ?? [], 200) : [];
                 if ($values !== []) {
-                    $groups[] = array_filter(['label' => self::text($g['label'] ?? null, 30), 'data' => $values], fn ($v) => $v !== null);
+                    $groups[] = array_filter(['label' => self::text($g['label'] ?? null, 30), 'data' => $values, 'look' => self::look($g['look'] ?? null)], fn ($v) => $v !== null);
                 }
             }
             $freq = is_array($f['freq'] ?? null) ? $f['freq'] : null;
@@ -506,13 +512,28 @@ final class FigureSpec
                 }
             }
 
+            // Scatter groups: each its own points and look.
+            $series = [];
+            foreach (array_slice(self::list($f['series'] ?? []), 0, 4) as $sr) {
+                $points = [];
+                foreach (array_slice(self::list(is_array($sr) ? ($sr['points'] ?? []) : []), 0, 60) as $pt) {
+                    [$x, $y] = is_array($pt) ? [$num($pt[0] ?? $pt['x'] ?? null), $num($pt[1] ?? $pt['y'] ?? null)] : [null, null];
+                    if ($x !== null && $y !== null) {
+                        $points[] = [$x, $y];
+                    }
+                }
+                if ($points !== []) {
+                    $series[] = array_filter(['label' => self::text($sr['label'] ?? null, 30), 'points' => $points, 'look' => self::look($sr['look'] ?? null)], fn ($v) => $v !== null);
+                }
+            }
+
             $has = match ($plot) {
                 'histogram', 'polygon', 'ogive' => ($counts !== [] && $width !== null && $width > 0) || $data !== [],
                 'box' => $groups !== [] || $data !== [],
                 'dot' => $data !== [] || $cats !== [],
                 'stem' => $data !== [],
                 'pie' => array_sum(array_column($cats, 'value')) > 0,
-                'scatter' => count($xy) >= 2,
+                'scatter' => count($xy) >= 2 || count(array_merge(...array_column($series, 'points') ?: [[]])) >= 2,
             };
             if (! $has) {
                 return null;
@@ -524,7 +545,11 @@ final class FigureSpec
             } elseif (in_array($plot, ['pie', 'dot'], true) && $cats !== [] && ($plot === 'pie' || $data === [])) {
                 $out['cats'] = $cats;
             } elseif ($plot === 'scatter') {
-                $out['xy'] = $xy;
+                if ($series !== []) {
+                    $out['series'] = $series;
+                } else {
+                    $out['xy'] = $xy;
+                }
             } else {
                 $out['data'] = $data;
             }
@@ -538,11 +563,29 @@ final class FigureSpec
         }
 
         return $out + array_filter([
+            'look' => self::look($f['look'] ?? null),
+            'trendLook' => $plot === 'scatter' ? self::look($f['trendLook'] ?? null) : null,
             'show' => $show === [] ? null : $show,
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
             // A curve has no y axis to name.
             'ylabel' => $plot === 'dist' ? null : self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null);
+    }
+
+    /** A look with only known values, or null when nothing in it is known. */
+    public static function look(mixed $l): ?array
+    {
+        if (! is_array($l)) {
+            return null;
+        }
+        $out = array_filter([
+            'color' => in_array($l['color'] ?? null, self::STATS_COLORS, true) ? $l['color'] : null,
+            'marker' => in_array($l['marker'] ?? null, self::LOOK_MARKERS, true) ? $l['marker'] : null,
+            'line' => in_array($l['line'] ?? null, self::LOOK_LINES, true) ? $l['line'] : null,
+            'pattern' => in_array($l['pattern'] ?? null, self::STATS_PATTERNS, true) ? $l['pattern'] : null,
+        ], fn ($v) => $v !== null);
+
+        return $out === [] ? null : $out;
     }
 
     /**

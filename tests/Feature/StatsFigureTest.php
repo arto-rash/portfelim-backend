@@ -271,4 +271,27 @@ class StatsFigureTest extends TestCase
         $this->assertSame(['label' => 'B', 'value' => 5], $pie['cats'][1], 'unknown looks are dropped');
         $this->assertSame(['values' => true, 'degrees' => true], $pie['show']);
     }
+
+    public function test_looks_are_kept_on_every_element_and_unknown_ones_dropped(): void
+    {
+        $scatter = FigureSpec::clean(['kind' => 'stats', 'plot' => 'scatter', 'trendLook' => ['line' => 'dotted'], 'show' => ['trend'],
+            'series' => [['label' => '9A', 'points' => [[1, 2], [2, 3]], 'look' => ['color' => 'red', 'marker' => 'triangle', 'line' => 'dashed', 'size' => 9]], ['points' => [[1, 4]], 'look' => ['marker' => 'heart']]]]);
+        $this->assertSame(['color' => 'red', 'marker' => 'triangle', 'line' => 'dashed'], $scatter['series'][0]['look']);
+        $this->assertArrayNotHasKey('look', $scatter['series'][1], 'an unknown marker is dropped');
+        $this->assertSame(['line' => 'dotted'], $scatter['trendLook']);
+        $this->assertArrayNotHasKey('xy', $scatter);
+
+        $chart = FigureSpec::clean(['kind' => 'chart', 'chart' => 'bar', 'categories' => ['A', 'B'], 'show' => ['values' => true],
+            'series' => [['label' => 'x', 'values' => [1, 2], 'look' => ['color' => 'teal', 'pattern' => 'dots']]]]);
+        $this->assertSame(['color' => 'teal', 'pattern' => 'dots'], $chart['series'][0]['look']);
+        $this->assertSame(['values' => true], $chart['show']);
+
+        $box = FigureSpec::clean(['kind' => 'stats', 'plot' => 'box', 'look' => ['color' => 'green'], 'groups' => [['label' => 'A', 'data' => [1, 2, 3], 'look' => ['pattern' => 'solid']]]]);
+        $this->assertSame(['pattern' => 'solid'], $box['groups'][0]['look']);
+        $this->assertSame(['color' => 'green'], $box['look']);
+
+        $plain = FigureSpec::clean(['kind' => 'stats', 'plot' => 'scatter', 'xy' => [[1, 2], [2, 3]]]);
+        $this->assertSame([[1, 2], [2, 3]], $plain['xy'], 'an old scatter is unchanged');
+        $this->assertArrayNotHasKey('look', $plain);
+    }
 }
