@@ -303,4 +303,18 @@ class StatsFigureTest extends TestCase
         $this->assertSame(['x' => 1, 'y' => 1, 'color' => 'red', 'marker' => 'star'], $g['points'][0]);
         $this->assertSame(['x' => 2, 'y' => 4], $g['points'][1], 'a point is never invisible');
     }
+
+    public function test_physics_forces_keep_their_colour_and_the_body_its_fill(): void
+    {
+        $fig = FigureSpec::clean(['kind' => 'construction', 'objects' => [
+            ['id' => 'A', 'type' => 'point', 'x' => 0, 'y' => 0],
+            ['id' => 'f1', 'type' => 'vector', 'refs' => ['A'], 'x' => 0, 'y' => -2, 'label' => 'mg', 'style' => ['color' => 'red']],
+            ['id' => 'f2', 'type' => 'vector', 'refs' => ['A'], 'x' => 1, 'y' => 0, 'style' => ['color' => 'neon']],
+        ], 'scene' => ['scene' => 'floor', 'body_fill' => 'yellow', 'forces' => [['label' => 'mg', 'direction' => 'down', 'color' => 'red'], ['label' => 'F', 'direction' => 'right', 'color' => 'neon']]]]);
+        $this->assertSame(['color' => 'red'], $fig['objects'][1]['style']);
+        $this->assertArrayNotHasKey('style', $fig['objects'][2], 'an unknown colour is dropped');
+        $this->assertSame('red', $fig['scene']['forces'][0]['color']);
+        $this->assertArrayNotHasKey('color', $fig['scene']['forces'][1]);
+        $this->assertSame('yellow', $fig['scene']['body_fill']);
+    }
 }

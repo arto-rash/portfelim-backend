@@ -46,7 +46,8 @@ final class PhysicsScene
         foreach (array_slice(is_array($p['forces'] ?? null) ? array_values($p['forces']) : [], 0, 6) as $f) {
             if (is_array($f) && in_array($f['direction'] ?? null, self::DIRECTIONS, true)) {
                 $angle = is_numeric($f['angle'] ?? null) ? round(fmod(fmod((float) $f['angle'], 360) + 360, 360), 3) : null;
-                $forces[] = array_filter(['label' => mb_substr(self::text($f['label'] ?? ''), 0, 20), 'direction' => $f['direction'], 'size' => $num($f['size'] ?? null, 0.6, 5), 'angle' => $angle], fn ($v) => $v !== null && $v !== '');
+                $forces[] = array_filter(['label' => mb_substr(self::text($f['label'] ?? ''), 0, 20), 'direction' => $f['direction'], 'size' => $num($f['size'] ?? null, 0.6, 5), 'angle' => $angle,
+                    'color' => in_array($f['color'] ?? null, FigureSpec::STATS_COLORS, true) ? $f['color'] : null], fn ($v) => $v !== null && $v !== '');
             }
         }
 
@@ -55,6 +56,7 @@ final class PhysicsScene
             'angle' => $num($p['angle'] ?? null, 5, 70),
             'angle_label' => mb_substr(self::text($p['angle_label'] ?? ''), 0, 20) ?: null,
             'body_label' => mb_substr(self::text($p['body_label'] ?? ''), 0, 20) ?: null,
+            'body_fill' => in_array($p['body_fill'] ?? null, ['blue', 'green', 'yellow', 'red', 'purple', 'gray', 'none'], true) ? $p['body_fill'] : null,
             'position' => is_numeric($p['position'] ?? null) ? round(max(0.1, min(0.9, (float) $p['position'])), 3) : null,
             'forces' => $forces ?: null,
             'lens' => in_array($p['lens'] ?? null, ['converging', 'diverging'], true) ? $p['lens'] : null,

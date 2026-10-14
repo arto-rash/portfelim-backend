@@ -344,6 +344,7 @@ final class FigureSpec
                 'arrow' => ($o['style']['arrow'] ?? false) === true ? true : null,
                 'fill' => self::fill($o['style']['fill'] ?? null),
                 'measure' => ($o['style']['measure'] ?? false) === true ? true : null,
+                'color' => in_array($o['style']['color'] ?? null, self::STATS_COLORS, true) ? $o['style']['color'] : null,
             ]) : [];
 
             $ids[$id] = true;
