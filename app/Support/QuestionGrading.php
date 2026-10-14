@@ -195,7 +195,15 @@ class QuestionGrading
         // "y = 5" for a key of "x = 5".
         $bare = fn (string $s) => preg_replace('/^[a-zα-ω]=(?=.)/u', '', $s) ?? $s;
 
-        return $g === $a || $bare($g) === $a || $g === $bare($a);
+        if ($g === $a || $bare($g) === $a || $g === $bare($a)) {
+            return true;
+        }
+
+        // A matrix: the key in LaTeX or [[…]], typed as [[1,2],[3,4]],
+        // "1 2; 3 4" or row by row — equal cell by cell (1/2 = 0,5).
+        $key = MatrixMath::parse($accepted);
+
+        return $key !== null && MatrixMath::parse($given) === $key;
     }
 
     /**

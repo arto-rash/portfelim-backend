@@ -45,6 +45,9 @@ final class MathImages
      */
     private const MAX_HEIGHT_PX = 64.0;
 
+    /** A matrix keeps its own size up to this (5×5 is about 113 px): shrunk to 64 px a 4×4 was hard to read. */
+    private const MAX_MATRIX_HEIGHT_PX = 130.0;
+
     /** The widest: less than a column (PDF ~700 px, Word ~600 px) after "A. " and an indent. */
     public const MAX_WIDTH_PX = 540.0;
 
@@ -187,7 +190,8 @@ final class MathImages
     private static function tag(array $image, string $latex): string
     {
         [$png, $w, $h] = $image;
-        $scale = min(1.0, self::MAX_HEIGHT_PX / $h, self::MAX_WIDTH_PX / $w);
+        $tallest = preg_match('/\\\\begin\{(?:[pbvBV]?matrix|array)\}/', $latex) ? self::MAX_MATRIX_HEIGHT_PX : self::MAX_HEIGHT_PX;
+        $scale = min(1.0, $tallest / $h, self::MAX_WIDTH_PX / $w);
         $w = round($w * $scale, 1);
         $h = round($h * $scale, 1);
 

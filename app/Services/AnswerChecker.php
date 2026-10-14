@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\MatrixMath;
 use App\Support\StatsMath;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -61,6 +62,14 @@ class AnswerChecker
             // A statistics question's key against the number its own data gives.
             if (($q['figure']['kind'] ?? null) === 'stats' || (empty($q['figure']) && StatsMath::dataIn((string) ($q['prompt'] ?? '')) !== null)) {
                 $questions[$i] = $q = $this->checkStats($q, $note);
+                if ($note !== null) {
+                    $stats['fixed']++;
+                    $explain[$i] = $note;
+                }
+            }
+            // A matrix question's key against the value computed from its matrices.
+            if (str_contains((string) ($q['prompt'] ?? ''), '\\begin{')) {
+                $questions[$i] = $q = $this->checkMatrix($q, $note);
                 if ($note !== null) {
                     $stats['fixed']++;
                     $explain[$i] = $note;
@@ -228,16 +237,66 @@ class AnswerChecker
     }
 
     /**
+     * A matrix question (determinant, inverse, product, rank…) checked against
+     * the value computed from the matrices it writes. A key that disagrees
+     * moves to the one option that agrees; with none (or two) the question is
+     * marked to be replaced (meta.stats_wrong, the same path as statistics).
+     * A blank gets the computed value, in LaTeX and as [[…]] for typing.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkMatrix(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        if (! in_array($type, ['mcq', 'fill_blank'], true) || ($asked = MatrixMath::asked((string) ($q['prompt'] ?? ''))) === null) {
+            return $q;
+        }
+        $shown = $asked['kind'] === 'number' ? MatrixMath::format($asked['value']) : '$'.MatrixMath::latex($asked['value']).'$';
+        if (MatrixMath::equals((string) ($q['answer'] ?? ''), $asked) === true) {
+            $q['meta']['verified'] = 'calc';
+
+            return $q;
+        }
+        if ($type === 'fill_blank') {
+            $q['answer'] = $shown;
+            $q['meta']['accept'] = $asked['kind'] === 'number'
+                ? array_values(array_unique([$shown, str_replace('/', ':', $shown)]))
+                : [MatrixMath::brackets($asked['value'])];
+            $q = self::settled($q, 'calc');
+            $note = "Computed from the matrices, the answer is {$shown}.";
+            Log::info('answer check: matrix blank fixed');
+
+            return $q;
+        }
+        $options = array_values(array_map('strval', (array) ($q['options'] ?? [])));
+        $verdicts = array_map(fn ($o) => MatrixMath::equals($o, $asked), $options);
+        $hits = array_keys(array_filter($verdicts, fn ($v) => $v === true));
+        if (count($hits) === 1) {
+            $q['answer'] = $options[$hits[0]];
+            $q = self::settled($q, 'calc');
+            $note = 'Computed from the matrices, the right option is: '.$options[$hits[0]];
+            Log::info('answer check: matrix key fixed');
+        } elseif (count($hits) > 1 || ! in_array(null, $verdicts, true)) {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: matrix key wrong, no single option right', ['prompt' => mb_substr((string) $q['prompt'], 0, 80)]);
+        }
+
+        return $q;
+    }
+
+    /**
      * A key the data settled: marked fixed and verified, and any earlier
      * "check this key" note dropped, since the data has answered it.
      *
      * @param  array<string, mixed>  $q
      * @return array<string, mixed>
      */
-    private static function settled(array $q): array
+    private static function settled(array $q, string $how = 'stats'): array
     {
         $q['meta']['key_fixed'] = true;
-        $q['meta']['verified'] = 'stats';
+        $q['meta']['verified'] = $how;
         unset($q['meta']['check_key'], $q['meta']['key_suggestion'], $q['meta']['stats_wrong']);
 
         return $q;
@@ -634,7 +693,7 @@ class AnswerChecker
             if (isset($skip[$i])) {
                 continue;
             }
-            if (isset($explain[$i]) || in_array($q['meta']['verified'] ?? null, ['run', 'stats'], true)) {
+            if (isset($explain[$i]) || in_array($q['meta']['verified'] ?? null, ['run', 'stats', 'calc'], true)) {
                 if (! isset($explain[$i]) && self::badExplanation($q['explanation'] ?? null)) {
                     $explain[$i] = '';
                 }

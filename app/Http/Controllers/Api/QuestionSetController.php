@@ -722,7 +722,7 @@ class QuestionSetController extends Controller
             'questions.*.meta.accept' => ['nullable', 'array'],
             'questions.*.meta.accept.*' => ['string', 'max:500'],
             // The answer check's marks (AnswerChecker), kept through saves.
-            'questions.*.meta.verified' => ['nullable', 'in:run,stats'],
+            'questions.*.meta.verified' => ['nullable', 'in:run,stats,calc'],
             'questions.*.meta.stats_wrong' => ['nullable', 'boolean'],
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],

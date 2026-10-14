@@ -29,6 +29,28 @@ class OpenRouterService
      * The renderers highlight fenced blocks by their language and set inline
      * code in monospace, and keep both out of the maths handling.
      */
+    /**
+     * How matrices are written, so they render, print and are checked by
+     * computing (AnswerChecker::checkMatrix reads exactly these forms).
+     * Single-quoted: \\\\ in PHP is the \\ that ends a matrix row.
+     */
+    private const MATRIX_RULE = ' MATRICES: write a matrix as $\begin{pmatrix}1&2\\\\3&4\end{pmatrix}$ (cells apart by &, rows by \\\\), '
+        .'a determinant as $\begin{vmatrix}1&2\\\\3&4\end{vmatrix}$, and a system\'s augmented matrix as '
+        .'$\left[\begin{array}{cc|c}1&2&5\\\\3&4&6\end{array}\right]$. The whole matrix goes on one line inside one $...$. '
+        .'Name matrices with capital letters and write each one in the question (A = $\begin{pmatrix}…\end{pmatrix}$); '
+        .'never ask about a matrix the question does not write out. Use small integers (or simple fractions) so the work '
+        .'fits by hand: 2×2 or 3×3 at school, 4×4 only for a determinant with zeros in it. Each question asks ONE thing – '
+        .'a determinant, A+B, A−B, A·B, a transpose, an inverse, a rank, or a system solved by Cramer or Gauss – and an '
+        .'option or answer that is a matrix is written as a matrix in LaTeX, never as words.';
+
+    /** A test about matrices or determinants (az, ru, en). */
+    public static function isMatrixTopic(array $spec): bool
+    {
+        $t = ExamRequestInterpreter::fold(implode(' ', array_map('strval', array_filter([$spec['subject'] ?? null, $spec['topic'] ?? null, $spec['instructions'] ?? null]))));
+
+        return preg_match('/matris|matrix|matrices|матриц|determinant|определител|xetti cebr|linear algebra|линейн\w* алгебр/u', $t) === 1;
+    }
+
     private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): a question '
         .'that asks about code ("what does this code print?", "find the error", "what is x after…") MUST contain that '
         .'code in its own "prompt" – the student sees nothing else. Write code '
@@ -2281,6 +2303,9 @@ PROMPT;
             .'$z = \frac{y - \mu}{\sigma}$. Never write an index or power as plain text (write $y_i$ not '
             .'"yi", $x^2$ not "x2"). Keep each formula fully inside one $...$ – do NOT mix plain text with LaTeX '
             .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
+        if (self::isMatrixTopic($spec)) {
+            $mathRule .= self::MATRIX_RULE;
+        }
 
         $codeRule = self::CODE_RULE;
         if (FigureIntent::isProgramming($spec['subject'] ?? null, $spec['topic'] ?? null, $spec['instructions'] ?? null)) {

@@ -11,6 +11,7 @@ use App\Models\QuizSubmission;
 use App\Models\User;
 use App\Support\CodeLanguage;
 use App\Support\Credits;
+use App\Support\MatrixMath;
 use App\Support\QuestionGrading;
 use App\Support\QuizLayout;
 use Illuminate\Http\JsonResponse;
@@ -344,6 +345,8 @@ class PublicQuizController extends Controller
                 'left' => [],
                 'points' => $q->points,
                 'code_lang' => $codeLangs[$k] ?? null,
+                // A matrix to type: the box takes rows (the answer itself is never sent).
+                'matrix' => $q->type === Question::TYPE_FILL_BLANK && MatrixMath::parse((string) $q->answer) !== null,
             ];
 
             if ($q->type === Question::TYPE_MATCHING) {
