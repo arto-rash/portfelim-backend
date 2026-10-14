@@ -518,7 +518,7 @@ class OpenRouterService
         .'question gives α in "dist_params.level" (0.05, 0.01) and draws no shading: t and z are two-sided, χ² and F '
         .'the right tail – ask exactly that. "normal_overlay" true draws the normal approximation over a binomial, or '
         .'the normal curve over a t curve. Keep n ≤ 30 for bars. "show" lists what the drawing may write on itself – "values" (bar counts, a pie\'s degrees, '
-        .'r, each bar\'s probability), "percents", "quartiles", "mean" (also E(X)), "median", "mode", "sigma" (μ±kσ marks), "rule" (the 68–95–99.7 bands), '
+        .'r, each bar\'s probability, a pie slice\'s own number), "degrees" (a pie slice\'s angle), "percents", "quartiles", "mean" (also E(X)), "median", "mode", "sigma" (μ±kσ marks), "rule" (the 68–95–99.7 bands), '
         .'"area" (the shaded probability), "critical" (the critical values), "trend", "outliers", "polygon", "relative" – and NEVER contains what the question asks the student '
         .'to find. A question that asks the student to choose or build the right display ("which histogram shows this '
         .'table?") gives the data as a table in its text and draws no display: drawing it would be the answer. Name '

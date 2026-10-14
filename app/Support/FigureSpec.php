@@ -41,12 +41,16 @@ final class FigureSpec
 
     public const STATS_STRENGTHS = ['weak', 'medium', 'strong'];
 
+    public const STATS_COLORS = ['blue', 'red', 'green', 'purple', 'orange', 'gray', 'yellow', 'teal'];
+
+    public const STATS_PATTERNS = ['plain', 'diagonal', 'back', 'horizontal', 'vertical', 'cross', 'dots', 'dashed'];
+
     public const STATS_SHAPES = ['left', 'right', 'symmetric', 'bimodal', 'uniform'];
 
     public const STATS_SHADES = ['between', 'left', 'right', 'tails', 'points'];
 
     /** Numbers and marks a statistics figure may write on itself; each is off unless asked. */
-    public const STATS_SHOW = ['mean', 'median', 'mode', 'quartiles', 'sigma', 'rule', 'percents', 'values', 'trend', 'outliers', 'polygon', 'area', 'relative', 'critical'];
+    public const STATS_SHOW = ['mean', 'median', 'mode', 'quartiles', 'sigma', 'rule', 'percents', 'values', 'degrees', 'trend', 'outliers', 'polygon', 'area', 'relative', 'critical'];
 
     public const MAP_STYLES = ['political', 'blank', 'physical'];
 
@@ -488,7 +492,10 @@ final class FigureSpec
             foreach (array_slice(self::list($f['cats'] ?? []), 0, 12) as $c) {
                 $value = is_array($c) ? $num($c['value'] ?? null) : null;
                 if ($value !== null && $value >= 0) {
-                    $cats[] = ['label' => self::text($c['label'] ?? null, 30) ?? '', 'value' => $value];
+                    // A pie slice's own colour and pattern (lib/figures/stats.ts PIE_COLORS, PIE_PATTERNS).
+                    $cats[] = ['label' => self::text($c['label'] ?? null, 30) ?? '', 'value' => $value]
+                        + (in_array($c['color'] ?? null, self::STATS_COLORS, true) ? ['color' => $c['color']] : [])
+                        + (in_array($c['pattern'] ?? null, self::STATS_PATTERNS, true) ? ['pattern' => $c['pattern']] : []);
                 }
             }
             $xy = [];

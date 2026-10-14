@@ -263,4 +263,12 @@ class StatsFigureTest extends TestCase
         $mean = $checker->checkStats(['type' => 'mcq', 'prompt' => 'Bu binomial paylanmanın riyazi gözləntisini tapın.', 'options' => ['5', '2,5', '10'], 'answer' => '2,5', 'figure' => $bin, 'meta' => []]);
         $this->assertSame('5', $mean['answer']);
     }
+
+    public function test_a_pie_slice_keeps_its_colour_and_pattern(): void
+    {
+        $pie = FigureSpec::clean(['kind' => 'stats', 'plot' => 'pie', 'cats' => [['label' => 'A', 'value' => 3, 'color' => 'teal', 'pattern' => 'dots'], ['label' => 'B', 'value' => 5, 'color' => 'pink', 'pattern' => 'zigzag']], 'show' => ['values', 'degrees']]);
+        $this->assertSame(['label' => 'A', 'value' => 3, 'color' => 'teal', 'pattern' => 'dots'], $pie['cats'][0]);
+        $this->assertSame(['label' => 'B', 'value' => 5], $pie['cats'][1], 'unknown looks are dropped');
+        $this->assertSame(['values' => true, 'degrees' => true], $pie['show']);
+    }
 }
