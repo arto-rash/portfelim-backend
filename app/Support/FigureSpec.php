@@ -28,6 +28,8 @@ final class FigureSpec
     /** Distributions drawn so far; the rest of StatsDist comes in release 2. */
     public const STATS_DISTS = ['normal', 'skew'];
 
+    public const STATS_STRENGTHS = ['weak', 'medium', 'strong'];
+
     public const STATS_SHAPES = ['left', 'right', 'symmetric', 'bimodal', 'uniform'];
 
     public const STATS_SHADES = ['between', 'left', 'right', 'tails'];
@@ -412,7 +414,7 @@ final class FigureSpec
             $out['dist'] = $dist;
             $p = is_array($f['params'] ?? null) ? $f['params'] : [];
             $out['params'] = $dist === 'skew'
-                ? ['shape' => in_array($p['shape'] ?? null, self::STATS_SHAPES, true) ? $p['shape'] : 'symmetric']
+                ? self::skewParams($p, $num)
                 : array_filter(['mu' => $num($p['mu'] ?? null) ?? 0, 'sigma' => ($s = $num($p['sigma'] ?? null)) !== null && $s > 0 ? $s : 1], fn ($v) => $v !== null);
             if (($f['axis'] ?? null) === 'z') {
                 $out['axis'] = 'z';
@@ -487,8 +489,35 @@ final class FigureSpec
         return $out + array_filter([
             'show' => $show === [] ? null : $show,
             'xlabel' => self::text($f['xlabel'] ?? null, 30),
-            'ylabel' => self::text($f['ylabel'] ?? null, 30),
+            // A curve has no y axis to name.
+            'ylabel' => $plot === 'dist' ? null : self::text($f['ylabel'] ?? null, 30),
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * A shape's parameters: which shape, how strongly it leans (skewed shapes
+     * only), and the numbers written under its mode, median and mean marks.
+     *
+     * @return array<string, mixed>
+     */
+    private static function skewParams(array $p, callable $num): array
+    {
+        $shape = in_array($p['shape'] ?? null, self::STATS_SHAPES, true) ? $p['shape'] : 'symmetric';
+        $out = ['shape' => $shape];
+        if (in_array($shape, ['left', 'right'], true) && in_array($p['strength'] ?? null, self::STATS_STRENGTHS, true)) {
+            $out['strength'] = $p['strength'];
+        }
+        $at = [];
+        foreach (['mode', 'median', 'mean'] as $k) {
+            if (is_array($p['at'] ?? null) && ($v = $num($p['at'][$k] ?? null)) !== null) {
+                $at[$k] = $v;
+            }
+        }
+        if ($at !== []) {
+            $out['at'] = $at;
+        }
+
+        return $out;
     }
 
     /**

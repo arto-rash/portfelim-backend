@@ -181,6 +181,34 @@ final class StatsMath
         return ['a' => $my - $sxy / $sxx * $mx, 'b' => $sxy / $sxx, 'r' => $syy == 0 ? 0.0 : $sxy / sqrt($sxx * $syy)];
     }
 
+    /** The measures a question can name, as folded-text patterns. */
+    private const NAMES = [
+        'iqr' => '/kvartillerarasi|ceyrek aralig|interkvartil|dorddebir interval|\\biqr\\b|межквартил|interquartile/u',
+        'q1' => '/(birinci|1-ci|asagi) kvartil|\\bq_?\\{?1\\b|перв\\w* квартил|нижн\\w* квартил|(first|lower) quartile/u',
+        'q3' => '/(ucuncu|3-cu|yuxari) kvartil|\\bq_?\\{?3\\b|трет\\w* квартил|верхн\\w* квартил|(third|upper) quartile/u',
+        'range' => '/diapazon|deyisme (araligi|hududu|diapazonu)|\\bразмах|\\brange\\b/u',
+        'median' => '/\\bmedian(?!\\w* (ucbucag|ucbucaq))|\\bмедиан/u',
+        'mode' => '/\\bmoda(si|ni|sini)?\\b|\\bмод[аыуе]\\b|\\bmode\\b/u',
+        'mean' => '/ededi orta|orta qiymet|\\bortasi\\b|\\bortalama|среднее|\\bmean\\b|\\baverage\\b/u',
+        'sd' => '/standart mey(i)?l|standart kenarlasma|\\bσ\\b|стандартн\\w* отклонен|standard deviation/u',
+        'variance' => '/dispersiya|дисперси|\\bvariance/u',
+        'percent' => '/\\bfaiz|%|\\behtimal|процент|вероятн|percent|probability/u',
+    ];
+
+    /** The smallest and largest value, named only inside a statement ("ən kiçik qiyməti 5"). */
+    private const EXTREMES = [
+        'min' => '/\\ben kicik|\\bminimum|\\bнаименьш|\\bминимал|\\bsmallest|\\bminimum/u',
+        'max' => '/\\ben boyuk|\\bmaksimum|\\bнаибольш|\\bмаксимал|\\blargest|\\bmaximum/u',
+    ];
+
+    /** @return list<string> the measures folded text names */
+    private static function named(string $folded, bool $extremes = false): array
+    {
+        $patterns = $extremes ? self::NAMES + self::EXTREMES : self::NAMES;
+
+        return array_keys(array_filter($patterns, fn ($re) => preg_match($re, $folded) === 1));
+    }
+
     /**
      * The one measure a question asks for, read from its words (folded):
      * "median", "mode", "mean", "q1", "q3", "iqr", "range", "sd", "variance",
@@ -189,19 +217,7 @@ final class StatsMath
      */
     public static function asked(string $prompt): ?string
     {
-        $t = \App\Services\ExamRequestInterpreter::fold(strip_tags($prompt));
-        $found = array_keys(array_filter([
-            'iqr' => '/kvartillerarasi|ceyrek aralig|interkvartil|\biqr\b|межквартил|interquartile/u',
-            'q1' => '/(birinci|1-ci|asagi) kvartil|\bq_?\{?1\b|перв\w* квартил|нижн\w* квартил|(first|lower) quartile/u',
-            'q3' => '/(ucuncu|3-cu|yuxari) kvartil|\bq_?\{?3\b|трет\w* квартил|верхн\w* квартил|(third|upper) quartile/u',
-            'range' => '/diapazon|deyisme (araligi|hududu|diapazonu)|\bразмах|\brange\b/u',
-            'median' => '/\bmedian(?!\w* (ucbucag|ucbucaq))|\bмедиан/u',
-            'mode' => '/\bmoda(si|ni|sini)?\b|\bмод[аыуе]\b|\bmode\b/u',
-            'mean' => '/ededi orta|orta qiymet|\bortasi\b|\bortalama|среднее|\bmean\b|\baverage\b/u',
-            'sd' => '/standart meyl|standart kenarlasma|\bσ\b|стандартн\w* отклонен|standard deviation/u',
-            'variance' => '/dispersiya|дисперси|\bvariance/u',
-            'percent' => '/\bfaiz|%|\behtimal|процент|вероятн|percent|probability/u',
-        ], fn ($re) => preg_match($re, $t) === 1));
+        $found = self::named(\App\Services\ExamRequestInterpreter::fold(strip_tags($prompt)));
         // "Kvartillərarası" names the quartiles too; the median sits inside a box question's other words.
         if (in_array('iqr', $found, true)) {
             $found = array_diff($found, ['q1', 'q3']);
@@ -226,14 +242,28 @@ final class StatsMath
 
             return $p === null ? null : $p * 100;
         }
+        $data = self::dataOf($figure);
+
+        return $data === null ? null : self::valueOf($data, $name);
+    }
+
+    /** The raw values a stats figure holds (its data, or its one group), or null. */
+    public static function dataOf(array $figure): ?array
+    {
         $data = ! empty($figure['data']) ? $figure['data'] : (count($figure['groups'] ?? []) === 1 ? $figure['groups'][0]['data'] : null);
-        if ($data === null || $data === []) {
-            return null;
-        }
+
+        return $data === null || $data === [] ? null : array_values($data);
+    }
+
+    /** A measure of raw values; min and max too. */
+    public static function valueOf(array $data, string $name): ?float
+    {
         $f = self::fiveNumbers($data);
         $modes = self::modes($data);
 
         return match ($name) {
+            'min' => (float) $f['min'],
+            'max' => (float) $f['max'],
             'median' => $f['q2'],
             'q1' => $f['q1'],
             'q3' => $f['q3'],
@@ -262,6 +292,160 @@ final class StatsMath
         return $name === 'percent'
             ? abs($written - $value) <= 1.0 || abs($written * 100 - $value) <= 1.0 // 95% for 95.45%; 0.95 as a probability
             : abs($written - $value) <= max(0.051, abs($value) * 0.005);
+    }
+
+    /**
+     * Whether a question compares two or more displays ("iki histoqramdan
+     * hansı", "A və B əyriləri", "two histograms"), which one stats figure
+     * cannot draw unless it is a box plot of groups.
+     */
+    public static function comparesDisplays(string $prompt): bool
+    {
+        $t = \App\Services\ExamRequestInterpreter::fold(strip_tags($prompt));
+
+        return preg_match('/\\b(iki|uc|bir nece|two|three|два|две|три|несколько)\\s+(\\w+\\s+)?(histoqram|eyri|paylanma|qrafik|diaqram|histogram|curve|distribution|graph|chart|гистограмм|крив|распределен|график|диаграмм)|\\ba ve b (histoqram|eyri|paylanma|qrafik)|\\b(histoqram|eyri|paylanma|qrafik)\\w* a ve b\\b|\\bhistograms? a and b\\b|\\bcurves? a and b\\b/u', $t) === 1;
+    }
+
+    /**
+     * The data a question writes out itself ("{10, 12, 14, 16, 18}",
+     * "5, 8, 8, 10, 12"): the longest run of at least four numbers joined by
+     * ", " or "; ". Null when it lists none. "4,5" (no space) stays one decimal.
+     */
+    public static function dataIn(string $prompt): ?array
+    {
+        $t = str_replace(['$', '−', '\\{', '\\}'], ['', '-', '{', '}'], strip_tags($prompt));
+        $num = '-?\\d+(?:[.,]\\d+)?';
+        if (! preg_match_all("/{$num}(?:\\s*[;,]\\s+{$num}|\\s*;\\s*{$num}){3,}/u", $t, $m)) {
+            return null;
+        }
+        $best = [];
+        foreach ($m[0] as $run) {
+            $values = array_map(fn ($v) => (float) str_replace(',', '.', trim($v)), preg_split('/\\s*;\\s*|,\\s+/u', $run) ?: []);
+            if (count($values) > count($best)) {
+                $best = $values;
+            }
+        }
+
+        return count($best) >= 4 && count($best) <= 200 ? $best : null;
+    }
+
+    /**
+     * Which way the data leans: "right", "left", "symmetric", or null when it
+     * is not clear enough to call. Both signs must agree: the mean against the
+     * median, and the box's longer half.
+     */
+    public static function lean(array $data): ?string
+    {
+        $f = self::fiveNumbers($data);
+        $sd = sqrt(self::variance($data));
+        $iqr = $f['q3'] - $f['q1'];
+        if ($sd <= 0) {
+            return 'symmetric';
+        }
+        $byMean = (self::mean($data) - $f['q2']) / $sd;
+        $byBox = $iqr > 0 ? (($f['q3'] - $f['q2']) - ($f['q2'] - $f['q1'])) / $iqr : 0.0;
+        if ($byMean > 0.1 && $byBox > 0.1) {
+            return 'right';
+        }
+        if ($byMean < -0.1 && $byBox < -0.1) {
+            return 'left';
+        }
+        if (abs($byMean) < 0.03 && abs($byBox) <= 0.1) {
+            return 'symmetric';
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a statement about the data holds: true, false, or null when it
+     * says nothing we can check. Reads orderings ("Ədədi orta < Median <
+     * Moda"), which way the data leans ("sola meyllidir"), and measures with
+     * their numbers ("IQR təxminən 10", "ən kiçik 5, ən böyük 30"). A number
+     * said to be "about" right counts within 3 %, and as wrong beyond 8 %.
+     */
+    public static function statement(string $text, array $data): ?bool
+    {
+        $raw = str_replace(['$', '\\lt', '\\gt', '\\le', '\\ge', '≤', '≥'], ['', '<', '>', '<', '>', '<', '>'], strip_tags($text));
+
+        // An ordering of measures.
+        $parts = preg_split('/\\s*([<>=])\\s*/u', $raw, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+        if (count($parts) >= 3) {
+            $values = [];
+            for ($i = 0; $i < count($parts); $i += 2) {
+                $names = self::named(\App\Services\ExamRequestInterpreter::fold($parts[$i]));
+                $v = count($names) === 1 ? self::valueOf($data, $names[0]) : null;
+                if ($v === null) {
+                    $values = null;
+                    break;
+                }
+                $values[] = $v;
+            }
+            if ($values !== null) {
+                $eps = max(1e-9, sqrt(self::variance($data)) * 0.01);
+                for ($i = 1; $i < count($parts); $i += 2) {
+                    [$a, $b] = [$values[($i - 1) / 2], $values[($i + 1) / 2]];
+                    $holds = match ($parts[$i]) {
+                        '<' => $a < $b - $eps,
+                        '>' => $a > $b + $eps,
+                        default => abs($a - $b) <= $eps,
+                    };
+                    if (! $holds) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
+
+        $folded = \App\Services\ExamRequestInterpreter::fold($raw);
+
+        // Which way it leans.
+        $claim = match (true) {
+            preg_match('/\\bsag(a|dan)? (terefe )?meyl|musbet asimmetri|right skew|skewed right|positively skew|правосторон|положительн\\w* асимметр/u', $folded) === 1 => 'right',
+            preg_match('/\\bsol(a|dan)? (terefe )?meyl|menfi asimmetri|left skew|skewed left|negatively skew|левосторон|отрицательн\\w* асимметр/u', $folded) === 1 => 'left',
+            preg_match('/\\bsimmetrik|\\bsymmetric|\\bсимметрич/u', $folded) === 1 => 'symmetric',
+            default => null,
+        };
+        if ($claim !== null) {
+            $lean = self::lean($data);
+
+            return $lean === null ? null : $lean === $claim;
+        }
+
+        // Measures with their numbers, clause by clause.
+        $verdict = null;
+        foreach (preg_split('/[;,]\\s+|\\s+(?:və|isə|amma|lakin|и|а|and|but)\\s+/u', $raw) ?: [] as $clause) {
+            $f = \App\Services\ExamRequestInterpreter::fold($clause);
+            $names = self::named($f, true);
+            if (in_array('iqr', $names, true)) {
+                $names = array_values(array_diff($names, ['q1', 'q3']));
+            }
+            $n = self::numberIn(preg_replace('/\\b[qQ]_?\\{?[13]\\}?/u', '', $clause) ?? $clause);
+            if (count($names) !== 1 || $n === null || in_array($names[0], ['percent'], true)) {
+                continue;
+            }
+            $v = self::valueOf($data, $names[0]);
+            if ($v === null) {
+                continue;
+            }
+            if (preg_match('/\\btexminen|\\btəxminən|\\btexmini|\\bпримерно|\\bоколо|\\bприблизительно|\\babout|\\bapproximately|\\broughly/u', $f) === 1) {
+                $off = abs($n - $v) / max(abs($v), 1e-9);
+                $ok = $off <= 0.03 ? true : ($off > 0.08 ? false : null);
+            } else {
+                $ok = self::matches($n, $v, $names[0]);
+            }
+            if ($ok === false) {
+                return false;
+            }
+            $verdict = $ok === null ? ($verdict ?? null) : true;
+            if ($ok === null) {
+                return null;
+            }
+        }
+
+        return $verdict;
     }
 
     /**
@@ -342,7 +526,10 @@ final class StatsMath
                     return "normal distribution μ={$r($mu)}, σ={$r($sigma)}".($p !== null ? '; shaded area='.$r($p).' ('.$r($p * 100).'%)' : '');
                 }
 
-                return 'distribution shape: '.($figure['params']['shape'] ?? 'symmetric');
+                $at = $figure['params']['at'] ?? [];
+
+                return 'distribution shape: '.($figure['params']['shape'] ?? 'symmetric')
+                    .($at !== [] ? '; written under its marks: '.implode(', ', array_map(fn ($k, $v) => "{$k}={$r((float) $v)}", array_keys($at), $at)) : '');
             case 'pie':
                 $total = array_sum(array_column($figure['cats'] ?? [], 'value'));
 

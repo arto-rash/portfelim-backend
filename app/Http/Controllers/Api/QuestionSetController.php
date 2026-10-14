@@ -143,6 +143,8 @@ class QuestionSetController extends Controller
             'files' => ['nullable', 'array', 'max:20'],
             'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,docx,pptx', 'max:20480'],
         ]);
+        // A title made from a long request: cut at a whole word, as the editor allows 120.
+        $data['title'] = self::shortTitle($data['title']);
 
         // Effective per-type counts: the new counts map, else the legacy pair.
         $counts = collect($data['counts'] ?? [])
@@ -720,7 +722,8 @@ class QuestionSetController extends Controller
             'questions.*.meta.accept' => ['nullable', 'array'],
             'questions.*.meta.accept.*' => ['string', 'max:500'],
             // The answer check's marks (AnswerChecker), kept through saves.
-            'questions.*.meta.verified' => ['nullable', 'in:run'],
+            'questions.*.meta.verified' => ['nullable', 'in:run,stats'],
+            'questions.*.meta.stats_wrong' => ['nullable', 'boolean'],
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],
             'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
@@ -837,5 +840,19 @@ class QuestionSetController extends Controller
         $set->delete(); // cascades questions + pivot links; library resources are kept
 
         return response()->json(['message' => 'Deleted.']);
+    }
+
+    /** A title cut at the last whole word within 120 characters, "…" when cut. */
+    public static function shortTitle(string $title, int $max = 120): string
+    {
+        $t = trim(preg_replace('/\s+/u', ' ', $title) ?? $title);
+        if (mb_strlen($t) <= $max) {
+            return $t;
+        }
+        $cut = mb_substr($t, 0, $max - 1);
+        $space = mb_strrpos($cut, ' ');
+        $cut = $space !== false && $space > $max * 0.6 ? mb_substr($cut, 0, $space) : $cut;
+
+        return (preg_replace('/[\s,;:(–-]+$/u', '', $cut) ?? $cut).'…';
     }
 }

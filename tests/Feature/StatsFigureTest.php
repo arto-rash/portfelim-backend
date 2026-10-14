@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\QuestionSet;
+use App\Models\User;
 use App\Services\AnswerChecker;
 use App\Services\OpenRouterService;
 use App\Support\FigureSpec;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -12,6 +15,8 @@ use Tests\TestCase;
 /** The statistics figure kind: cleaned, written by the model, and read by the answer checker. */
 class StatsFigureTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const SCORES = [13, 9, 18, 15, 14, 21, 7, 10, 11, 20, 5, 18, 37, 16, 17];
 
     public function test_a_stats_figure_keeps_only_its_data_and_known_flags(): void
@@ -106,5 +111,99 @@ class StatsFigureTest extends TestCase
         $share = $checker->checkStats(['type' => 'mcq', 'prompt' => 'Ortalama 70, standart kənarlaşma 5-dir. Şagirdlərin neçə faizi 60 ilə 80 arasındadır?', 'options' => ['68%', '95%', '99.7%', '50%'], 'answer' => '95%', 'figure' => $normal, 'meta' => []]);
         $this->assertSame('stats', $share['meta']['verified']);
         $this->assertSame(['sigma' => true], $share['figure']['show']);
+    }
+
+    // ---- found in a real generated test (local set 188) ----
+
+    public function test_a_question_the_check_verified_can_still_be_saved(): void
+    {
+        $teacher = User::factory()->create();
+        $set = QuestionSet::create(['user_id' => $teacher->id, 'title' => 'T', 'language' => 'Azerbaijani', 'status' => QuestionSet::STATUS_COMPLETED]);
+        $this->actingAs($teacher, 'sanctum')->putJson("/api/question-sets/{$set->id}", ['questions' => [[
+            'type' => 'mcq', 'prompt' => 'Median?', 'options' => ['15', '16'], 'answer' => '15', 'points' => 1,
+            'figure' => ['kind' => 'stats', 'plot' => 'box', 'data' => self::SCORES],
+            'meta' => ['verified' => 'stats', 'key_fixed' => true, 'stats_wrong' => false],
+        ]]])->assertOk();
+        $this->assertSame('stats', $set->questions()->first()->meta['verified']);
+    }
+
+    public function test_statements_about_a_box_plot_are_checked_one_by_one(): void
+    {
+        $checker = app(AnswerChecker::class);
+        $box = ['kind' => 'stats', 'plot' => 'box', 'groups' => [['label' => 'Məlumat', 'data' => [5, 8, 10, 12, 15, 18, 20, 22, 25, 30]]], 'show' => ['quartiles' => true]];
+        $options = [
+            'Məlumatların ən kiçik qiyməti 5, ən böyük qiyməti isə 30-dur.',
+            'Məlumatların dörddəbir intervalı (IQR) təxminən 10-dur.',
+            'Məlumatların medianı təxminən 15-dir.',
+            'Məlumatlar sola meyllidir.',
+        ];
+        // Median 16.5 and IQR 12: two options are false, so "which is not true?" has no one answer.
+        $q = $checker->checkStats(['type' => 'mcq', 'prompt' => 'Verilən qutu-qulp diaqramına əsasən, aşağıdakı ifadələrdən hansı doğru deyil?', 'options' => $options, 'answer' => $options[3], 'figure' => $box, 'meta' => []]);
+        $this->assertTrue($q['meta']['stats_wrong']);
+
+        // One false statement, the key elsewhere: the key moves to it.
+        $options[1] = 'Məlumatların dörddəbir intervalı (IQR) 12-dir.';
+        $options[2] = 'Məlumatların medianı 20-dir.';
+        $q = $checker->checkStats(['type' => 'mcq', 'prompt' => 'Hansı ifadə doğru deyil?', 'options' => [$options[0], $options[1], $options[2]], 'answer' => $options[0], 'figure' => $box, 'meta' => []], $note);
+        $this->assertSame($options[2], $q['answer']);
+        $this->assertSame('stats', $q['meta']['verified']);
+        $this->assertNotNull($note);
+    }
+
+    public function test_an_ordering_of_mean_median_and_mode_is_checked_against_numbers_in_the_text(): void
+    {
+        $options = ['Median < Ədədi orta < Moda', 'Ədədi orta < Median < Moda', 'Ədədi orta = Median = Moda', 'Ədədi orta > Median > Moda'];
+        $prompt = 'Ədədi orta, median və moda arasındakı münasibəti müəyyənləşdirin: 5, 8, 8, 10, 12, 15, 18, 20, 20, 20, 25.';
+        $q = app(AnswerChecker::class)->checkStats(['type' => 'mcq', 'prompt' => $prompt, 'options' => $options, 'answer' => $options[0], 'meta' => []]);
+        $this->assertSame($options[1], $q['answer'], 'mean 14.6 < median 15 < mode 20');
+        $this->assertArrayNotHasKey('figure', $q);
+    }
+
+    public function test_a_blank_asking_sigma_of_numbers_in_the_text_gets_the_books_value(): void
+    {
+        $q = app(AnswerChecker::class)->checkStats(['type' => 'fill_blank', 'prompt' => 'Verilmiş {10, 12, 14, 16, 18} məlumatlar toplusu üçün standart meyil _____-dir.', 'options' => [], 'answer' => '3.16',
+            'meta' => ['accept' => ['3.16', '3,16'], 'check_key' => true, 'key_suggestion' => '$2\\sqrt{2}$']], $note);
+        $this->assertSame('2.83', $q['answer'], 'σ divides by n: √8, not the sample 3.16');
+        $this->assertSame(['2.83', '2,83'], $q['meta']['accept']);
+        $this->assertArrayNotHasKey('check_key', $q['meta']);
+        $this->assertSame('stats', $q['meta']['verified']);
+    }
+
+    public function test_numbers_in_the_text_are_read_as_data_only_when_listed(): void
+    {
+        $this->assertSame([10.0, 12.0, 14.0, 16.0, 18.0], \App\Support\StatsMath::dataIn('Verilmiş {10, 12, 14, 16, 18} toplusu'));
+        $this->assertSame([4.5, 6.0, 7.25, 9.0], \App\Support\StatsMath::dataIn('Qiymətlər: 4,5; 6; 7,25; 9'));
+        $this->assertNull(\App\Support\StatsMath::dataIn('Orta qiyməti 70 və standart meyili 5 olan normal paylanma, 65 ilə 75 arası'));
+    }
+
+    public function test_a_shape_figure_is_left_off_a_matching_question_and_a_curve_has_no_y_name(): void
+    {
+        $model = OpenRouterService::figureForModel(null);
+        $model['kind'] = 'stats';
+        $model['stats'] = array_merge($model['stats'], ['plot' => 'dist', 'dist' => 'skew', 'shape' => 'right', 'skew_strength' => 'strong', 'marks_at' => [['mark' => 'mode', 'value' => 40], ['mark' => 'mean', 'value' => 50]]]);
+        $model['ylabel'] = 'Tezlik';
+
+        $shape = OpenRouterService::figureFrom($model);
+        $this->assertSame(['shape' => 'right', 'strength' => 'strong', 'at' => ['mode' => 40, 'mean' => 50]], $shape['params']);
+        $this->assertArrayNotHasKey('ylabel', $shape);
+
+        $normalize = new \ReflectionMethod(OpenRouterService::class, 'normalizeQuestions');
+        [$matching, $mcq] = $normalize->invoke(app(OpenRouterService::class), [
+            ['type' => 'matching', 'prompt' => 'Formaları birləşdirin.', 'pairs' => [['l' => 'Sağa meylli', 'r' => 'Mo < Me < x̄'], ['l' => 'Simmetrik', 'r' => 'Mo = Me = x̄']], 'figure' => $model],
+            ['type' => 'mcq', 'prompt' => 'Bu paylanma hansı formadadır?', 'options' => ['Sağa meylli', 'Sola meylli'], 'answer' => 'Sağa meylli', 'figure' => $model],
+        ]);
+        $this->assertNull($matching['figure']);
+        $this->assertSame('skew', $mcq['figure']['dist']);
+    }
+
+    public function test_a_question_comparing_two_displays_over_one_drawing_is_replaced(): void
+    {
+        $curve = ['kind' => 'stats', 'plot' => 'dist', 'dist' => 'normal', 'params' => ['mu' => 50, 'sigma' => 5]];
+        $q = app(AnswerChecker::class)->checkStats(['type' => 'mcq', 'prompt' => 'Aşağıda verilmiş iki histoqramdan hansının standart meyli daha böyükdür?', 'options' => ['A histoqramı', 'B histoqramı'], 'answer' => 'A histoqramı', 'figure' => $curve, 'meta' => []]);
+        $this->assertTrue($q['meta']['stats_wrong']);
+
+        $groups = ['kind' => 'stats', 'plot' => 'box', 'groups' => [['label' => 'A', 'data' => [1, 2, 3, 4, 5]], ['label' => 'B', 'data' => [1, 3, 5, 7, 9]]]];
+        $q = app(AnswerChecker::class)->checkStats(['type' => 'mcq', 'prompt' => 'İki qrafikdən hansında yayılma böyükdür?', 'options' => ['A', 'B'], 'answer' => 'B', 'figure' => $groups, 'meta' => []]);
+        $this->assertArrayNotHasKey('stats_wrong', $q['meta']);
     }
 }

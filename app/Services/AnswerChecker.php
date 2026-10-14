@@ -59,7 +59,7 @@ class AnswerChecker
                 continue;
             }
             // A statistics question's key against the number its own data gives.
-            if (($q['figure']['kind'] ?? null) === 'stats') {
+            if (($q['figure']['kind'] ?? null) === 'stats' || (empty($q['figure']) && StatsMath::dataIn((string) ($q['prompt'] ?? '')) !== null)) {
                 $questions[$i] = $q = $this->checkStats($q, $note);
                 if ($note !== null) {
                     $stats['fixed']++;
@@ -111,13 +111,32 @@ class AnswerChecker
     public function checkStats(array $q, ?string &$note = null): array
     {
         $note = null;
-        $name = StatsMath::asked((string) $q['prompt']);
+        $prompt = (string) ($q['prompt'] ?? '');
+        $drawn = ($q['figure']['kind'] ?? null) === 'stats';
+        // The numbers the question is about: its figure's, or the ones it writes out.
+        $figure = $drawn ? $q['figure'] : (($data = StatsMath::dataIn($prompt)) !== null ? ['kind' => 'stats', 'plot' => 'dot', 'data' => $data] : null);
+        if ($figure === null) {
+            return $q;
+        }
+        // "Which of the two histograms…?" over one drawing: the other one is missing.
+        if ($drawn && count($figure['groups'] ?? []) < 2 && StatsMath::comparesDisplays($prompt)) {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: stats question compares displays the figure does not draw', ['prompt' => mb_substr($prompt, 0, 80)]);
+
+            return $q;
+        }
+        $type = $q['type'] ?? '';
+        if ($type === 'mcq' && ($data = StatsMath::dataOf($figure)) !== null && ($judged = $this->checkStatements($q, $data, $note)) !== null) {
+            return $judged;
+        }
+        $name = StatsMath::asked($prompt);
         if ($name === null) {
             return $q;
         }
-        $q['figure'] = StatsMath::hideAnswer($q['figure'], $name);
-        $value = StatsMath::measure($q['figure'], $name);
-        $type = $q['type'] ?? '';
+        if ($drawn) {
+            $q['figure'] = StatsMath::hideAnswer($q['figure'], $name);
+        }
+        $value = StatsMath::measure($figure, $name);
         $written = StatsMath::numberIn((string) ($q['answer'] ?? ''));
         if ($value === null || $written === null || ! in_array($type, ['mcq', 'fill_blank'], true)) {
             return $q;
@@ -133,19 +152,93 @@ class AnswerChecker
             : [];
         if (count($right) === 1) {
             $q['answer'] = $right[0];
-            $q['meta']['key_fixed'] = true;
-            $q['meta']['verified'] = 'stats';
-            $note = "The figure's data gives {$name} = {$fmt}.";
+            $q = self::settled($q);
+            $note = "The data gives {$name} = {$fmt}.";
             Log::info('answer check: stats key fixed', ['measure' => $name, 'value' => $fmt]);
         } elseif ($type === 'fill_blank') {
             $q['answer'] = $fmt;
-            $q['meta']['key_fixed'] = true;
-            $q['meta']['verified'] = 'stats';
-            $note = "The figure's data gives {$name} = {$fmt}.";
+            $q['meta']['accept'] = array_values(array_unique([$fmt, str_replace('.', ',', $fmt)]));
+            $q = self::settled($q);
+            $note = "The data gives {$name} = {$fmt}.";
+            Log::info('answer check: stats blank fixed', ['measure' => $name, 'value' => $fmt]);
         } else {
             $q['meta']['stats_wrong'] = true;
             Log::info('answer check: stats key wrong, no option right', ['measure' => $name, 'value' => $fmt]);
         }
+
+        return $q;
+    }
+
+    /**
+     * "Which statement is (not) true?" and "how do mean, median and mode
+     * compare?" checked option by option against the data. The key must be
+     * the only option that is true (or, asked for the false one, the only one
+     * false). A key another option clearly beats moves there; two right
+     * options mark the question to be replaced. Null when the options are not
+     * statements we can check, so the one-measure check runs instead.
+     *
+     * @param  array<string, mixed>  $q
+     * @param  list<float|int>  $data
+     * @return array<string, mixed>|null
+     */
+    private function checkStatements(array $q, array $data, ?string &$note): ?array
+    {
+        $options = array_values(array_map('strval', (array) ($q['options'] ?? [])));
+        if (count($options) < 2) {
+            return null;
+        }
+        $verdicts = array_map(fn ($o) => StatsMath::statement($o, $data), $options);
+        $known = array_filter($verdicts, fn ($v) => $v !== null);
+        if (count($known) < 2) {
+            return null;
+        }
+        $t = ExamRequestInterpreter::fold(strip_tags((string) $q['prompt']));
+        $wantFalse = preg_match('/dogru (deyil|olmayan)|yanlis(dir)?\b|sehv(dir)?\b|неверн|не (является )?верн|ошибочн|not true|false|incorrect/u', $t) === 1;
+        $target = ! $wantFalse;
+        $hits = array_keys(array_filter($verdicts, fn ($v) => $v === $target));
+        $key = array_search((string) ($q['answer'] ?? ''), $options, true);
+        $unknown = count($verdicts) - count($known);
+
+        if (count($hits) >= 2) {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: stats statements, several right', ['prompt' => mb_substr((string) $q['prompt'], 0, 80)]);
+
+            return $q;
+        }
+        if (count($hits) === 1 && $unknown === 0) {
+            if ($hits[0] !== $key) {
+                $q['answer'] = $options[$hits[0]];
+                $note = 'Checked against the data, the right option is: '.$options[$hits[0]];
+                Log::info('answer check: stats statement key fixed');
+            }
+            $q = $hits[0] !== $key ? self::settled($q) : $q;
+            $q['meta']['verified'] = 'stats';
+
+            return $q;
+        }
+        // The key itself is known to be wrong, and no option can take its place for sure.
+        if ($key !== false && ($verdicts[$key] ?? null) === ! $target) {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: stats statement key wrong', ['prompt' => mb_substr((string) $q['prompt'], 0, 80)]);
+
+            return $q;
+        }
+
+        return $q;
+    }
+
+    /**
+     * A key the data settled: marked fixed and verified, and any earlier
+     * "check this key" note dropped, since the data has answered it.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private static function settled(array $q): array
+    {
+        $q['meta']['key_fixed'] = true;
+        $q['meta']['verified'] = 'stats';
+        unset($q['meta']['check_key'], $q['meta']['key_suggestion'], $q['meta']['stats_wrong']);
 
         return $q;
     }

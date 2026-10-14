@@ -296,12 +296,18 @@ class OpenRouterService
                     'sigma' => ['type' => 'number'],
                     'z_axis' => ['type' => 'boolean'],
                     'shape' => ['type' => 'string', 'enum' => ['none', 'left', 'right', 'symmetric', 'bimodal', 'uniform']],
+                    'skew_strength' => ['type' => 'string', 'enum' => ['none', 'weak', 'medium', 'strong']],
+                    'marks_at' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['mark' => ['type' => 'string', 'enum' => ['mode', 'median', 'mean']], 'value' => ['type' => 'number']],
+                        'required' => ['mark', 'value'],
+                    ]],
                     'shade' => ['type' => 'string', 'enum' => ['none', 'between', 'left', 'right', 'tails']],
                     'shade_a' => ['type' => 'number'],
                     'shade_b' => ['type' => 'number'],
                     'show' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => FigureSpec::STATS_SHOW]],
                 ],
-                'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'mu', 'sigma', 'z_axis', 'shape', 'shade', 'shade_a', 'shade_b', 'show'],
+                'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'mu', 'sigma', 'z_axis', 'shape', 'skew_strength', 'marks_at', 'shade', 'shade_a', 'shade_b', 'show'],
             ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
@@ -447,13 +453,23 @@ class OpenRouterService
         .'(the book\'s "qutu-qulp diaqramı"; several "groups" with a "label" each to compare classes), "dot", "stem" '
         .'(stem-and-leaf, "yarpaq-gövdə"), "pie" ("cats": a "label" and a "value" each), "scatter" ("points" x, y) or '
         .'"dist" (a curve: "dist" "normal" with "mu" and "sigma", or "skew" with "shape" left, right, symmetric, '
-        .'bimodal or uniform). Give only the raw numbers in "data" (or a class table: "class_from", "class_width", '
+        .'bimodal or uniform; "skew_strength" weak, medium or strong for left and right; "marks_at" may put numbers '
+        .'under the mode, median and mean marks, e.g. a mode of 40 and a mean of 50 when the question asks where the '
+        .'median lies – a number the question asks is never among them; they decide the lean, so the mean lies toward the '
+        .'tail: right-skewed mode < median < mean, left-skewed mean < median < mode). A shape figure draws ONE shape: use it only '
+        .'on a question about that one shape, never on a matching or ordering question about several. A stats figure draws ONE data set '
+        .'or ONE curve (only a box plot can show several "groups"): never ask to compare two histograms or two curves '
+        .'("A və B") – compare groups with a box plot, or give the second set in the text. Give only the raw numbers in "data" (or a class table: "class_from", "class_width", '
         .'"class_counts") – never computed results: the drawing works out quartiles, classes, percents and areas '
         .'itself, exactly. Write data that gives the intended answer with tidy numbers (a whole-number median and '
         .'mean when asked, one clear mode when the mode is asked, 7–20 values). Quartiles are the book\'s: Q1 and Q3 are '
         .'the medians of the lower and upper halves, the median itself left out when the count is odd (for 5, 7, 9, 10, '
         .'11, 13, 14, 15, 16, 17, 18, 18, 20, 21, 37: Q1 = 10, Q2 = 15, Q3 = 18; for 10, 20, 30, 40, 50: Q1 = 15, Q3 = 45); '
-        .'variance is Σ(x − x̄)²/n. Ask a median, mean, mode or quartile only of raw data (box, dot, stem, or a '
+        .'variance is Σ(x − x̄)²/n and σ its square root – the book\'s formula, also for numbers written in the '
+        .'question text (σ of 10, 12, 14, 16, 18 is √8 ≈ 2,83, not 3,16) unless the question says "seçmə" (sample). '
+        .'In "which statement is true / not true?" questions every true statement agrees with the data exactly and '
+        .'every false one is clearly false – never "təxminən" (about), never a lean the data barely shows; exactly one '
+        .'option is the answer. Ask a median, mean, mode or quartile only of raw data (box, dot, stem, or a '
         .'histogram from "data"), never of a class table, which has no exact one. For a normal curve shade the region '
         .'asked about ("shade" between, left, right or tails with "shade_a", "shade_b"; "z_axis" true for a standard '
         .'normal on z). "show" lists what the drawing may write on itself – "values" (bar counts, a pie\'s degrees, '
@@ -3249,6 +3265,8 @@ PROMPT;
             'sigma' => $f['params']['sigma'] ?? 0,
             'z_axis' => ($f['axis'] ?? null) === 'z',
             'shape' => $f['params']['shape'] ?? 'none',
+            'skew_strength' => $f['params']['strength'] ?? 'none',
+            'marks_at' => array_map(fn ($k, $v) => ['mark' => $k, 'value' => $v], array_keys($f['params']['at'] ?? []), array_values($f['params']['at'] ?? [])),
             'shade' => $f['shade']['mode'] ?? 'none',
             'shade_a' => $f['shade']['a'] ?? 0,
             'shade_b' => $f['shade']['b'] ?? 0,
@@ -3271,13 +3289,19 @@ PROMPT;
             'cats' => $s['cats'] ?? [],
             'xy' => array_map(fn ($p) => is_array($p) ? [$p['x'] ?? null, $p['y'] ?? null] : null, (array) ($s['points'] ?? [])),
             'dist' => ($s['dist'] ?? 'none') === 'none' ? null : $s['dist'],
-            'params' => ['mu' => $s['mu'] ?? null, 'sigma' => $s['sigma'] ?? null, 'shape' => ($s['shape'] ?? 'none') === 'none' ? null : $s['shape']],
+            'params' => [
+                'mu' => $s['mu'] ?? null, 'sigma' => $s['sigma'] ?? null, 'shape' => ($s['shape'] ?? 'none') === 'none' ? null : $s['shape'],
+                'strength' => ($s['skew_strength'] ?? 'none') === 'none' ? null : $s['skew_strength'],
+                'at' => array_column(array_filter((array) ($s['marks_at'] ?? []), 'is_array'), 'value', 'mark'),
+            ],
             'axis' => ! empty($s['z_axis']) ? 'z' : null,
             'shade' => $shade,
             'show' => array_values(array_filter((array) ($s['show'] ?? []), 'is_string')),
             'xlabel' => $figure['xlabel'] ?? null,
             'ylabel' => $figure['ylabel'] ?? null,
-            'alt' => $figure['alt'] ?? null,
+            // The model's own words for a data plot may name numbers the data does
+            // not give ("Q3 is 20" over data whose Q3 is 22); the drawing says them.
+            'alt' => ($s['plot'] ?? null) !== 'dist' && preg_match('/\d/', (string) ($figure['alt'] ?? '')) ? null : ($figure['alt'] ?? null),
         ]);
     }
 
@@ -3640,7 +3664,27 @@ PROMPT;
             ];
         }
 
-        return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions($normalized));
+        return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions(array_map($this->withoutLoneShape(...), $normalized)));
+    }
+
+    /**
+     * A distribution-shape figure draws one shape; on a matching or ordering
+     * question about several shapes it would picture only one of them, so it
+     * is left off.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private function withoutLoneShape(array $q): array
+    {
+        $f = $q['figure'] ?? null;
+        if (in_array($q['type'], ['matching', 'ordering'], true) && ($f['kind'] ?? null) === 'stats' && ($f['dist'] ?? null) === 'skew') {
+            $this->droppedFigures++;
+            Log::info('figure: dropped while reading', ['slot' => 'question', 'kind' => 'stats', 'reason' => 'one shape on a '.$q['type'].' question']);
+            $q['figure'] = null;
+        }
+
+        return $q;
     }
 
     /** Figures the model drew that could not be read or kept (logged with their kind), for the job's tally. */
