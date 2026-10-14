@@ -107,8 +107,8 @@ final class ExamRequestInterpreter
     - grade: "1"–"11" ("9-cu sinif", "9 класс", "grade 9"), "university" for university students; "" with an exam or when unsaid.
     - topic: what the questions are about, as a short title (2–6 words, at most 60 characters) in the sentence's language, first letter capital ("Kvadratik funksiya"). Not the subject name alone, not the grade, count or exam. "" when no topic is given, and "" when the teacher only asks for a test like an earlier one of theirs.
     - variants: how many variants (versions) of the test are wanted, when the sentence says so ("2 variant", "2 варианта", "two versions", "A və B variantı" → 2); 0 when unsaid. At most 10. Answer options are not variants: "4 variantlı suallar", "hər sualda 5 variant", "4 варианта ответа" leave variants 0 (that is the instructions' business).
-    - total: the number of questions in EACH variant if stated, else 0. "2 варианта по 5 вопросов" and "2 variant, hərəsində 10 sual" give total 5 and 10 – never multiply by the variants. "2 variant, cəmi 20 sual" (20 in all) gives total 10.
-    - counts: questions per type ONLY as stated; every unstated type 0. "15 sual, 3-ü açıq" → total 15, open 3, the rest 0. Types:
+    - total: the number of questions in EACH variant if stated, else 0. A count next to variants is per variant: "2 variant, 20 sual", "2 variant, hərəsində 20 sual", "2 варианта по 20 вопросов", "2 versions, 20 questions" all give total 20 – never divide or multiply by the variants. Only an explicit word for "in all" divides: "2 variant, cəmi 20 sual" / "ümumi 20 sual" / "всего 20 вопросов" / "20 questions in total" give total 10.
+    - counts: questions per type ONLY as stated; every unstated type 0. The number goes on the type written right after it: "15 sual, 3-ü açıq" → total 15, open 3, the rest 0; "8 sual, 2 boşluq doldurma" → total 8, fill_blank 2, the rest 0. A list of sub-topics in brackets is never a count. Types:
     {types}
     - only: the types the teacher allows exclusively ("hamısı test olsun" → ["mcq"], "yalnız açıq suallar" → ["open"]); [] otherwise.
     - difficulty: "easy" (asan, sadə, лёгкий), "medium" (orta), "hard" (çətin, сложный), "olympiad" (olimpiada səviyyəsi); "" when unsaid.
@@ -253,7 +253,7 @@ final class ExamRequestInterpreter
             return null;
         }
 
-        $key = 'exam-interpret:v8:'.sha1($locale."\n".$text);
+        $key = 'exam-interpret:v9:'.sha1($locale."\n".$text);
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached;
@@ -390,6 +390,8 @@ final class ExamRequestInterpreter
         )));
         $total = is_int($a['total'] ?? null) && $a['total'] > 0 ? min($a['total'], $max) : 0;
         $variants = is_int($a['variants'] ?? null) && $a['variants'] > 1 ? min($a['variants'], self::MAX_VARIANTS) : 0;
+        // The teacher's own numbers win over the model's reading of them.
+        [$total, $counts, $only] = self::statedNumbers($sentence, $variants, $total, $counts, $only, $max);
 
         $question = $text('question', 140);
         // A question in the wrong script or without the "?" is not one to show.
@@ -417,6 +419,84 @@ final class ExamRequestInterpreter
             'instructions' => $text('instructions', 2000),
             'question' => $question,
         ];
+    }
+
+    /** A count written right before a type ("2 boşluq doldurma", "3-ü açıq"), by its folded words. */
+    private const TYPE_WORDS = [
+        'fill_blank' => 'bosluq(?:\s+doldur\w*)?|bosluqlu|bos\s+xana\w*|buraxilmis\s+soz\w*|заполн\w*\s+пропуск\w*|пропуск\w*|fill\s+in(?:\s+the)?\s+blanks?|blanks?',
+        'open' => 'aciq(?:\s+tipli)?|etrafli(?:\s+cavabli)?|открыт\w*|развернут\w*|развёрнут\w*|open(?:\s+ended)?|extended',
+        'true_false' => 'dogru\s+(?:yanlis|sehv)|верно\s+неверно|true\s+false',
+        'matching' => 'uygunlasdirma\w*|uygunluq\w*|на\s+соответствие|соответстви\w*|matching',
+        'ordering' => 'siralama\w*|ardicilliq\w*|последовательн\w*|упорядоч\w*|ordering|sequenc\w*',
+        'mcq' => 'test(?:\s+sual\w*)?|qapali|coxsecimli|тестов\w*|закрыт\w*|multiple\s+choice|mcq|closed',
+    ];
+
+    /**
+     * Numbers read from the teacher's own sentence, checked against the
+     * model's: the model has read "2 variant, 20 sual" as 10 per variant and
+     * put the 2 of "2 boşluq doldurma" on test questions.
+     *
+     * - "N variant, M sual" is M in each variant, unless a word says "in all"
+     *   (cəmi, ümumi, всего, in total…).
+     * - "M <type>" is M of that type. A count the model gave another type is
+     *   kept only when its number stands in the sentence unclaimed; "only"
+     *   needs a word for it (yalnız, hamısı, только, only…).
+     *
+     * @param  array<string, int>  $counts
+     * @param  list<string>  $only
+     * @return array{0: int, 1: array<string, int>, 2: list<string>}
+     */
+    public static function statedNumbers(string $sentence, int $variants, int $total, array $counts, array $only, int $max): array
+    {
+        $t = ' '.self::fold($sentence).' ';
+        if ($t === '  ') {
+            return [$total, $counts, $only];
+        }
+
+        $inAll = preg_match('/\b(?:cemi|umumi|hamisi\s+birlikde|всего|в\s+сумме|итого|in\s+total|altogether|overall)\b/u', $t) === 1;
+        $variantsSaid = preg_match('/\b([2-9]|10)\s*(?:variant|вариант|version)(?!li\b)/u', $t) === 1;
+        if (($variants > 1 || $variantsSaid) && preg_match('/\b(\d{1,3})\s+(?:sual|вопрос\w*|question\w*|tapsiriq\w*|задани\w*)\b/u', $t, $m)) {
+            // "cəmi 20 sual" over 2 variants is 10 in each.
+            $per = $inAll && $variants > 1 ? intdiv((int) $m[1], $variants) : (int) $m[1];
+            if ($per > 0 && $per <= $max) {
+                $total = $per;
+            }
+        }
+
+        $stated = [];
+        $claimed = [];
+        foreach (self::TYPE_WORDS as $type => $words) {
+            if (preg_match_all('/\b(\d{1,2})\s+(?:(?:u|i|si|su|ni|nu|den|dan)\s+)?(?:'.$words.')\b/u', $t, $all, PREG_SET_ORDER)) {
+                foreach ($all as $hit) {
+                    $n = (int) $hit[1];
+                    if ($n > 0 && $n <= $max && ! isset($stated[$type])) {
+                        $stated[$type] = $n;
+                        $claimed[] = $n;
+                    }
+                }
+            }
+        }
+        if ($stated !== []) {
+            preg_match_all('/\b(\d{1,2})\b/u', $t, $nums);
+            $free = array_count_values(array_map('intval', $nums[1]));
+            foreach ($claimed as $n) {
+                $free[$n] = ($free[$n] ?? 1) - 1;
+            }
+            foreach ($counts as $type => $n) {
+                if (isset($stated[$type])) {
+                    $counts[$type] = $stated[$type];
+                } elseif ($n > 0 && ($free[$n] ?? 0) > 0 && $n !== $total) {
+                    $free[$n]--;
+                } else {
+                    $counts[$type] = 0;
+                }
+            }
+        }
+        if ($only !== [] && ! preg_match('/\b(?:yalniz|ancaq|hamisi|только|все|only|all)\b/u', $t)) {
+            $only = [];
+        }
+
+        return [$total, $counts, $only];
     }
 
     /**

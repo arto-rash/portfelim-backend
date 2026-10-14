@@ -377,6 +377,55 @@ class ExamInterpretTest extends TestCase
         $this->interpret($teacher, 'Kəsrlər, 40 variant')->assertJsonPath('variants', 10);
     }
 
+    public function test_a_count_next_to_variants_is_per_variant_unless_said_in_all(): void
+    {
+        $reply = fn (array $fields) => Http::response(['choices' => [['message' => ['content' => json_encode($this->answer($fields))]]]]);
+        Http::fake(['*' => Http::sequence()
+            ->pushResponse($reply(['grade' => '11', 'variants' => 2, 'total' => 10]))
+            ->pushResponse($reply(['grade' => '11', 'variants' => 2, 'total' => 10]))
+            ->pushResponse($reply(['grade' => '11', 'variants' => 2, 'total' => 20]))
+            ->pushResponse($reply(['grade' => '11', 'variants' => 2, 'total' => 20]))]);
+        $teacher = User::factory()->create();
+
+        // The model divided; the teacher meant 20 in each.
+        $this->interpret($teacher, '11-ci sinif 2 variant, 20 sual')->assertOk()->assertJson(['variants' => 2, 'total' => 20]);
+        $this->interpret($teacher, '11 класс, 2 варианта, 20 вопросов', ['locale' => 'ru'])->assertJson(['variants' => 2, 'total' => 20]);
+        // "In all" does divide.
+        $this->interpret($teacher, '11-ci sinif 2 variant, cəmi 20 sual')->assertJson(['variants' => 2, 'total' => 10]);
+        $this->interpret($teacher, '11 класс, 2 варианта, всего 20 вопросов', ['locale' => 'ru'])->assertJson(['total' => 10]);
+    }
+
+    public function test_a_count_lands_on_the_type_written_after_it(): void
+    {
+        $sentence = '11-ci sinif riyaziyyat: matrislər və determinantlar (toplama, hasil, transponə, tərs matris, determinant, ranq), 8 sual, 2 boşluq doldurma';
+        $this->fake($this->answer(['subject' => 'subj_math', 'grade' => '11', 'topic' => 'Matrislər', 'total' => 8, 'counts' => ['mcq' => 2, 'fill_blank' => 6]]));
+        $this->interpret(User::factory()->create(), $sentence)->assertOk()
+            ->assertJson(['total' => 8, 'counts' => ['mcq' => 6, 'fill_blank' => 2]]);
+    }
+
+    public function test_stated_numbers_are_read_from_the_sentence(): void
+    {
+        $zero = array_fill_keys(\App\Models\Question::TYPES, 0);
+        $read = fn (string $s, array $counts = [], array $only = [], int $total = 0, int $variants = 0) => ExamRequestInterpreter::statedNumbers($s, $variants, $total, [...$zero, ...$counts], $only, 50);
+
+        [, $c] = $read('15 sual, 3-ü açıq', ['open' => 3]);
+        $this->assertSame(3, $c['open']);
+        [, $c, $only] = $read('8 sual, 2 boşluq doldurma', ['mcq' => 2], ['fill_blank']);
+        $this->assertSame([2, 0], [$c['fill_blank'], $c['mcq']]);
+        $this->assertSame([], $only, '"only" needs a word for it');
+        [, , $only] = $read('yalnız açıq suallar, 5 sual', ['open' => 5], ['open']);
+        $this->assertSame(['open'], $only);
+        [, $c] = $read('10 вопросов, 4 открытых, 2 на соответствие');
+        $this->assertSame([4, 2], [$c['open'], $c['matching']]);
+        [, $c] = $read('12 questions, 3 true/false and 2 fill in the blank');
+        $this->assertSame([3, 2], [$c['true_false'], $c['fill_blank']]);
+        // Answer options are not variants, and a bracketed topic list is not counts.
+        [$total] = $read('10 sual, 4 variantlı', [], [], 10);
+        $this->assertSame(10, $total);
+        [, $c] = $read('Mövzular (1 toplama, 2 hasil), 8 sual', ['mcq' => 8]);
+        $this->assertSame(8, $c['mcq'], 'nothing stated by type: the model\'s counts stand');
+    }
+
     public function test_the_figure_hint_fits_what_the_test_is_about(): void
     {
         $reply = fn (array $fields) => Http::response(['choices' => [['message' => ['content' => json_encode($this->answer($fields))]]]]);

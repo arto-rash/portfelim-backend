@@ -28,7 +28,7 @@ final class QuestionMixResolver
     - mcq: multiple choice, one correct option among several. Called "test", "qapalı sual", "çoxseçimli", "variantlı sual", "test sualı" (az); "тестовые", "закрытые", "с вариантами ответа" (ru); "multiple choice", "closed", "MCQ" (en).
     - open: written answer — short open answers AND extended/long ones (problems with full solutions, essays). Called "açıq", "açıq tipli", "ətraflı", "ətraflı cavablı", "yazılı", "məsələ" (az); "открытые", "развёрнутые", "с развёрнутым ответом" (ru); "open", "open-ended", "extended response", "essay" (en).
     - true_false: true/false statements. "doğru/yanlış", "doğru-səhv" (az); "верно/неверно", "да/нет" (ru); "true/false" (en).
-    - fill_blank: fill in the missing word. "boşluğu doldur", "buraxılmış sözü yazın" (az); "заполните пропуск" (ru); "fill in the blank" (en).
+    - fill_blank: fill in the missing word. "boşluğu doldur", "boşluq doldurma", "boşluqlu", "buraxılmış sözü yazın" (az); "заполните пропуск" (ru); "fill in the blank" (en).
     - matching: match items of two columns. "uyğunlaşdırma", "uyğunluq" (az); "на соответствие" (ru); "matching" (en).
     - ordering: put items in order. "sıralama", "ardıcıllıq", "düzgün ardıcıllıqla düzün" (az); "на упорядочение", "последовательность" (ru); "ordering", "sequence" (en).
     TXT;
