@@ -25,7 +25,8 @@ class DiagramFigureTest extends TestCase
 
     public function test_the_catalogue_names_parts(): void
     {
-        $this->assertSame(['heart', 'eye', 'flower'], array_keys(Diagrams::all()));
+        $this->assertSame(['heart', 'eye', 'flower'], array_slice(array_keys(Diagrams::all()), 0, 3));
+        $this->assertCount(22, Diagrams::all());
         $this->assertSame('Sol mədəcik', Diagrams::partName('heart', 'left_ventricle'));
         $this->assertSame('Аорта', Diagrams::partName('heart', 'aorta', 'ru'));
         $this->assertNull(Diagrams::partName('heart', 'wing'));

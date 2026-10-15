@@ -397,5 +397,2916 @@
     ]
    }
   }
+ },
+ "skeleton": {
+  "subject": "body",
+  "title": {
+   "az": "İnsan skeleti",
+   "ru": "Скелет человека",
+   "en": "Human skeleton"
+  },
+  "parts": {
+   "skull": {
+    "names": {
+     "az": "Kəllə",
+     "ru": "Череп",
+     "en": "Skull"
+    },
+    "also": [
+     "kəllə sümükləri",
+     "kəllə qutusu",
+     "cranium"
+    ]
+   },
+   "clavicle": {
+    "names": {
+     "az": "Körpücük sümüyü",
+     "ru": "Ключица",
+     "en": "Clavicle (collarbone)"
+    },
+    "also": [
+     "körpücük",
+     "clavicle",
+     "collarbone"
+    ]
+   },
+   "humerus": {
+    "names": {
+     "az": "Bazu sümüyü",
+     "ru": "Плечевая кость",
+     "en": "Humerus"
+    },
+    "also": [
+     "bazu"
+    ]
+   },
+   "pelvis": {
+    "names": {
+     "az": "Çanaq sümüyü",
+     "ru": "Тазовая кость",
+     "en": "Hip bone (pelvis)"
+    },
+    "also": [
+     "çanaq",
+     "çanaq sümükləri",
+     "таз",
+     "pelvis",
+     "hip bone",
+     "pelvic girdle"
+    ]
+   },
+   "patella": {
+    "names": {
+     "az": "Diz qapağı",
+     "ru": "Надколенник",
+     "en": "Kneecap (patella)"
+    },
+    "also": [
+     "diz qapağı sümüyü",
+     "diz kasası",
+     "коленная чашечка",
+     "patella",
+     "kneecap"
+    ]
+   },
+   "tibia": {
+    "names": {
+     "az": "Böyük baldır sümüyü",
+     "ru": "Большеберцовая кость",
+     "en": "Tibia (shinbone)"
+    },
+    "also": [
+     "qamış sümüyü",
+     "baldır sümüyü",
+     "tibia",
+     "shinbone"
+    ]
+   },
+   "scapula": {
+    "names": {
+     "az": "Kürək sümüyü",
+     "ru": "Лопатка",
+     "en": "Scapula (shoulder blade)"
+    },
+    "also": [
+     "kürək",
+     "scapula",
+     "shoulder blade"
+    ]
+   },
+   "sternum": {
+    "names": {
+     "az": "Döş sümüyü",
+     "ru": "Грудина",
+     "en": "Sternum (breastbone)"
+    },
+    "also": [
+     "döş",
+     "sternum",
+     "breastbone"
+    ]
+   },
+   "ribs": {
+    "names": {
+     "az": "Qabırğalar",
+     "ru": "Рёбра",
+     "en": "Ribs"
+    },
+    "also": [
+     "qabırğa",
+     "ребро",
+     "rib"
+    ]
+   },
+   "spine": {
+    "names": {
+     "az": "Onurğa sütunu",
+     "ru": "Позвоночник",
+     "en": "Spine (vertebral column)"
+    },
+    "also": [
+     "onurğa",
+     "fəqərələr",
+     "позвоночный столб",
+     "spine",
+     "vertebral column",
+     "backbone"
+    ]
+   },
+   "ulna": {
+    "names": {
+     "az": "Dirsək sümüyü",
+     "ru": "Локтевая кость",
+     "en": "Ulna"
+    },
+    "also": [
+     "dirsək"
+    ]
+   },
+   "radius": {
+    "names": {
+     "az": "Mil sümüyü",
+     "ru": "Лучевая кость",
+     "en": "Radius"
+    },
+    "also": [
+     "mil"
+    ]
+   },
+   "femur": {
+    "names": {
+     "az": "Bud sümüyü",
+     "ru": "Бедренная кость",
+     "en": "Femur (thigh bone)"
+    },
+    "also": [
+     "bud",
+     "femur",
+     "thigh bone"
+    ]
+   },
+   "fibula": {
+    "names": {
+     "az": "Kiçik baldır sümüyü",
+     "ru": "Малоберцовая кость",
+     "en": "Fibula"
+    },
+    "also": []
+   }
+  }
+ },
+ "digestive": {
+  "subject": "body",
+  "title": {
+   "az": "Həzm sistemi",
+   "ru": "Пищеварительная система",
+   "en": "Digestive system"
+  },
+  "parts": {
+   "teeth": {
+    "names": {
+     "az": "Dişlər",
+     "ru": "Зубы",
+     "en": "Teeth"
+    },
+    "also": [
+     "diş",
+     "зуб",
+     "tooth"
+    ]
+   },
+   "tongue": {
+    "names": {
+     "az": "Dil",
+     "ru": "Язык",
+     "en": "Tongue"
+    },
+    "also": []
+   },
+   "salivary_glands": {
+    "names": {
+     "az": "Tüpürcək vəziləri",
+     "ru": "Слюнные железы",
+     "en": "Salivary glands"
+    },
+    "also": [
+     "tüpürcək vəzisi",
+     "слюнная железа",
+     "salivary gland",
+     "çənəaltı vəzi",
+     "поднижнечелюстная железа"
+    ]
+   },
+   "liver": {
+    "names": {
+     "az": "Qaraciyər",
+     "ru": "Печень",
+     "en": "Liver"
+    },
+    "also": [
+     "qara ciyər"
+    ]
+   },
+   "gallbladder": {
+    "names": {
+     "az": "Öd kisəsi",
+     "ru": "Жёлчный пузырь",
+     "en": "Gallbladder"
+    },
+    "also": [
+     "öd qovuğu",
+     "желчный пузырь",
+     "gall bladder"
+    ]
+   },
+   "duodenum": {
+    "names": {
+     "az": "Onikibarmaq bağırsaq",
+     "ru": "Двенадцатиперстная кишка",
+     "en": "Duodenum"
+    },
+    "also": [
+     "on iki barmaq bağırsaq",
+     "onikibarmaq bağırsağı"
+    ]
+   },
+   "large_intestine": {
+    "names": {
+     "az": "Yoğun bağırsaq",
+     "ru": "Толстая кишка",
+     "en": "Large intestine (colon)"
+    },
+    "also": [
+     "yoğun bağırsaqlar",
+     "ободочная кишка",
+     "colon",
+     "large intestine"
+    ]
+   },
+   "appendix": {
+    "names": {
+     "az": "Soxulcanabənzər çıxıntı (appendiks)",
+     "ru": "Аппендикс (червеобразный отросток)",
+     "en": "Appendix"
+    },
+    "also": [
+     "soxulcanabənzər çıxıntı",
+     "soxulcanvari çıxıntı",
+     "appendiks",
+     "аппендикс",
+     "червеобразный отросток"
+    ]
+   },
+   "pharynx": {
+    "names": {
+     "az": "Udlaq",
+     "ru": "Глотка",
+     "en": "Pharynx"
+    },
+    "also": [
+     "boğaz"
+    ]
+   },
+   "esophagus": {
+    "names": {
+     "az": "Qida borusu",
+     "ru": "Пищевод",
+     "en": "Oesophagus"
+    },
+    "also": [
+     "qida borusu (özofaq)",
+     "özofaq",
+     "esophagus",
+     "gullet"
+    ]
+   },
+   "stomach": {
+    "names": {
+     "az": "Mədə",
+     "ru": "Желудок",
+     "en": "Stomach"
+    },
+    "also": []
+   },
+   "pancreas": {
+    "names": {
+     "az": "Mədəaltı vəzi",
+     "ru": "Поджелудочная железа",
+     "en": "Pancreas"
+    },
+    "also": [
+     "mədə altı vəzi",
+     "pankreas",
+     "mədəaltı vəzisi"
+    ]
+   },
+   "small_intestine": {
+    "names": {
+     "az": "Nazik bağırsaq",
+     "ru": "Тонкая кишка",
+     "en": "Small intestine"
+    },
+    "also": [
+     "nazik bağırsaqlar",
+     "small bowel"
+    ]
+   },
+   "rectum": {
+    "names": {
+     "az": "Düz bağırsaq",
+     "ru": "Прямая кишка",
+     "en": "Rectum"
+    },
+    "also": [
+     "düzbağırsaq"
+    ]
+   }
+  }
+ },
+ "respiratory": {
+  "subject": "body",
+  "title": {
+   "az": "Tənəffüs sistemi",
+   "ru": "Дыхательная система",
+   "en": "Respiratory system"
+  },
+  "parts": {
+   "nasal_cavity": {
+    "names": {
+     "az": "Burun boşluğu",
+     "ru": "Носовая полость",
+     "en": "Nasal cavity"
+    },
+    "also": [
+     "burun",
+     "полость носа",
+     "nose"
+    ]
+   },
+   "oral_cavity": {
+    "names": {
+     "az": "Ağız boşluğu",
+     "ru": "Ротовая полость",
+     "en": "Oral cavity (mouth)"
+    },
+    "also": [
+     "ağız",
+     "полость рта",
+     "рот",
+     "mouth",
+     "oral cavity"
+    ]
+   },
+   "larynx": {
+    "names": {
+     "az": "Qırtlaq",
+     "ru": "Гортань",
+     "en": "Larynx"
+    },
+    "also": [
+     "səs aparatı"
+    ]
+   },
+   "bronchioles": {
+    "names": {
+     "az": "Bronxiollar",
+     "ru": "Бронхиолы",
+     "en": "Bronchioles"
+    },
+    "also": [
+     "bronxiol",
+     "kiçik bronxlar",
+     "bronx ağacı",
+     "бронхиальное дерево",
+     "bronchial tree"
+    ]
+   },
+   "right_lung": {
+    "names": {
+     "az": "Sağ ağciyər",
+     "ru": "Правое лёгкое",
+     "en": "Right lung"
+    },
+    "also": [
+     "ağciyər",
+     "лёгкое",
+     "lung"
+    ]
+   },
+   "diaphragm": {
+    "names": {
+     "az": "Diafraqma",
+     "ru": "Диафрагма",
+     "en": "Diaphragm"
+    },
+    "also": [
+     "diafraqma əzələsi"
+    ]
+   },
+   "pharynx": {
+    "names": {
+     "az": "Udlaq",
+     "ru": "Глотка",
+     "en": "Pharynx"
+    },
+    "also": [
+     "boğaz"
+    ]
+   },
+   "esophagus": {
+    "names": {
+     "az": "Qida borusu",
+     "ru": "Пищевод",
+     "en": "Oesophagus"
+    },
+    "also": [
+     "özofaq",
+     "esophagus",
+     "gullet"
+    ]
+   },
+   "trachea": {
+    "names": {
+     "az": "Nəfəs borusu (traxeya)",
+     "ru": "Трахея",
+     "en": "Trachea (windpipe)"
+    },
+    "also": [
+     "nəfəs borusu",
+     "traxeya",
+     "trachea",
+     "windpipe"
+    ]
+   },
+   "bronchi": {
+    "names": {
+     "az": "Bronxlar",
+     "ru": "Бронхи",
+     "en": "Bronchi"
+    },
+    "also": [
+     "bronx",
+     "əsas bronx",
+     "бронх",
+     "главный бронх",
+     "bronchus",
+     "main bronchus"
+    ]
+   },
+   "left_lung": {
+    "names": {
+     "az": "Sol ağciyər",
+     "ru": "Левое лёгкое",
+     "en": "Left lung"
+    },
+    "also": [
+     "ağciyər",
+     "лёгкое",
+     "lung"
+    ]
+   }
+  }
+ },
+ "urinary": {
+  "subject": "body",
+  "title": {
+   "az": "Sidik-ifrazat sistemi",
+   "ru": "Мочевыделительная система",
+   "en": "Urinary system"
+  },
+  "parts": {
+   "ribs": {
+    "names": {
+     "az": "Qabırğalar",
+     "ru": "Рёбра",
+     "en": "Ribs"
+    },
+    "also": [
+     "qabırğa",
+     "ребро",
+     "rib"
+    ]
+   },
+   "renal_vein": {
+    "names": {
+     "az": "Böyrək venası",
+     "ru": "Почечная вена",
+     "en": "Renal vein"
+    },
+    "also": []
+   },
+   "kidney": {
+    "names": {
+     "az": "Böyrək",
+     "ru": "Почка",
+     "en": "Kidney"
+    },
+    "also": [
+     "böyrəklər",
+     "почки",
+     "kidneys",
+     "sol böyrək",
+     "sağ böyrək"
+    ]
+   },
+   "inferior_vena_cava": {
+    "names": {
+     "az": "Aşağı boş vena",
+     "ru": "Нижняя полая вена",
+     "en": "Inferior vena cava"
+    },
+    "also": [
+     "boş vena",
+     "полая вена",
+     "vena cava"
+    ]
+   },
+   "ureter": {
+    "names": {
+     "az": "Sidik axarı",
+     "ru": "Мочеточник",
+     "en": "Ureter"
+    },
+    "also": [
+     "sidik axarları",
+     "мочеточники",
+     "ureters"
+    ]
+   },
+   "urethra": {
+    "names": {
+     "az": "Sidik kanalı",
+     "ru": "Мочеиспускательный канал",
+     "en": "Urethra"
+    },
+    "also": [
+     "sidik buraxan kanal",
+     "sidik ifrazı kanalı",
+     "uretra",
+     "уретра"
+    ]
+   },
+   "adrenal_gland": {
+    "names": {
+     "az": "Böyrəküstü vəzi",
+     "ru": "Надпочечник",
+     "en": "Adrenal gland"
+    },
+    "also": [
+     "böyrəküstü vəzilər",
+     "böyrək üstü vəzi",
+     "надпочечники",
+     "adrenal glands",
+     "suprarenal gland"
+    ]
+   },
+   "renal_artery": {
+    "names": {
+     "az": "Böyrək arteriyası",
+     "ru": "Почечная артерия",
+     "en": "Renal artery"
+    },
+    "also": []
+   },
+   "aorta": {
+    "names": {
+     "az": "Aorta",
+     "ru": "Аорта",
+     "en": "Aorta"
+    },
+    "also": [
+     "qarın aortası",
+     "брюшная аорта",
+     "abdominal aorta"
+    ]
+   },
+   "bladder": {
+    "names": {
+     "az": "Sidik kisəsi",
+     "ru": "Мочевой пузырь",
+     "en": "Urinary bladder"
+    },
+    "also": [
+     "sidik qovuğu",
+     "bladder"
+    ]
+   }
+  }
+ },
+ "plant_cell": {
+  "subject": "cell",
+  "title": {
+   "az": "Bitki hüceyrəsi",
+   "ru": "Растительная клетка",
+   "en": "Plant cell"
+  },
+  "parts": {
+   "chloroplast": {
+    "names": {
+     "az": "Xloroplast",
+     "ru": "Хлоропласт",
+     "en": "Chloroplast"
+    },
+    "also": [
+     "xloroplastlar",
+     "plastid"
+    ]
+   },
+   "vacuole": {
+    "names": {
+     "az": "Vakuol",
+     "ru": "Вакуоль",
+     "en": "Vacuole"
+    },
+    "also": [
+     "mərkəzi vakuol",
+     "hüceyrə şirəsi",
+     "central vacuole"
+    ]
+   },
+   "cell_wall": {
+    "names": {
+     "az": "Hüceyrə divarı",
+     "ru": "Клеточная стенка",
+     "en": "Cell wall"
+    },
+    "also": [
+     "hüceyrə qılafı",
+     "sellüloz divar",
+     "клеточная оболочка"
+    ]
+   },
+   "cytoplasm": {
+    "names": {
+     "az": "Sitoplazma",
+     "ru": "Цитоплазма",
+     "en": "Cytoplasm"
+    },
+    "also": []
+   },
+   "nucleus": {
+    "names": {
+     "az": "Nüvə",
+     "ru": "Ядро",
+     "en": "Nucleus"
+    },
+    "also": []
+   },
+   "golgi": {
+    "names": {
+     "az": "Holci kompleksi",
+     "ru": "Комплекс Гольджи",
+     "en": "Golgi apparatus"
+    },
+    "also": [
+     "Holci aparatı",
+     "Qolci kompleksi",
+     "Holci cisimciyi",
+     "аппарат Гольджи",
+     "Golgi body",
+     "Golgi complex"
+    ]
+   },
+   "plasmodesmata": {
+    "names": {
+     "az": "Plazmodesma",
+     "ru": "Плазмодесмы",
+     "en": "Plasmodesmata"
+    },
+    "also": [
+     "plazmodesmalar",
+     "плазмодесма"
+    ]
+   },
+   "mitochondrion": {
+    "names": {
+     "az": "Mitoxondri",
+     "ru": "Митохондрия",
+     "en": "Mitochondrion"
+    },
+    "also": [
+     "mitoxondrilər",
+     "митохондрии",
+     "mitochondria"
+    ]
+   },
+   "cell_membrane": {
+    "names": {
+     "az": "Hüceyrə membranı",
+     "ru": "Плазматическая мембрана",
+     "en": "Cell (plasma) membrane"
+    },
+    "also": [
+     "sitoplazmatik membran",
+     "plazmatik membran",
+     "plazmolemma",
+     "membran",
+     "цитоплазматическая мембрана",
+     "клеточная мембрана",
+     "plasma membrane",
+     "cell membrane"
+    ]
+   },
+   "ribosome": {
+    "names": {
+     "az": "Ribosom",
+     "ru": "Рибосома",
+     "en": "Ribosome"
+    },
+    "also": [
+     "ribosomlar",
+     "рибосомы",
+     "ribosomes"
+    ]
+   },
+   "nucleolus": {
+    "names": {
+     "az": "Nüvəcik",
+     "ru": "Ядрышко",
+     "en": "Nucleolus"
+    },
+    "also": []
+   },
+   "er": {
+    "names": {
+     "az": "Endoplazmatik şəbəkə",
+     "ru": "Эндоплазматическая сеть",
+     "en": "Endoplasmic reticulum"
+    },
+    "also": [
+     "ES",
+     "EPŞ",
+     "endoplazmatik tor",
+     "dənəvər endoplazmatik şəbəkə",
+     "ЭПС",
+     "ЭПР",
+     "эндоплазматический ретикулум",
+     "шероховатая ЭПС",
+     "ER",
+     "rough ER"
+    ]
+   }
+  }
+ },
+ "animal_cell": {
+  "subject": "cell",
+  "title": {
+   "az": "Heyvan hüceyrəsi",
+   "ru": "Животная клетка",
+   "en": "Animal cell"
+  },
+  "parts": {
+   "golgi": {
+    "names": {
+     "az": "Holci kompleksi",
+     "ru": "Комплекс Гольджи",
+     "en": "Golgi apparatus"
+    },
+    "also": [
+     "Holci aparatı",
+     "Qolci kompleksi",
+     "Holci cisimciyi",
+     "аппарат Гольджи",
+     "Golgi body",
+     "Golgi complex"
+    ]
+   },
+   "nucleolus": {
+    "names": {
+     "az": "Nüvəcik",
+     "ru": "Ядрышко",
+     "en": "Nucleolus"
+    },
+    "also": []
+   },
+   "nucleus": {
+    "names": {
+     "az": "Nüvə",
+     "ru": "Ядро",
+     "en": "Nucleus"
+    },
+    "also": []
+   },
+   "smooth_er": {
+    "names": {
+     "az": "Hamar endoplazmatik şəbəkə",
+     "ru": "Гладкая ЭПС",
+     "en": "Smooth endoplasmic reticulum"
+    },
+    "also": [
+     "hamar ES",
+     "aqranulyar endoplazmatik şəbəkə",
+     "dənəsiz endoplazmatik şəbəkə",
+     "гладкая эндоплазматическая сеть",
+     "агранулярная ЭПС",
+     "smooth ER"
+    ]
+   },
+   "cytoplasm": {
+    "names": {
+     "az": "Sitoplazma",
+     "ru": "Цитоплазма",
+     "en": "Cytoplasm"
+    },
+    "also": []
+   },
+   "cell_membrane": {
+    "names": {
+     "az": "Hüceyrə membranı",
+     "ru": "Плазматическая мембрана",
+     "en": "Cell (plasma) membrane"
+    },
+    "also": [
+     "sitoplazmatik membran",
+     "plazmatik membran",
+     "plazmolemma",
+     "membran",
+     "hüceyrə qişası",
+     "цитоплазматическая мембрана",
+     "клеточная мембрана",
+     "plasma membrane",
+     "cell membrane"
+    ]
+   },
+   "lysosome": {
+    "names": {
+     "az": "Lizosom",
+     "ru": "Лизосома",
+     "en": "Lysosome"
+    },
+    "also": [
+     "lizosomlar",
+     "лизосомы"
+    ]
+   },
+   "ribosome": {
+    "names": {
+     "az": "Ribosom",
+     "ru": "Рибосома",
+     "en": "Ribosome"
+    },
+    "also": [
+     "ribosomlar",
+     "рибосомы",
+     "ribosomes"
+    ]
+   },
+   "mitochondrion": {
+    "names": {
+     "az": "Mitoxondri",
+     "ru": "Митохондрия",
+     "en": "Mitochondrion"
+    },
+    "also": [
+     "mitoxondrilər",
+     "митохондрии",
+     "mitochondria"
+    ]
+   },
+   "centrosome": {
+    "names": {
+     "az": "Hüceyrə mərkəzi (sentriollar)",
+     "ru": "Клеточный центр (центриоли)",
+     "en": "Centrosome (centrioles)"
+    },
+    "also": [
+     "hüceyrə mərkəzi",
+     "mərkəzcik",
+     "sentriol",
+     "sentriollar",
+     "sentrosom",
+     "клеточный центр",
+     "центриоли",
+     "центросома",
+     "centrioles",
+     "centrosome"
+    ]
+   },
+   "rough_er": {
+    "names": {
+     "az": "Dənəvər endoplazmatik şəbəkə",
+     "ru": "Шероховатая ЭПС",
+     "en": "Rough endoplasmic reticulum"
+    },
+    "also": [
+     "dənəvər ES",
+     "dənəli endoplazmatik şəbəkə",
+     "qranulyar endoplazmatik şəbəkə",
+     "endoplazmatik şəbəkə",
+     "шероховатая эндоплазматическая сеть",
+     "гранулярная ЭПС",
+     "rough ER"
+    ]
+   }
+  }
+ },
+ "bacterium": {
+  "subject": "cell",
+  "title": {
+   "az": "Bakteriya hüceyrəsi",
+   "ru": "Бактериальная клетка",
+   "en": "Bacterial cell"
+  },
+  "parts": {
+   "pili": {
+    "names": {
+     "az": "Pililər",
+     "ru": "Пили (ворсинки)",
+     "en": "Pili"
+    },
+    "also": [
+     "pili",
+     "fimbriyalar",
+     "xovcuqlar",
+     "qılcıqlar",
+     "пили",
+     "фимбрии",
+     "ворсинки",
+     "pilus",
+     "fimbriae"
+    ]
+   },
+   "plasmid": {
+    "names": {
+     "az": "Plazmid",
+     "ru": "Плазмида",
+     "en": "Plasmid"
+    },
+    "also": [
+     "plazmidlər",
+     "плазмиды"
+    ]
+   },
+   "cytoplasm": {
+    "names": {
+     "az": "Sitoplazma",
+     "ru": "Цитоплазма",
+     "en": "Cytoplasm"
+    },
+    "also": []
+   },
+   "ribosome": {
+    "names": {
+     "az": "Ribosom",
+     "ru": "Рибосома",
+     "en": "Ribosome"
+    },
+    "also": [
+     "ribosomlar",
+     "рибосомы",
+     "ribosomes"
+    ]
+   },
+   "capsule": {
+    "names": {
+     "az": "Kapsul",
+     "ru": "Капсула",
+     "en": "Capsule"
+    },
+    "also": [
+     "selikli kapsul",
+     "selik qişası",
+     "selikli qişa",
+     "слизистая капсула"
+    ]
+   },
+   "cell_wall": {
+    "names": {
+     "az": "Hüceyrə divarı",
+     "ru": "Клеточная стенка",
+     "en": "Cell wall"
+    },
+    "also": [
+     "hüceyrə qılafı",
+     "клеточная оболочка"
+    ]
+   },
+   "cell_membrane": {
+    "names": {
+     "az": "Hüceyrə membranı",
+     "ru": "Плазматическая мембрана",
+     "en": "Plasma membrane"
+    },
+    "also": [
+     "sitoplazmatik membran",
+     "plazmatik membran",
+     "plazmolemma",
+     "membran",
+     "цитоплазматическая мембрана",
+     "клеточная мембрана",
+     "cell membrane"
+    ]
+   },
+   "flagellum": {
+    "names": {
+     "az": "Qamçı",
+     "ru": "Жгутик",
+     "en": "Flagellum"
+    },
+    "also": [
+     "qamçılar",
+     "qamçıcıq",
+     "жгутики",
+     "flagella"
+    ]
+   },
+   "nucleoid": {
+    "names": {
+     "az": "Nukleoid (halqavi DNT)",
+     "ru": "Нуклеоид (кольцевая ДНК)",
+     "en": "Nucleoid (circular DNA)"
+    },
+    "also": [
+     "nukleoid",
+     "halqavi DNT",
+     "DNT",
+     "bakteriya xromosomu",
+     "нуклеоид",
+     "кольцевая ДНК",
+     "ДНК",
+     "nucleoid",
+     "DNA",
+     "circular DNA"
+    ]
+   }
+  }
+ },
+ "leaf": {
+  "subject": "plant",
+  "title": {
+   "az": "Yarpağın daxili quruluşu",
+   "ru": "Внутреннее строение листа",
+   "en": "Leaf cross-section"
+  },
+  "parts": {
+   "cuticle": {
+    "names": {
+     "az": "Kutikula",
+     "ru": "Кутикула",
+     "en": "Cuticle"
+    },
+    "also": [
+     "mum təbəqəsi",
+     "кутикула"
+    ]
+   },
+   "upper_epidermis": {
+    "names": {
+     "az": "Üst epidermis (dəricik)",
+     "ru": "Верхний эпидермис (кожица)",
+     "en": "Upper epidermis"
+    },
+    "also": [
+     "üst dəricik",
+     "epidermis",
+     "dəricik",
+     "örtük toxuması",
+     "верхняя кожица",
+     "эпидермис",
+     "кожица",
+     "epidermis"
+    ]
+   },
+   "chloroplast": {
+    "names": {
+     "az": "Xloroplast",
+     "ru": "Хлоропласт",
+     "en": "Chloroplast"
+    },
+    "also": [
+     "xloroplastlar",
+     "хлоропласты",
+     "chloroplasts"
+    ]
+   },
+   "palisade": {
+    "names": {
+     "az": "Sütunvari toxuma",
+     "ru": "Столбчатая ткань",
+     "en": "Palisade mesophyll"
+    },
+    "also": [
+     "sütunvari mezofil",
+     "sütunşəkilli toxuma",
+     "sütunvari parenxim",
+     "столбчатый мезофилл",
+     "палисадная паренхима",
+     "palisade layer",
+     "palisade cells"
+    ]
+   },
+   "spongy": {
+    "names": {
+     "az": "Süngəri toxuma",
+     "ru": "Губчатая ткань",
+     "en": "Spongy mesophyll"
+    },
+    "also": [
+     "süngəri mezofil",
+     "süngərvari toxuma",
+     "süngəri parenxim",
+     "губчатый мезофилл",
+     "губчатая паренхима",
+     "spongy layer"
+    ]
+   },
+   "lower_epidermis": {
+    "names": {
+     "az": "Alt epidermis (dəricik)",
+     "ru": "Нижний эпидермис (кожица)",
+     "en": "Lower epidermis"
+    },
+    "also": [
+     "alt dəricik",
+     "epidermis",
+     "dəricik",
+     "нижняя кожица",
+     "эпидермис",
+     "кожица",
+     "epidermis"
+    ]
+   },
+   "vascular_bundle": {
+    "names": {
+     "az": "Yarpaq damarı (ötürücü dəstə)",
+     "ru": "Жилка (проводящий пучок)",
+     "en": "Vein (vascular bundle)"
+    },
+    "also": [
+     "damar",
+     "ötürücü dəstə",
+     "keçirici dəstə",
+     "ötürücü toxuma",
+     "жилка",
+     "проводящий пучок",
+     "vein",
+     "vascular bundle"
+    ]
+   },
+   "xylem": {
+    "names": {
+     "az": "Ksilem (oduncaq)",
+     "ru": "Ксилема (древесина)",
+     "en": "Xylem"
+    },
+    "also": [
+     "ksilema",
+     "oduncaq",
+     "oduncaq boruları",
+     "su boruları",
+     "ксилема",
+     "древесина",
+     "сосуды"
+    ]
+   },
+   "phloem": {
+    "names": {
+     "az": "Floem (lub)",
+     "ru": "Флоэма (луб)",
+     "en": "Phloem"
+    },
+    "also": [
+     "floema",
+     "lub",
+     "ləf",
+     "ələkvari borular",
+     "флоэма",
+     "луб",
+     "ситовидные трубки"
+    ]
+   },
+   "air_space": {
+    "names": {
+     "az": "Hüceyrəarası boşluq",
+     "ru": "Межклетник",
+     "en": "Air space"
+    },
+    "also": [
+     "hüceyrəarası sahə",
+     "hava boşluğu",
+     "межклетники",
+     "межклеточное пространство",
+     "intercellular space",
+     "air spaces"
+    ]
+   },
+   "guard_cell": {
+    "names": {
+     "az": "Qapayıcı hüceyrə",
+     "ru": "Замыкающая клетка",
+     "en": "Guard cell"
+    },
+    "also": [
+     "qapayıcı hüceyrələr",
+     "замыкающие клетки",
+     "guard cells"
+    ]
+   },
+   "stoma": {
+    "names": {
+     "az": "Ağızcıq",
+     "ru": "Устьице",
+     "en": "Stoma"
+    },
+    "also": [
+     "ağızcıqlar",
+     "stoma",
+     "ağızcıq yarığı",
+     "устьица",
+     "устьичная щель",
+     "stomata"
+    ]
+   }
+  }
+ },
+ "seed": {
+  "subject": "plant",
+  "title": {
+   "az": "İkiləpəli bitkinin toxumu",
+   "ru": "Семя двудольного растения",
+   "en": "Dicot seed"
+  },
+  "parts": {
+   "cotyledon": {
+    "names": {
+     "az": "Ləpə",
+     "ru": "Семядоля",
+     "en": "Cotyledon"
+    },
+    "also": [
+     "ləpələr",
+     "toxum ləpəsi",
+     "семядоли",
+     "cotyledons"
+    ]
+   },
+   "seed_coat": {
+    "names": {
+     "az": "Toxum qabığı",
+     "ru": "Семенная кожура",
+     "en": "Seed coat"
+    },
+    "also": [
+     "qabıq",
+     "toxum örtüyü",
+     "кожура",
+     "testa"
+    ]
+   },
+   "endosperm": {
+    "names": {
+     "az": "Endosperm",
+     "ru": "Эндосперм",
+     "en": "Endosperm"
+    },
+    "also": [
+     "ehtiyat qida toxuması",
+     "endosperma"
+    ]
+   },
+   "hypocotyl": {
+    "names": {
+     "az": "Rüşeym gövdəciyi",
+     "ru": "Подсемядольное колено (стебелёк)",
+     "en": "Hypocotyl"
+    },
+    "also": [
+     "gövdəcik",
+     "rüşeymin gövdəciyi",
+     "hipokotil",
+     "стебелёк",
+     "зародышевый стебелёк",
+     "гипокотиль"
+    ]
+   },
+   "radicle": {
+    "names": {
+     "az": "Rüşeym kökcüyü",
+     "ru": "Зародышевый корешок",
+     "en": "Radicle"
+    },
+    "also": [
+     "kökcük",
+     "rüşeymin kökcüyü",
+     "корешок",
+     "embryonic root"
+    ]
+   },
+   "hilum": {
+    "names": {
+     "az": "Toxum çapığı",
+     "ru": "Рубчик",
+     "en": "Hilum"
+    },
+    "also": [
+     "çapıq",
+     "göbəkcik",
+     "рубчик семени"
+    ]
+   },
+   "micropyle": {
+    "names": {
+     "az": "Mikropile (toxumgiriş)",
+     "ru": "Микропиле (пыльцевход)",
+     "en": "Micropyle"
+    },
+    "also": [
+     "mikropile",
+     "toxumgiriş",
+     "tozcuqgiriş",
+     "микропиле",
+     "пыльцевход",
+     "семявход"
+    ]
+   }
+  }
+ },
+ "distillation": {
+  "subject": "lab",
+  "title": {
+   "az": "Distillə (qovma) qurğusu",
+   "ru": "Прибор для перегонки (дистилляции)",
+   "en": "Simple distillation apparatus"
+  },
+  "parts": {
+   "thermometer": {
+    "names": {
+     "az": "Termometr",
+     "ru": "Термометр",
+     "en": "Thermometer"
+    },
+    "also": []
+   },
+   "flask": {
+    "names": {
+     "az": "Dibi yumru kolba",
+     "ru": "Круглодонная колба",
+     "en": "Round-bottom flask"
+    },
+    "also": [
+     "distillə kolbası",
+     "Vürs kolbası",
+     "kolba",
+     "колба Вюрца",
+     "перегонная колба",
+     "distillation flask"
+    ]
+   },
+   "mixture": {
+    "names": {
+     "az": "Qarışıq (distillə olunan maye)",
+     "ru": "Перегоняемая смесь",
+     "en": "Mixture being distilled"
+    },
+    "also": [
+     "qarışıq",
+     "maye",
+     "məhlul",
+     "смесь",
+     "жидкость",
+     "mixture",
+     "liquid"
+    ]
+   },
+   "heating_bath": {
+    "names": {
+     "az": "Qızdırıcı hamam",
+     "ru": "Нагревательная баня",
+     "en": "Heating bath"
+    },
+    "also": [
+     "su hamamı",
+     "yağ hamamı",
+     "hamam",
+     "водяная баня",
+     "масляная баня",
+     "water bath",
+     "oil bath"
+    ]
+   },
+   "hot_plate": {
+    "names": {
+     "az": "Elektrik qızdırıcı",
+     "ru": "Электроплитка",
+     "en": "Hot plate"
+    },
+    "also": [
+     "qızdırıcı",
+     "plitə",
+     "elektrik plitəsi",
+     "нагреватель",
+     "heater"
+    ]
+   },
+   "water_out": {
+    "names": {
+     "az": "Suyun çıxışı",
+     "ru": "Выход воды",
+     "en": "Water out"
+    },
+    "also": [
+     "su çıxışı",
+     "isti suyun çıxışı",
+     "выход охлаждающей воды"
+    ]
+   },
+   "water_in": {
+    "names": {
+     "az": "Suyun girişi",
+     "ru": "Вход воды",
+     "en": "Water in"
+    },
+    "also": [
+     "su girişi",
+     "soyuq suyun girişi",
+     "вход охлаждающей воды"
+    ]
+   },
+   "condenser": {
+    "names": {
+     "az": "Soyuducu (Libix soyuducusu)",
+     "ru": "Холодильник Либиха",
+     "en": "Liebig condenser"
+    },
+    "also": [
+     "soyuducu",
+     "Libix soyuducusu",
+     "Libih soyuducusu",
+     "холодильник",
+     "condenser"
+    ]
+   },
+   "adapter": {
+    "names": {
+     "az": "Allonj",
+     "ru": "Аллонж",
+     "en": "Adapter"
+    },
+    "also": [
+     "alonj",
+     "adapter",
+     "keçirici boru"
+    ]
+   },
+   "receiver": {
+    "names": {
+     "az": "Qəbuledici kolba",
+     "ru": "Приёмная колба",
+     "en": "Receiving flask"
+    },
+    "also": [
+     "qəbuledici",
+     "приёмник",
+     "receiver"
+    ]
+   },
+   "distillate": {
+    "names": {
+     "az": "Distillat",
+     "ru": "Дистиллят",
+     "en": "Distillate"
+    },
+    "also": [
+     "distillə olunmuş maye",
+     "təmiz maye",
+     "конденсат",
+     "distilled liquid"
+    ]
+   },
+   "cooling_bath": {
+    "names": {
+     "az": "Soyuducu hamam (soyuq su)",
+     "ru": "Охлаждающая баня",
+     "en": "Cooling bath"
+    },
+    "also": [
+     "soyuq su",
+     "buzlu su",
+     "buz hamamı",
+     "холодная вода",
+     "ice bath",
+     "cold water"
+    ]
+   }
+  }
+ },
+ "titration": {
+  "subject": "lab",
+  "title": {
+   "az": "Titrləmə qurğusu",
+   "ru": "Установка для титрования",
+   "en": "Titration apparatus"
+  },
+  "parts": {
+   "clamp": {
+    "names": {
+     "az": "Lapka (qısqac)",
+     "ru": "Лапка (зажим)",
+     "en": "Clamp"
+    },
+    "also": [
+     "lapka",
+     "qısqac",
+     "sıxac",
+     "зажим",
+     "burette clamp"
+    ]
+   },
+   "stand": {
+    "names": {
+     "az": "Ştativ",
+     "ru": "Штатив",
+     "en": "Retort stand"
+    },
+    "also": [
+     "laboratoriya ştativi",
+     "ştativin dayağı",
+     "stand"
+    ]
+   },
+   "base": {
+    "names": {
+     "az": "Ştativin oturacağı",
+     "ru": "Основание штатива",
+     "en": "Stand base"
+    },
+    "also": [
+     "oturacaq",
+     "altlıq",
+     "основание",
+     "base"
+    ]
+   },
+   "burette": {
+    "names": {
+     "az": "Büret",
+     "ru": "Бюретка",
+     "en": "Burette"
+    },
+    "also": [
+     "byuret",
+     "бюретка"
+    ]
+   },
+   "scale": {
+    "names": {
+     "az": "Bölgülər (şkala)",
+     "ru": "Шкала (деления)",
+     "en": "Graduations (scale)"
+    },
+    "also": [
+     "şkala",
+     "bölgü",
+     "bölgülər",
+     "ölçü xətləri",
+     "деления",
+     "scale",
+     "graduations"
+    ]
+   },
+   "tap": {
+    "names": {
+     "az": "Kran",
+     "ru": "Кран",
+     "en": "Stopcock (tap)"
+    },
+    "also": [
+     "büretin kranı",
+     "краник",
+     "tap",
+     "stopcock"
+    ]
+   },
+   "tip": {
+    "names": {
+     "az": "Büretin ucu",
+     "ru": "Носик бюретки",
+     "en": "Burette tip"
+    },
+    "also": [
+     "uc",
+     "burun",
+     "носик",
+     "jet",
+     "tip"
+    ]
+   },
+   "flask": {
+    "names": {
+     "az": "Konusvari kolba",
+     "ru": "Коническая колба",
+     "en": "Conical flask"
+    },
+    "also": [
+     "konik kolba",
+     "Erlenmeyer kolbası",
+     "titrləmə kolbası",
+     "колба Эрленмейера",
+     "Erlenmeyer flask"
+    ]
+   },
+   "solution": {
+    "names": {
+     "az": "Titrlənən məhlul (indikatorla)",
+     "ru": "Титруемый раствор (с индикатором)",
+     "en": "Solution being titrated (with indicator)"
+    },
+    "also": [
+     "məhlul",
+     "indikator",
+     "fenolftalein",
+     "раствор",
+     "solution",
+     "analyte"
+    ]
+   },
+   "tile": {
+    "names": {
+     "az": "Ağ kafel",
+     "ru": "Белая плитка",
+     "en": "White tile"
+    },
+    "also": [
+     "ağ altlıq",
+     "ağ kağız",
+     "ağ lövhə",
+     "white tile"
+    ]
+   }
+  }
+ },
+ "filtration": {
+  "subject": "lab",
+  "title": {
+   "az": "Süzmə (filtrləmə)",
+   "ru": "Фильтрование",
+   "en": "Filtration"
+  },
+  "parts": {
+   "mixture": {
+    "names": {
+     "az": "Süzülən qarışıq",
+     "ru": "Фильтруемая смесь",
+     "en": "Mixture being filtered"
+    },
+    "also": [
+     "qarışıq",
+     "bulanıq maye",
+     "suspenziya",
+     "смесь",
+     "взвесь",
+     "mixture",
+     "suspension"
+    ]
+   },
+   "glass_rod": {
+    "names": {
+     "az": "Şüşə çubuq",
+     "ru": "Стеклянная палочка",
+     "en": "Glass rod"
+    },
+    "also": [
+     "çubuq",
+     "şüşə çubuqcuq",
+     "палочка",
+     "stirring rod"
+    ]
+   },
+   "stand": {
+    "names": {
+     "az": "Ştativ",
+     "ru": "Штатив",
+     "en": "Retort stand"
+    },
+    "also": [
+     "laboratoriya ştativi",
+     "stand"
+    ]
+   },
+   "beaker": {
+    "names": {
+     "az": "Kimyəvi stəkan",
+     "ru": "Химический стакан",
+     "en": "Beaker"
+    },
+    "also": [
+     "stəkan",
+     "qəbuledici stəkan",
+     "стакан",
+     "beaker"
+    ]
+   },
+   "filtrate": {
+    "names": {
+     "az": "Filtrat",
+     "ru": "Фильтрат",
+     "en": "Filtrate"
+    },
+    "also": [
+     "süzüntü",
+     "təmiz maye",
+     "фильтрат"
+    ]
+   },
+   "filter_paper": {
+    "names": {
+     "az": "Filtr kağızı",
+     "ru": "Фильтровальная бумага",
+     "en": "Filter paper"
+    },
+    "also": [
+     "filtr",
+     "süzgəc kağızı",
+     "бумажный фильтр",
+     "filter"
+    ]
+   },
+   "ring": {
+    "names": {
+     "az": "Ştativin halqası",
+     "ru": "Кольцо штатива",
+     "en": "Ring (of the stand)"
+    },
+    "also": [
+     "halqa",
+     "qıf tutan halqa",
+     "кольцо",
+     "ring clamp",
+     "retort ring"
+    ]
+   },
+   "residue": {
+    "names": {
+     "az": "Çöküntü (filtrdə qalan maddə)",
+     "ru": "Осадок",
+     "en": "Residue"
+    },
+    "also": [
+     "çöküntü",
+     "qalıq",
+     "filtrdə qalan",
+     "осадок на фильтре",
+     "precipitate"
+    ]
+   },
+   "funnel": {
+    "names": {
+     "az": "Qıf",
+     "ru": "Воронка",
+     "en": "Funnel"
+    },
+    "also": [
+     "şüşə qıf",
+     "qıfın borusu",
+     "воронка",
+     "filter funnel"
+    ]
+   }
+  }
+ },
+ "glassware": {
+  "subject": "lab",
+  "title": {
+   "az": "Laboratoriya qabları",
+   "ru": "Лабораторная посуда",
+   "en": "Laboratory glassware"
+  },
+  "parts": {
+   "conical_flask": {
+    "names": {
+     "az": "Konusvari kolba",
+     "ru": "Коническая колба",
+     "en": "Conical flask"
+    },
+    "also": [
+     "konik kolba",
+     "Erlenmeyer kolbası",
+     "колба Эрленмейера",
+     "Erlenmeyer flask"
+    ]
+   },
+   "round_flask": {
+    "names": {
+     "az": "Dibi yumru kolba",
+     "ru": "Круглодонная колба",
+     "en": "Round-bottom flask"
+    },
+    "also": [
+     "yumrudibli kolba",
+     "dairəvi kolba",
+     "kürəvi kolba",
+     "круглая колба",
+     "round-bottomed flask"
+    ]
+   },
+   "spirit_lamp": {
+    "names": {
+     "az": "Spirt lampası",
+     "ru": "Спиртовка",
+     "en": "Spirit lamp"
+    },
+    "also": [
+     "spirtovka",
+     "spirt lampa",
+     "спиртовая лампа",
+     "alcohol lamp",
+     "alcohol burner"
+    ]
+   },
+   "measuring_cylinder": {
+    "names": {
+     "az": "Ölçü silindri",
+     "ru": "Мерный цилиндр",
+     "en": "Measuring cylinder"
+    },
+    "also": [
+     "menzurka",
+     "ölçülü silindr",
+     "мензурка",
+     "graduated cylinder"
+    ]
+   },
+   "evaporating_dish": {
+    "names": {
+     "az": "Çini kasa",
+     "ru": "Фарфоровая чашка",
+     "en": "Evaporating dish"
+    },
+    "also": [
+     "buxarlandırma kasası",
+     "çini fincan",
+     "выпарительная чашка",
+     "фарфоровая чашка для выпаривания"
+    ]
+   },
+   "beaker": {
+    "names": {
+     "az": "Kimyəvi stəkan",
+     "ru": "Химический стакан",
+     "en": "Beaker"
+    },
+    "also": [
+     "stəkan",
+     "laboratoriya stəkanı",
+     "стакан"
+    ]
+   },
+   "funnel": {
+    "names": {
+     "az": "Qıf",
+     "ru": "Воронка",
+     "en": "Funnel"
+    },
+    "also": [
+     "şüşə qıf",
+     "воронка"
+    ]
+   },
+   "pipette": {
+    "names": {
+     "az": "Pipet",
+     "ru": "Пипетка",
+     "en": "Pipette"
+    },
+    "also": [
+     "ölçü pipeti",
+     "Mor pipeti",
+     "пипетка Мора",
+     "volumetric pipette"
+    ]
+   },
+   "test_tube": {
+    "names": {
+     "az": "Sınaq şüşəsi",
+     "ru": "Пробирка",
+     "en": "Test tube"
+    },
+    "also": [
+     "probirka",
+     "пробирка"
+    ]
+   }
+  }
+ },
+ "gas_collection": {
+  "subject": "lab",
+  "title": {
+   "az": "Qazın su altında toplanması",
+   "ru": "Собирание газа над водой",
+   "en": "Collecting a gas over water"
+  },
+  "parts": {
+   "stopper": {
+    "names": {
+     "az": "Tıxac",
+     "ru": "Пробка",
+     "en": "Stopper (bung)"
+    },
+    "also": [
+     "rezin tıxac",
+     "probka",
+     "резиновая пробка",
+     "bung",
+     "stopper"
+    ]
+   },
+   "clamp": {
+    "names": {
+     "az": "Lapka (qısqac)",
+     "ru": "Лапка (зажим)",
+     "en": "Clamp"
+    },
+    "also": [
+     "lapka",
+     "qısqac",
+     "sıxac",
+     "зажим"
+    ]
+   },
+   "test_tube": {
+    "names": {
+     "az": "Sınaq şüşəsi",
+     "ru": "Пробирка",
+     "en": "Test tube"
+    },
+    "also": [
+     "probirka",
+     "qaz alınan sınaq şüşəsi",
+     "пробирка",
+     "boiling tube"
+    ]
+   },
+   "stand": {
+    "names": {
+     "az": "Ştativ",
+     "ru": "Штатив",
+     "en": "Retort stand"
+    },
+    "also": [
+     "laboratoriya ştativi",
+     "stand"
+    ]
+   },
+   "acid": {
+    "names": {
+     "az": "Xlorid turşusu",
+     "ru": "Соляная кислота",
+     "en": "Hydrochloric acid"
+    },
+    "also": [
+     "turşu",
+     "HCl",
+     "turşu məhlulu",
+     "кислота",
+     "acid"
+    ]
+   },
+   "zinc": {
+    "names": {
+     "az": "Sink dənələri",
+     "ru": "Гранулы цинка",
+     "en": "Zinc granules"
+    },
+    "also": [
+     "sink",
+     "Zn",
+     "цинк",
+     "zinc"
+    ]
+   },
+   "delivery_tube": {
+    "names": {
+     "az": "Qazaparan boru",
+     "ru": "Газоотводная трубка",
+     "en": "Delivery tube"
+    },
+    "also": [
+     "qazçıxaran boru",
+     "şüşə boru",
+     "газоотводная трубка",
+     "gas delivery tube"
+    ]
+   },
+   "gas": {
+    "names": {
+     "az": "Toplanan qaz",
+     "ru": "Собранный газ",
+     "en": "Collected gas"
+    },
+    "also": [
+     "qaz",
+     "hidrogen",
+     "H2",
+     "водород",
+     "газ",
+     "gas",
+     "hydrogen"
+    ]
+   },
+   "bubbles": {
+    "names": {
+     "az": "Qaz qabarcıqları",
+     "ru": "Пузырьки газа",
+     "en": "Gas bubbles"
+    },
+    "also": [
+     "qabarcıqlar",
+     "пузырьки",
+     "bubbles"
+    ]
+   },
+   "collecting_tube": {
+    "names": {
+     "az": "Çevrilmiş sınaq şüşəsi",
+     "ru": "Перевёрнутая пробирка",
+     "en": "Inverted collecting tube"
+    },
+    "also": [
+     "qaz toplanan sınaq şüşəsi",
+     "ağzı aşağı çevrilmiş sınaq şüşəsi",
+     "qəbuledici",
+     "перевёрнутая пробирка",
+     "gas jar",
+     "collecting tube"
+    ]
+   },
+   "trough": {
+    "names": {
+     "az": "Kristallizator (su vannası)",
+     "ru": "Кристаллизатор (ванна с водой)",
+     "en": "Trough"
+    },
+    "also": [
+     "kristallizator",
+     "su vannası",
+     "vanna",
+     "кристаллизатор",
+     "ванна",
+     "pneumatic trough",
+     "water trough"
+    ]
+   },
+   "water": {
+    "names": {
+     "az": "Su",
+     "ru": "Вода",
+     "en": "Water"
+    },
+    "also": [
+     "H2O"
+    ]
+   }
+  }
+ },
+ "brain": {
+  "subject": "body",
+  "title": {
+   "az": "Baş beyin",
+   "ru": "Головной мозг",
+   "en": "Brain"
+  },
+  "parts": {
+   "central_sulcus": {
+    "names": {
+     "az": "Mərkəzi şırım",
+     "ru": "Центральная борозда",
+     "en": "Central sulcus"
+    },
+    "also": [
+     "Rolando şırımı",
+     "mərkəzi şırımı",
+     "роландова борозда",
+     "central fissure"
+    ]
+   },
+   "frontal_lobe": {
+    "names": {
+     "az": "Alın payı",
+     "ru": "Лобная доля",
+     "en": "Frontal lobe"
+    },
+    "also": [
+     "alın pay",
+     "alın hissəsi"
+    ]
+   },
+   "lateral_sulcus": {
+    "names": {
+     "az": "Yan şırım",
+     "ru": "Боковая (сильвиева) борозда",
+     "en": "Lateral sulcus"
+    },
+    "also": [
+     "Silvi şırımı",
+     "yan şırımı",
+     "боковая борозда",
+     "сильвиева борозда",
+     "Sylvian fissure",
+     "lateral fissure"
+    ]
+   },
+   "temporal_lobe": {
+    "names": {
+     "az": "Gicgah payı",
+     "ru": "Височная доля",
+     "en": "Temporal lobe"
+    },
+    "also": [
+     "gicgah pay"
+    ]
+   },
+   "parietal_lobe": {
+    "names": {
+     "az": "Təpə payı",
+     "ru": "Теменная доля",
+     "en": "Parietal lobe"
+    },
+    "also": [
+     "təpə pay"
+    ]
+   },
+   "parieto_occipital_sulcus": {
+    "names": {
+     "az": "Təpə-ənsə şırımı",
+     "ru": "Теменно-затылочная борозда",
+     "en": "Parieto-occipital sulcus"
+    },
+    "also": [
+     "təpə ənsə şırımı",
+     "parieto-occipital fissure"
+    ]
+   },
+   "occipital_lobe": {
+    "names": {
+     "az": "Ənsə payı",
+     "ru": "Затылочная доля",
+     "en": "Occipital lobe"
+    },
+    "also": [
+     "ənsə pay"
+    ]
+   },
+   "cerebellum": {
+    "names": {
+     "az": "Beyincik",
+     "ru": "Мозжечок",
+     "en": "Cerebellum"
+    },
+    "also": []
+   },
+   "brain_stem": {
+    "names": {
+     "az": "Beyin kötüyü (uzunsov beyin)",
+     "ru": "Ствол мозга (продолговатый мозг)",
+     "en": "Brain stem (medulla)"
+    },
+    "also": [
+     "beyin kötüyü",
+     "uzunsov beyin",
+     "beyin sütunu",
+     "ствол мозга",
+     "продолговатый мозг",
+     "brainstem",
+     "medulla oblongata",
+     "medulla"
+    ]
+   }
+  }
+ },
+ "skin": {
+  "subject": "body",
+  "title": {
+   "az": "Dəri",
+   "ru": "Кожа",
+   "en": "Skin"
+  },
+  "parts": {
+   "hair": {
+    "names": {
+     "az": "Tük",
+     "ru": "Волос",
+     "en": "Hair"
+    },
+    "also": [
+     "tük gövdəsi",
+     "saç",
+     "стержень волоса",
+     "hair shaft"
+    ]
+   },
+   "epidermis": {
+    "names": {
+     "az": "Epidermis (üst dəri)",
+     "ru": "Эпидермис",
+     "en": "Epidermis"
+    },
+    "also": [
+     "epidermis",
+     "üst dəri",
+     "üst qat",
+     "buynuz qat"
+    ]
+   },
+   "arrector_muscle": {
+    "names": {
+     "az": "Tükü qaldıran əzələ",
+     "ru": "Мышца, поднимающая волос",
+     "en": "Hair erector muscle"
+    },
+    "also": [
+     "tük əzələsi",
+     "tükqaldıran əzələ",
+     "arrector pili",
+     "arrector pili muscle"
+    ]
+   },
+   "hair_follicle": {
+    "names": {
+     "az": "Tük kisəsi",
+     "ru": "Волосяной фолликул",
+     "en": "Hair follicle"
+    },
+    "also": [
+     "tük follikulu",
+     "follikul",
+     "волосяная сумка",
+     "фолликул"
+    ]
+   },
+   "nerve": {
+    "names": {
+     "az": "Sinir",
+     "ru": "Нерв",
+     "en": "Nerve"
+    },
+    "also": [
+     "sinir lifi",
+     "нервное волокно",
+     "nerve fibre",
+     "nerve fiber"
+    ]
+   },
+   "subcutaneous_fat": {
+    "names": {
+     "az": "Dərialtı piy toxuması",
+     "ru": "Подкожная жировая клетчатка",
+     "en": "Subcutaneous fat"
+    },
+    "also": [
+     "dərialtı piy",
+     "piy toxuması",
+     "dərialtı toxuma",
+     "hipodermis",
+     "подкожная клетчатка",
+     "гиподерма",
+     "hypodermis"
+    ]
+   },
+   "vein": {
+    "names": {
+     "az": "Vena",
+     "ru": "Вена",
+     "en": "Vein"
+    },
+    "also": [
+     "venoz damar",
+     "qan damarı"
+    ]
+   },
+   "artery": {
+    "names": {
+     "az": "Arteriya",
+     "ru": "Артерия",
+     "en": "Artery"
+    },
+    "also": [
+     "arterial damar",
+     "qan damarı"
+    ]
+   },
+   "pore": {
+    "names": {
+     "az": "Tər məsaməsi",
+     "ru": "Пора (потовая)",
+     "en": "Sweat pore"
+    },
+    "also": [
+     "məsamə",
+     "pora",
+     "пора",
+     "потовая пора",
+     "pore"
+    ]
+   },
+   "sebaceous_gland": {
+    "names": {
+     "az": "Piy vəzisi",
+     "ru": "Сальная железа",
+     "en": "Sebaceous gland"
+    },
+    "also": [
+     "piy vəzi",
+     "yağ vəzisi"
+    ]
+   },
+   "dermis": {
+    "names": {
+     "az": "Derma (əsl dəri)",
+     "ru": "Дерма (собственно кожа)",
+     "en": "Dermis"
+    },
+    "also": [
+     "derma",
+     "dermis",
+     "əsl dəri",
+     "дерма",
+     "собственно кожа"
+    ]
+   },
+   "hair_root": {
+    "names": {
+     "az": "Tük soğanağı",
+     "ru": "Луковица волоса",
+     "en": "Hair bulb (root)"
+    },
+    "also": [
+     "tükün kökü",
+     "tük kökü",
+     "корень волоса",
+     "волосяная луковица",
+     "hair root",
+     "hair bulb"
+    ]
+   },
+   "sweat_gland": {
+    "names": {
+     "az": "Tər vəzisi",
+     "ru": "Потовая железа",
+     "en": "Sweat gland"
+    },
+    "also": [
+     "tər vəzi"
+    ]
+   },
+   "receptor": {
+    "names": {
+     "az": "Təzyiq reseptoru",
+     "ru": "Рецептор давления (тельце Пачини)",
+     "en": "Pressure receptor (Pacinian corpuscle)"
+    },
+    "also": [
+     "reseptor",
+     "sinir ucluğu",
+     "Paçini cisimciyi",
+     "рецептор",
+     "тельце Пачини",
+     "Pacinian corpuscle",
+     "receptor"
+    ]
+   }
+  }
+ },
+ "neuron": {
+  "subject": "cell",
+  "title": {
+   "az": "Neyron (sinir hüceyrəsi)",
+   "ru": "Нейрон (нервная клетка)",
+   "en": "Neuron (nerve cell)"
+  },
+  "parts": {
+   "dendrites": {
+    "names": {
+     "az": "Dendritlər",
+     "ru": "Дендриты",
+     "en": "Dendrites"
+    },
+    "also": [
+     "dendrit",
+     "dendritlər",
+     "дендрит",
+     "dendrite"
+    ]
+   },
+   "synapse": {
+    "names": {
+     "az": "Sinaps",
+     "ru": "Синапс",
+     "en": "Synapse"
+    },
+    "also": [
+     "sinapslar",
+     "синапсы"
+    ]
+   },
+   "rough_er": {
+    "names": {
+     "az": "Dənəli endoplazmatik şəbəkə",
+     "ru": "Шероховатая ЭПС",
+     "en": "Rough endoplasmic reticulum"
+    },
+    "also": [
+     "endoplazmatik şəbəkə",
+     "EPŞ",
+     "dənəli EPŞ",
+     "Nissl cisimcikləri",
+     "эндоплазматическая сеть",
+     "ЭПС",
+     "шероховатая эндоплазматическая сеть",
+     "вещество Ниссля",
+     "rough ER",
+     "endoplasmic reticulum",
+     "Nissl body"
+    ]
+   },
+   "golgi": {
+    "names": {
+     "az": "Holci kompleksi",
+     "ru": "Аппарат Гольджи",
+     "en": "Golgi apparatus"
+    },
+    "also": [
+     "Holci aparatı",
+     "Qolji kompleksi",
+     "Golji kompleksi",
+     "комплекс Гольджи",
+     "Golgi body",
+     "Golgi complex"
+    ]
+   },
+   "nucleus": {
+    "names": {
+     "az": "Nüvə",
+     "ru": "Ядро",
+     "en": "Nucleus"
+    },
+    "also": []
+   },
+   "nucleolus": {
+    "names": {
+     "az": "Nüvəcik",
+     "ru": "Ядрышко",
+     "en": "Nucleolus"
+    },
+    "also": []
+   },
+   "axon_terminal": {
+    "names": {
+     "az": "Aksonun şaxələnmiş ucu",
+     "ru": "Окончания аксона",
+     "en": "Axon terminals"
+    },
+    "also": [
+     "akson ucları",
+     "aksonun ucu",
+     "sinaptik uclar",
+     "нервные окончания",
+     "терминали аксона",
+     "axon terminal",
+     "axon endings"
+    ]
+   },
+   "axon": {
+    "names": {
+     "az": "Akson",
+     "ru": "Аксон",
+     "en": "Axon"
+    },
+    "also": [
+     "neyrit",
+     "нейрит"
+    ]
+   },
+   "node_of_ranvier": {
+    "names": {
+     "az": "Ranvye boğumu",
+     "ru": "Перехват Ранвье",
+     "en": "Node of Ranvier"
+    },
+    "also": [
+     "Ranvye kəsişməsi",
+     "Ranvye düyünü",
+     "Ranvier boğumu",
+     "перехват",
+     "Ranvier node"
+    ]
+   },
+   "axon_hillock": {
+    "names": {
+     "az": "Akson təpəciyi",
+     "ru": "Аксонный холмик",
+     "en": "Axon hillock"
+    },
+    "also": [
+     "aksonun başlanğıcı",
+     "akson təpəsi"
+    ]
+   },
+   "myelin_sheath": {
+    "names": {
+     "az": "Miyelin qılaf",
+     "ru": "Миелиновая оболочка",
+     "en": "Myelin sheath"
+    },
+    "also": [
+     "miyelin örtük",
+     "miyelin qişa",
+     "mielin qılaf",
+     "Şvann hüceyrəsi",
+     "миелин",
+     "шванновская клетка",
+     "myelin",
+     "Schwann cell"
+    ]
+   },
+   "cell_body": {
+    "names": {
+     "az": "Neyronun cismi",
+     "ru": "Тело нейрона",
+     "en": "Cell body"
+    },
+    "also": [
+     "neyronun bədəni",
+     "hüceyrə cismi",
+     "cisim",
+     "bədən",
+     "sitoplazma",
+     "тело клетки",
+     "сома",
+     "soma",
+     "cell body"
+    ]
+   },
+   "mitochondrion": {
+    "names": {
+     "az": "Mitoxondri",
+     "ru": "Митохондрия",
+     "en": "Mitochondrion"
+    },
+    "also": [
+     "mitoxondrilər",
+     "митохондрии",
+     "mitochondria"
+    ]
+   }
+  }
+ },
+ "tooth": {
+  "subject": "body",
+  "title": {
+   "az": "Diş",
+   "ru": "Зуб",
+   "en": "Tooth"
+  },
+  "parts": {
+   "enamel": {
+    "names": {
+     "az": "Mina",
+     "ru": "Эмаль",
+     "en": "Enamel"
+    },
+    "also": [
+     "diş minası",
+     "emal"
+    ]
+   },
+   "dentin": {
+    "names": {
+     "az": "Dentin",
+     "ru": "Дентин",
+     "en": "Dentine"
+    },
+    "also": [
+     "dentin",
+     "diş sümüyü",
+     "dentine"
+    ]
+   },
+   "gum": {
+    "names": {
+     "az": "Diş əti",
+     "ru": "Десна",
+     "en": "Gum"
+    },
+    "also": [
+     "diş əti",
+     "dişəti",
+     "gingiva",
+     "десны",
+     "gums"
+    ]
+   },
+   "root_canal": {
+    "names": {
+     "az": "Kök kanalı",
+     "ru": "Корневой канал",
+     "en": "Root canal"
+    },
+    "also": [
+     "diş kökünün kanalı",
+     "kanal",
+     "pulpa kanalı",
+     "канал корня"
+    ]
+   },
+   "periodontium": {
+    "names": {
+     "az": "Periodont",
+     "ru": "Периодонт",
+     "en": "Periodontal ligament"
+    },
+    "also": [
+     "periodont",
+     "dişətrafı toxuma",
+     "periodontium",
+     "periodontal membrane"
+    ]
+   },
+   "jaw_bone": {
+    "names": {
+     "az": "Çənə sümüyü",
+     "ru": "Кость челюсти",
+     "en": "Jaw bone"
+    },
+    "also": [
+     "sümük",
+     "çənə",
+     "alveol sümüyü",
+     "челюстная кость",
+     "кость",
+     "bone",
+     "alveolar bone"
+    ]
+   },
+   "pulp": {
+    "names": {
+     "az": "Pulpa",
+     "ru": "Пульпа",
+     "en": "Pulp"
+    },
+    "also": [
+     "diş içliyi",
+     "pulpa boşluğu",
+     "пульпа зуба",
+     "dental pulp",
+     "pulp cavity"
+    ]
+   },
+   "nerve": {
+    "names": {
+     "az": "Sinir",
+     "ru": "Нерв",
+     "en": "Nerve"
+    },
+    "also": [
+     "sinir lifləri",
+     "нервные волокна",
+     "nerve fibres",
+     "nerve fibers"
+    ]
+   },
+   "artery": {
+    "names": {
+     "az": "Arteriya",
+     "ru": "Артерия",
+     "en": "Artery"
+    },
+    "also": [
+     "qan damarı",
+     "arterial damar",
+     "артериальный сосуд",
+     "кровеносный сосуд",
+     "blood vessel"
+    ]
+   },
+   "vein": {
+    "names": {
+     "az": "Vena",
+     "ru": "Вена",
+     "en": "Vein"
+    },
+    "also": [
+     "qan damarı",
+     "venoz damar",
+     "венозный сосуд",
+     "кровеносный сосуд",
+     "blood vessel"
+    ]
+   },
+   "cement": {
+    "names": {
+     "az": "Sement",
+     "ru": "Цемент",
+     "en": "Cementum"
+    },
+    "also": [
+     "diş sementi",
+     "kök sementi",
+     "цемент корня",
+     "cement"
+    ]
+   }
+  }
+ },
+ "ear": {
+  "subject": "body",
+  "title": {
+   "az": "Qulaq",
+   "ru": "Ухо",
+   "en": "Ear"
+  },
+  "parts": {
+   "malleus": {
+    "names": {
+     "az": "Çəkic",
+     "ru": "Молоточек",
+     "en": "Malleus (hammer)"
+    },
+    "also": [
+     "çəkiccik",
+     "молоточек",
+     "malleus",
+     "hammer"
+    ]
+   },
+   "ear_canal": {
+    "names": {
+     "az": "Xarici eşitmə keçəyi",
+     "ru": "Наружный слуховой проход",
+     "en": "Ear canal"
+    },
+    "also": [
+     "xarici eşitmə yolu",
+     "eşitmə keçəyi",
+     "xarici qulaq keçəyi",
+     "qulaq keçəyi",
+     "слуховой проход",
+     "external auditory canal",
+     "auditory canal"
+    ]
+   },
+   "eardrum": {
+    "names": {
+     "az": "Təbil pərdəsi",
+     "ru": "Барабанная перепонка",
+     "en": "Eardrum"
+    },
+    "also": [
+     "qulaq pərdəsi",
+     "təbil pərdə",
+     "барабанная перепонка",
+     "tympanic membrane",
+     "ear drum"
+    ]
+   },
+   "auricle": {
+    "names": {
+     "az": "Qulaq seyvanı",
+     "ru": "Ушная раковина",
+     "en": "Auricle (pinna)"
+    },
+    "also": [
+     "qulaq seyvan",
+     "xarici qulaq",
+     "ушная раковина",
+     "pinna",
+     "auricle",
+     "outer ear"
+    ]
+   },
+   "semicircular_canals": {
+    "names": {
+     "az": "Yarımdairəvi kanallar",
+     "ru": "Полукружные каналы",
+     "en": "Semicircular canals"
+    },
+    "also": [
+     "yarımdairəvi kanal",
+     "yarımdairəvi borucuqlar",
+     "полукружный канал",
+     "semicircular canal"
+    ]
+   },
+   "incus": {
+    "names": {
+     "az": "Zindan",
+     "ru": "Наковальня",
+     "en": "Incus (anvil)"
+    },
+    "also": [
+     "zindancıq",
+     "наковальня",
+     "incus",
+     "anvil"
+    ]
+   },
+   "auditory_nerve": {
+    "names": {
+     "az": "Eşitmə siniri",
+     "ru": "Слуховой нерв",
+     "en": "Auditory nerve"
+    },
+    "also": [
+     "eşitmə sinir",
+     "ilbiz siniri",
+     "слуховой нерв",
+     "cochlear nerve",
+     "auditory nerve"
+    ]
+   },
+   "stapes": {
+    "names": {
+     "az": "Üzəngi",
+     "ru": "Стремечко",
+     "en": "Stapes (stirrup)"
+    },
+    "also": [
+     "üzəngicik",
+     "стремя",
+     "stapes",
+     "stirrup"
+    ]
+   },
+   "cochlea": {
+    "names": {
+     "az": "İlbiz",
+     "ru": "Улитка",
+     "en": "Cochlea"
+    },
+    "also": [
+     "ilbiz",
+     "ilbizcik",
+     "улитка",
+     "cochlea"
+    ]
+   },
+   "tympanic_cavity": {
+    "names": {
+     "az": "Təbil boşluğu (orta qulaq)",
+     "ru": "Барабанная полость (среднее ухо)",
+     "en": "Tympanic cavity (middle ear)"
+    },
+    "also": [
+     "təbil boşluğu",
+     "orta qulaq",
+     "orta qulaq boşluğu",
+     "барабанная полость",
+     "среднее ухо",
+     "middle ear",
+     "tympanic cavity"
+    ]
+   },
+   "eustachian_tube": {
+    "names": {
+     "az": "Eşitmə borusu (Yevstax borusu)",
+     "ru": "Слуховая (евстахиева) труба",
+     "en": "Eustachian tube"
+    },
+    "also": [
+     "eşitmə borusu",
+     "Yevstax borusu",
+     "Evstax borusu",
+     "слуховая труба",
+     "евстахиева труба",
+     "auditory tube",
+     "eustachian tube"
+    ]
+   },
+   "temporal_bone": {
+    "names": {
+     "az": "Gicgah sümüyü",
+     "ru": "Височная кость",
+     "en": "Temporal bone"
+    },
+    "also": [
+     "gicgah sümük",
+     "kəllə sümüyü",
+     "sümük",
+     "височная кость",
+     "кость черепа",
+     "skull bone",
+     "bone"
+    ]
+   }
+  }
  }
 }
