@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -142,6 +142,7 @@ final class FigureSpec
             'stats' => self::stats($figure),
             'music' => self::music($figure),
             'venn' => self::venn($figure),
+            'diagram' => self::diagram($figure),
         };
         if ($clean === null) {
             return null;
@@ -694,6 +695,46 @@ final class FigureSpec
             + ($regions !== [] ? ['regions' => $regions] : [])
             + ($shade !== [] ? ['shade' => $shade] : [])
             + ($universe !== null ? ['universe' => $universe] : []);
+    }
+
+    /**
+     * A diagram from the library (frontend lib/figures/diagram.ts): a known
+     * drawing, its numbered parts (each once, numbers 1–40 each once) and
+     * tinted parts — all checked against the catalogue (Diagrams); answers
+     * are short names keyed by a numbered part.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function diagram(array $f): ?array
+    {
+        $def = Diagrams::get($f['id'] ?? null);
+        if ($def === null) {
+            return null;
+        }
+        $numbered = [];
+        $seenN = [];
+        foreach (array_slice(self::list($f['numbered'] ?? []), 0, 40) as $x) {
+            $part = is_array($x) ? ($x['part'] ?? null) : null;
+            $n = is_array($x) && is_numeric($x['n'] ?? null) ? (int) $x['n'] : 0;
+            if (! is_string($part) || ! isset($def['parts'][$part]) || isset($numbered[$part]) || $n < 1 || $n > 40 || isset($seenN[$n])) {
+                continue;
+            }
+            $numbered[$part] = ['part' => $part, 'n' => $n];
+            $seenN[$n] = true;
+        }
+        $highlight = array_values(array_unique(array_filter(self::list($f['highlight'] ?? []), fn ($p) => is_string($p) && isset($def['parts'][$p]))));
+        $answers = [];
+        foreach ((array) ($f['answers'] ?? []) as $part => $name) {
+            if (isset($numbered[$part]) && ($name = self::text($name, 60)) !== null) {
+                $answers[$part] = $name;
+            }
+        }
+
+        return ['id' => $f['id'], 'numbered' => array_values($numbered)]
+            + (in_array($f['labels'] ?? null, ['names', 'blanks'], true) ? ['labels' => $f['labels']] : [])
+            + ($highlight !== [] ? ['highlight' => $highlight] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : [])
+            + ($answers !== [] ? ['answers' => $answers] : []);
     }
 
     /**

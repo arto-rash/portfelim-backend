@@ -1,0 +1,394 @@
+{
+ "heart": {
+  "subject": "body",
+  "title": {
+   "az": "Ürək",
+   "ru": "Сердце",
+   "en": "Heart"
+  },
+  "parts": {
+   "superior_vena_cava": {
+    "names": {
+     "az": "Yuxarı boş vena",
+     "ru": "Верхняя полая вена",
+     "en": "Superior vena cava"
+    },
+    "also": []
+   },
+   "inferior_vena_cava": {
+    "names": {
+     "az": "Aşağı boş vena",
+     "ru": "Нижняя полая вена",
+     "en": "Inferior vena cava"
+    },
+    "also": []
+   },
+   "right_atrium": {
+    "names": {
+     "az": "Sağ qulaqcıq",
+     "ru": "Правое предсердие",
+     "en": "Right atrium"
+    },
+    "also": []
+   },
+   "tricuspid_valve": {
+    "names": {
+     "az": "Üçtaylı qapaq",
+     "ru": "Трёхстворчатый клапан",
+     "en": "Tricuspid valve"
+    },
+    "also": [
+     "üçtaylı klapan",
+     "trikuspidal qapaq"
+    ]
+   },
+   "right_ventricle": {
+    "names": {
+     "az": "Sağ mədəcik",
+     "ru": "Правый желудочек",
+     "en": "Right ventricle"
+    },
+    "also": []
+   },
+   "septum": {
+    "names": {
+     "az": "Mədəciklərarası arakəsmə",
+     "ru": "Межжелудочковая перегородка",
+     "en": "Septum"
+    },
+    "also": [
+     "arakəsmə",
+     "çəpər",
+     "перегородка"
+    ]
+   },
+   "aorta": {
+    "names": {
+     "az": "Aorta",
+     "ru": "Аорта",
+     "en": "Aorta"
+    },
+    "also": []
+   },
+   "pulmonary_artery": {
+    "names": {
+     "az": "Ağciyər arteriyası",
+     "ru": "Лёгочная артерия",
+     "en": "Pulmonary artery"
+    },
+    "also": [
+     "ağciyər kötüyü",
+     "лёгочный ствол"
+    ]
+   },
+   "pulmonary_veins": {
+    "names": {
+     "az": "Ağciyər venaları",
+     "ru": "Лёгочные вены",
+     "en": "Pulmonary veins"
+    },
+    "also": [
+     "ağciyər venası"
+    ]
+   },
+   "left_atrium": {
+    "names": {
+     "az": "Sol qulaqcıq",
+     "ru": "Левое предсердие",
+     "en": "Left atrium"
+    },
+    "also": []
+   },
+   "mitral_valve": {
+    "names": {
+     "az": "İkitaylı qapaq",
+     "ru": "Двустворчатый клапан",
+     "en": "Mitral (bicuspid) valve"
+    },
+    "also": [
+     "ikitaylı klapan",
+     "mitral qapaq",
+     "митральный клапан",
+     "bicuspid valve",
+     "mitral valve"
+    ]
+   },
+   "left_ventricle": {
+    "names": {
+     "az": "Sol mədəcik",
+     "ru": "Левый желудочек",
+     "en": "Left ventricle"
+    },
+    "also": []
+   }
+  }
+ },
+ "eye": {
+  "subject": "body",
+  "title": {
+   "az": "Göz",
+   "ru": "Глаз",
+   "en": "Eye"
+  },
+  "parts": {
+   "cornea": {
+    "names": {
+     "az": "Buynuz qişa",
+     "ru": "Роговица",
+     "en": "Cornea"
+    },
+    "also": []
+   },
+   "aqueous_humor": {
+    "names": {
+     "az": "Ön kamera (göz mayesi)",
+     "ru": "Передняя камера (водянистая влага)",
+     "en": "Aqueous humour"
+    },
+    "also": [
+     "ön kamera",
+     "göz mayesi",
+     "водянистая влага",
+     "anterior chamber"
+    ]
+   },
+   "pupil": {
+    "names": {
+     "az": "Bəbək",
+     "ru": "Зрачок",
+     "en": "Pupil"
+    },
+    "also": []
+   },
+   "iris": {
+    "names": {
+     "az": "Qüzehli qişa",
+     "ru": "Радужка",
+     "en": "Iris"
+    },
+    "also": [
+     "qüzehli",
+     "радужная оболочка"
+    ]
+   },
+   "lens": {
+    "names": {
+     "az": "Büllur",
+     "ru": "Хрусталик",
+     "en": "Lens"
+    },
+    "also": [
+     "göz bülluru",
+     "büllur cisim"
+    ]
+   },
+   "ciliary_body": {
+    "names": {
+     "az": "Kirpikli cisim",
+     "ru": "Ресничное тело",
+     "en": "Ciliary body"
+    },
+    "also": [
+     "kiprikli cisim",
+     "цилиарное тело"
+    ]
+   },
+   "eye_muscle": {
+    "names": {
+     "az": "Göz əzələsi",
+     "ru": "Глазная мышца",
+     "en": "Eye muscle"
+    },
+    "also": [
+     "göz hərəkətləndirici əzələ"
+    ]
+   },
+   "sclera": {
+    "names": {
+     "az": "Ağlı qişa (sklera)",
+     "ru": "Склера",
+     "en": "Sclera"
+    },
+    "also": [
+     "ağlı qişa",
+     "sklera",
+     "белочная оболочка"
+    ]
+   },
+   "choroid": {
+    "names": {
+     "az": "Damarlı qişa",
+     "ru": "Сосудистая оболочка",
+     "en": "Choroid"
+    },
+    "also": [
+     "xorioidea"
+    ]
+   },
+   "yellow_spot": {
+    "names": {
+     "az": "Sarı ləkə",
+     "ru": "Жёлтое пятно",
+     "en": "Yellow spot (fovea)"
+    },
+    "also": [
+     "fovea",
+     "macula"
+    ]
+   },
+   "blind_spot": {
+    "names": {
+     "az": "Kor ləkə",
+     "ru": "Слепое пятно",
+     "en": "Blind spot"
+    },
+    "also": [
+     "optic disc"
+    ]
+   },
+   "optic_nerve": {
+    "names": {
+     "az": "Görmə siniri",
+     "ru": "Зрительный нерв",
+     "en": "Optic nerve"
+    },
+    "also": []
+   },
+   "retina": {
+    "names": {
+     "az": "Tor qişa",
+     "ru": "Сетчатка",
+     "en": "Retina"
+    },
+    "also": [
+     "torlu qişa"
+    ]
+   },
+   "vitreous_body": {
+    "names": {
+     "az": "Şüşəvari cisim",
+     "ru": "Стекловидное тело",
+     "en": "Vitreous body"
+    },
+    "also": [
+     "şüşəyəbənzər cisim",
+     "vitreous humour"
+    ]
+   }
+  }
+ },
+ "flower": {
+  "subject": "plant",
+  "title": {
+   "az": "Çiçək",
+   "ru": "Цветок",
+   "en": "Flower"
+  },
+  "parts": {
+   "pollen": {
+    "names": {
+     "az": "Tozcuq",
+     "ru": "Пыльца",
+     "en": "Pollen"
+    },
+    "also": [
+     "tozcuqlar",
+     "çiçək tozu"
+    ]
+   },
+   "anther": {
+    "names": {
+     "az": "Tozluq",
+     "ru": "Пыльник",
+     "en": "Anther"
+    },
+    "also": []
+   },
+   "petal": {
+    "names": {
+     "az": "Ləçək",
+     "ru": "Лепесток",
+     "en": "Petal"
+    },
+    "also": []
+   },
+   "filament": {
+    "names": {
+     "az": "Erkəkciyin sapı",
+     "ru": "Тычиночная нить",
+     "en": "Filament"
+    },
+    "also": [
+     "sapcıq",
+     "erkəkcik sapı"
+    ]
+   },
+   "ovule": {
+    "names": {
+     "az": "Toxum tumurcuğu",
+     "ru": "Семязачаток",
+     "en": "Ovule"
+    },
+    "also": [
+     "yumurtacıq",
+     "семяпочка"
+    ]
+   },
+   "sepal": {
+    "names": {
+     "az": "Kasa yarpağı",
+     "ru": "Чашелистик",
+     "en": "Sepal"
+    },
+    "also": [
+     "kasacıq yarpağı"
+    ]
+   },
+   "stigma": {
+    "names": {
+     "az": "Dişiciyin ağızcığı",
+     "ru": "Рыльце",
+     "en": "Stigma"
+    },
+    "also": [
+     "ağızcıq"
+    ]
+   },
+   "style": {
+    "names": {
+     "az": "Sütuncuq",
+     "ru": "Столбик",
+     "en": "Style"
+    },
+    "also": []
+   },
+   "ovary": {
+    "names": {
+     "az": "Yumurtalıq",
+     "ru": "Завязь",
+     "en": "Ovary"
+    },
+    "also": []
+   },
+   "receptacle": {
+    "names": {
+     "az": "Çiçək yatağı",
+     "ru": "Цветоложе",
+     "en": "Receptacle"
+    },
+    "also": []
+   },
+   "pedicel": {
+    "names": {
+     "az": "Çiçək saplağı",
+     "ru": "Цветоножка",
+     "en": "Pedicel (flower stalk)"
+    },
+    "also": [
+     "saplaq",
+     "çiçək ayaqcığı"
+    ]
+   }
+  }
+ }
+}
