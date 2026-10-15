@@ -699,8 +699,8 @@ final class FigureSpec
 
     /**
      * A diagram from the library (frontend lib/figures/diagram.ts): a known
-     * drawing, its numbered parts (each once, numbers 1–40 each once) and
-     * tinted parts — all checked against the catalogue (Diagrams); answers
+     * drawing and its numbered parts (each once, numbers 1–40 each once),
+     * checked against the catalogue (Diagrams); answers
      * are short names keyed by a numbered part.
      *
      * @return array<string, mixed>|null
@@ -722,7 +722,6 @@ final class FigureSpec
             $numbered[$part] = ['part' => $part, 'n' => $n];
             $seenN[$n] = true;
         }
-        $highlight = array_values(array_unique(array_filter(self::list($f['highlight'] ?? []), fn ($p) => is_string($p) && isset($def['parts'][$p]))));
         $answers = [];
         foreach ((array) ($f['answers'] ?? []) as $part => $name) {
             if (isset($numbered[$part]) && ($name = self::text($name, 60)) !== null) {
@@ -732,7 +731,6 @@ final class FigureSpec
 
         return ['id' => $f['id'], 'numbered' => array_values($numbered)]
             + (in_array($f['labels'] ?? null, ['names', 'blanks'], true) ? ['labels' => $f['labels']] : [])
-            + ($highlight !== [] ? ['highlight' => $highlight] : [])
             + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : [])
             + ($answers !== [] ? ['answers' => $answers] : []);
     }
