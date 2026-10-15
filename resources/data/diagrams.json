@@ -6211,5 +6211,1171 @@
     ]
    }
   }
+ },
+ "root_tip": {
+  "subject": "plant",
+  "title": {
+   "az": "Kökün ucu (kök zonaları)",
+   "ru": "Кончик корня (зоны корня)",
+   "en": "Root tip (zones of the root)"
+  },
+  "parts": {
+   "conduction_zone": {
+    "names": {
+     "az": "Keçirici zona",
+     "ru": "Зона проведения",
+     "en": "Conduction zone"
+    },
+    "also": [
+     "keçirmə zonası",
+     "keçirici zolaq",
+     "проводящая зона",
+     "zone of conduction"
+    ]
+   },
+   "cortex": {
+    "names": {
+     "az": "İlkin qabıq",
+     "ru": "Первичная кора",
+     "en": "Cortex"
+    },
+    "also": [
+     "qabıq",
+     "kökün qabığı",
+     "кора",
+     "cortex"
+    ]
+   },
+   "root_hairs": {
+    "names": {
+     "az": "Kök tükcükləri",
+     "ru": "Корневые волоски",
+     "en": "Root hairs"
+    },
+    "also": [
+     "kök tükcüyü",
+     "tükcüklər",
+     "tükcük",
+     "корневой волосок",
+     "волоски",
+     "root hair"
+    ]
+   },
+   "elongation_zone": {
+    "names": {
+     "az": "Böyümə zonası",
+     "ru": "Зона роста (растяжения)",
+     "en": "Elongation (growth) zone"
+    },
+    "also": [
+     "uzanma zonası",
+     "dartılma zonası",
+     "böyümə zolağı",
+     "зона растяжения",
+     "зона роста",
+     "zone of elongation",
+     "growth zone",
+     "elongation zone"
+    ]
+   },
+   "root_cap": {
+    "names": {
+     "az": "Kök yüksüyü",
+     "ru": "Корневой чехлик",
+     "en": "Root cap"
+    },
+    "also": [
+     "kök ucluğu",
+     "yüksük",
+     "kökün yüksüyü",
+     "чехлик",
+     "root cap"
+    ]
+   },
+   "central_cylinder": {
+    "names": {
+     "az": "Mərkəzi silindr",
+     "ru": "Центральный цилиндр",
+     "en": "Central (vascular) cylinder"
+    },
+    "also": [
+     "keçirici toxuma",
+     "borular",
+     "damarlar",
+     "keçirici borular",
+     "проводящая ткань",
+     "сосуды",
+     "stele",
+     "vascular cylinder",
+     "vessels"
+    ]
+   },
+   "lateral_root": {
+    "names": {
+     "az": "Yan kök",
+     "ru": "Боковой корень",
+     "en": "Lateral root"
+    },
+    "also": [
+     "yan köklər",
+     "боковые корни",
+     "lateral roots",
+     "side root"
+    ]
+   },
+   "absorption_zone": {
+    "names": {
+     "az": "Sorma zonası",
+     "ru": "Зона всасывания",
+     "en": "Absorption (root-hair) zone"
+    },
+    "also": [
+     "sorucu zona",
+     "sorma zolağı",
+     "kök tükcükləri zonası",
+     "зона корневых волосков",
+     "root hair zone",
+     "zone of absorption",
+     "absorption zone"
+    ]
+   },
+   "division_zone": {
+    "names": {
+     "az": "Bölünmə zonası",
+     "ru": "Зона деления",
+     "en": "Division zone"
+    },
+    "also": [
+     "bölünmə zolağı",
+     "hüceyrə bölünməsi zonası",
+     "törədici toxuma",
+     "meristema",
+     "меристема",
+     "зона деления клеток",
+     "zone of cell division",
+     "meristem"
+    ]
+   }
+  }
+ },
+ "stem_section": {
+  "subject": "plant",
+  "title": {
+   "az": "Oduncaqlı gövdənin eninə kəsiyi",
+   "ru": "Поперечный срез древесного стебля",
+   "en": "Woody stem cross-section"
+  },
+  "parts": {
+   "skin": {
+    "names": {
+     "az": "Dəri",
+     "ru": "Кожица",
+     "en": "Epidermis (skin)"
+    },
+    "also": [
+     "epidermis",
+     "örtük",
+     "gövdənin dərisi",
+     "эпидермис",
+     "skin",
+     "epidermis"
+    ]
+   },
+   "cork": {
+    "names": {
+     "az": "Mantar",
+     "ru": "Пробка",
+     "en": "Cork"
+    },
+    "also": [
+     "mantar qatı",
+     "пробковый слой",
+     "cork layer"
+    ]
+   },
+   "bark": {
+    "names": {
+     "az": "Qabıq (ilkin qabıq)",
+     "ru": "Кора (первичная кора)",
+     "en": "Bark (cortex)"
+    },
+    "also": [
+     "qabıq",
+     "ilkin qabıq",
+     "yaşıl qabıq",
+     "кора",
+     "первичная кора",
+     "bark",
+     "cortex"
+    ]
+   },
+   "bast": {
+    "names": {
+     "az": "Lub",
+     "ru": "Луб",
+     "en": "Bast (phloem)"
+    },
+    "also": [
+     "lub qatı",
+     "floema",
+     "ələkvari borular",
+     "лубяной слой",
+     "флоэма",
+     "phloem",
+     "bast"
+    ]
+   },
+   "cambium": {
+    "names": {
+     "az": "Kambi",
+     "ru": "Камбий",
+     "en": "Cambium"
+    },
+    "also": [
+     "kambi qatı",
+     "kambium",
+     "камбиальный слой",
+     "cambium"
+    ]
+   },
+   "wood": {
+    "names": {
+     "az": "Oduncaq",
+     "ru": "Древесина",
+     "en": "Wood (xylem)"
+    },
+    "also": [
+     "oduncaq qatı",
+     "ksilema",
+     "ксилема",
+     "xylem",
+     "wood"
+    ]
+   },
+   "annual_ring": {
+    "names": {
+     "az": "İllik halqa",
+     "ru": "Годичное кольцо",
+     "en": "Annual ring"
+    },
+    "also": [
+     "illik halqalar",
+     "illik həlqə",
+     "годичные кольца",
+     "annual rings",
+     "growth ring"
+    ]
+   },
+   "pith": {
+    "names": {
+     "az": "Özək",
+     "ru": "Сердцевина",
+     "en": "Pith"
+    },
+    "also": [
+     "gövdənin özəyi",
+     "сердцевина стебля",
+     "pith",
+     "core"
+    ]
+   },
+   "medullary_ray": {
+    "names": {
+     "az": "Özək şüaları",
+     "ru": "Сердцевинные лучи",
+     "en": "Medullary rays"
+    },
+    "also": [
+     "özək şüası",
+     "сердцевинный луч",
+     "medullary ray",
+     "pith rays",
+     "ray"
+    ]
+   }
+  }
+ },
+ "blood_cells": {
+  "subject": "body",
+  "title": {
+   "az": "Qanın formalı elementləri",
+   "ru": "Форменные элементы крови",
+   "en": "Blood cells"
+  },
+  "parts": {
+   "neutrophil": {
+    "names": {
+     "az": "Neytrofil",
+     "ru": "Нейтрофил",
+     "en": "Neutrophil"
+    },
+    "also": [
+     "neytrofil leykosit",
+     "нейтрофильный лейкоцит",
+     "neutrophil"
+    ]
+   },
+   "erythrocyte": {
+    "names": {
+     "az": "Eritrosit",
+     "ru": "Эритроцит",
+     "en": "Red blood cell (erythrocyte)"
+    },
+    "also": [
+     "eritrositlər",
+     "qırmızı qan hüceyrəsi",
+     "qırmızı qan cisimciyi",
+     "эритроциты",
+     "красная кровяная клетка",
+     "erythrocyte",
+     "red blood cell",
+     "RBC"
+    ]
+   },
+   "lymphocyte": {
+    "names": {
+     "az": "Limfosit",
+     "ru": "Лимфоцит",
+     "en": "Lymphocyte"
+    },
+    "also": [
+     "limfositlər",
+     "лимфоциты",
+     "lymphocyte"
+    ]
+   },
+   "eosinophil": {
+    "names": {
+     "az": "Eozinofil",
+     "ru": "Эозинофил",
+     "en": "Eosinophil"
+    },
+    "also": [
+     "eozinofil leykosit",
+     "эозинофильный лейкоцит",
+     "eosinophil"
+    ]
+   },
+   "monocyte": {
+    "names": {
+     "az": "Monosit",
+     "ru": "Моноцит",
+     "en": "Monocyte"
+    },
+    "also": [
+     "monositlər",
+     "моноциты",
+     "monocyte"
+    ]
+   },
+   "plasma": {
+    "names": {
+     "az": "Qan plazması",
+     "ru": "Плазма крови",
+     "en": "Blood plasma"
+    },
+    "also": [
+     "plazma",
+     "плазма",
+     "plasma"
+    ]
+   },
+   "platelets": {
+    "names": {
+     "az": "Trombositlər",
+     "ru": "Тромбоциты",
+     "en": "Platelets (thrombocytes)"
+    },
+    "also": [
+     "trombosit",
+     "qan lövhəcikləri",
+     "кровяные пластинки",
+     "тромбоцит",
+     "platelet",
+     "thrombocytes"
+    ]
+   },
+   "basophil": {
+    "names": {
+     "az": "Bazofil",
+     "ru": "Базофил",
+     "en": "Basophil"
+    },
+    "also": [
+     "bazofil leykosit",
+     "базофильный лейкоцит",
+     "basophil"
+    ]
+   }
+  }
+ },
+ "amoeba": {
+  "subject": "cell",
+  "title": {
+   "az": "Adi amöb",
+   "ru": "Амёба обыкновенная",
+   "en": "Amoeba"
+  },
+  "parts": {
+   "pseudopodium": {
+    "names": {
+     "az": "Yalançı ayaqlar",
+     "ru": "Ложноножки",
+     "en": "Pseudopodia"
+    },
+    "also": [
+     "yalançı ayaq",
+     "psevdopodilər",
+     "psevdopodi",
+     "ложноножка",
+     "псевдоподии",
+     "псевдоподия",
+     "pseudopodium",
+     "pseudopods",
+     "false feet"
+    ]
+   },
+   "nucleus": {
+    "names": {
+     "az": "Nüvə",
+     "ru": "Ядро",
+     "en": "Nucleus"
+    },
+    "also": []
+   },
+   "contractile_vacuole": {
+    "names": {
+     "az": "Yığılıb-açılan vakuol",
+     "ru": "Сократительная вакуоль",
+     "en": "Contractile vacuole"
+    },
+    "also": [
+     "yığılan vakuol",
+     "pulsasiyaedici vakuol",
+     "сократительные вакуоли"
+    ]
+   },
+   "cytoplasm": {
+    "names": {
+     "az": "Sitoplazma",
+     "ru": "Цитоплазма",
+     "en": "Cytoplasm"
+    },
+    "also": [
+     "endoplazma",
+     "эндоплазма",
+     "endoplasm"
+    ]
+   },
+   "food": {
+    "names": {
+     "az": "Qida hissəciyi",
+     "ru": "Пища (захватываемая частица)",
+     "en": "Food particle being engulfed"
+    },
+    "also": [
+     "qida",
+     "udulan qida",
+     "yosun",
+     "bakteriya",
+     "пища",
+     "пищевая частица",
+     "водоросль",
+     "food",
+     "food particle",
+     "alga"
+    ]
+   },
+   "digestive_vacuole": {
+    "names": {
+     "az": "Həzm vakuolu",
+     "ru": "Пищеварительная вакуоль",
+     "en": "Food (digestive) vacuole"
+    },
+    "also": [
+     "həzmedici vakuol",
+     "qida vakuolu",
+     "пищеварительные вакуоли",
+     "food vacuole",
+     "digestive vacuole"
+    ]
+   },
+   "cell_membrane": {
+    "names": {
+     "az": "Hüceyrə membranı",
+     "ru": "Клеточная мембрана",
+     "en": "Cell membrane"
+    },
+    "also": [
+     "membran",
+     "plazmatik membran",
+     "sitoplazmatik membran",
+     "hüceyrə örtüyü",
+     "мембрана",
+     "плазматическая мембрана",
+     "plasma membrane"
+    ]
+   }
+  }
+ },
+ "mushroom": {
+  "subject": "plant",
+  "title": {
+   "az": "Papaqlı göbələk",
+   "ru": "Шляпочный гриб",
+   "en": "Cap mushroom"
+  },
+  "parts": {
+   "cap": {
+    "names": {
+     "az": "Papaq",
+     "ru": "Шляпка",
+     "en": "Cap"
+    },
+    "also": [
+     "göbələyin papağı",
+     "papaqcıq",
+     "шляпка гриба",
+     "шляпа",
+     "pileus"
+    ]
+   },
+   "gills": {
+    "names": {
+     "az": "Lövhəciklər",
+     "ru": "Пластинки",
+     "en": "Gills"
+    },
+    "also": [
+     "lövhələr",
+     "lövhəcik",
+     "papağın alt hissəsi",
+     "spor əmələ gətirən qat",
+     "пластинки гриба",
+     "пластинчатый слой",
+     "lamellae",
+     "gill"
+    ]
+   },
+   "ring": {
+    "names": {
+     "az": "Halqa",
+     "ru": "Кольцо",
+     "en": "Ring (annulus)"
+    },
+    "also": [
+     "üzük",
+     "həlqə",
+     "кольцо на ножке",
+     "annulus",
+     "ring"
+    ]
+   },
+   "stem": {
+    "names": {
+     "az": "Ayaqcıq",
+     "ru": "Ножка",
+     "en": "Stem (stalk)"
+    },
+    "also": [
+     "ayaq",
+     "göbələyin ayağı",
+     "gövdə",
+     "ножка гриба",
+     "stalk",
+     "stipe",
+     "stem"
+    ]
+   },
+   "volva": {
+    "names": {
+     "az": "Volva (qın)",
+     "ru": "Вольва (влагалище)",
+     "en": "Volva"
+    },
+    "also": [
+     "volva",
+     "qın",
+     "kisə",
+     "kisəcik",
+     "вольва",
+     "влагалище",
+     "чашечка",
+     "cup"
+    ]
+   },
+   "mycelium": {
+    "names": {
+     "az": "Mitsel (göbələk sapları)",
+     "ru": "Грибница (мицелий)",
+     "en": "Mycelium (hyphae)"
+    },
+    "also": [
+     "mitsel",
+     "miselli",
+     "göbələk sapları",
+     "göbələk kökü",
+     "hiflər",
+     "hifalar",
+     "грибница",
+     "мицелий",
+     "гифы",
+     "mycelium",
+     "hyphae"
+    ]
+   }
+  }
+ },
+ "hydra": {
+  "subject": "animal",
+  "title": {
+   "az": "Şirinsu hidrası",
+   "ru": "Пресноводная гидра",
+   "en": "Hydra"
+  },
+  "parts": {
+   "stinging_cells": {
+    "names": {
+     "az": "Dalayıcı hüceyrələr",
+     "ru": "Стрекательные клетки",
+     "en": "Stinging cells (cnidocytes)"
+    },
+    "also": [
+     "dalayıcı hüceyrə",
+     "yandırıcı hüceyrələr",
+     "sancıcı hüceyrələr",
+     "стрекательная клетка",
+     "книдоциты",
+     "cnidocytes",
+     "nematocysts",
+     "stinging cell"
+    ]
+   },
+   "tentacles": {
+    "names": {
+     "az": "Qolcuqlar (çıxıntılar)",
+     "ru": "Щупальца",
+     "en": "Tentacles"
+    },
+    "also": [
+     "qolcuqlar",
+     "qolcuq",
+     "çıxıntılar",
+     "tutucu qollar",
+     "qollar",
+     "щупальце",
+     "tentacle"
+    ]
+   },
+   "ectoderm": {
+    "names": {
+     "az": "Ektoderma (xarici qat)",
+     "ru": "Эктодерма (наружный слой)",
+     "en": "Ectoderm (outer layer)"
+    },
+    "also": [
+     "ektoderma",
+     "xarici qat",
+     "xarici hüceyrə qatı",
+     "эктодерма",
+     "наружный слой",
+     "ectoderm",
+     "epidermis"
+    ]
+   },
+   "endoderm": {
+    "names": {
+     "az": "Entoderma (daxili qat)",
+     "ru": "Энтодерма (внутренний слой)",
+     "en": "Endoderm (inner layer)"
+    },
+    "also": [
+     "entoderma",
+     "endoderma",
+     "daxili qat",
+     "daxili hüceyrə qatı",
+     "энтодерма",
+     "внутренний слой",
+     "endoderm",
+     "gastrodermis"
+    ]
+   },
+   "mouth": {
+    "names": {
+     "az": "Ağız",
+     "ru": "Рот",
+     "en": "Mouth"
+    },
+    "also": [
+     "ağız dəliyi",
+     "ротовое отверстие",
+     "mouth opening"
+    ]
+   },
+   "gut_cavity": {
+    "names": {
+     "az": "Bağırsaq boşluğu",
+     "ru": "Кишечная полость",
+     "en": "Gut (gastric) cavity"
+    },
+    "also": [
+     "bağırsaq boşluğu",
+     "həzm boşluğu",
+     "mədə boşluğu",
+     "кишечная полость",
+     "гастральная полость",
+     "gastrovascular cavity",
+     "gut cavity"
+    ]
+   },
+   "bud": {
+    "names": {
+     "az": "Tumurcuq",
+     "ru": "Почка",
+     "en": "Bud"
+    },
+    "also": [
+     "tumurcuqlanma",
+     "cavan hidra",
+     "почкование",
+     "молодая гидра",
+     "budding",
+     "bud"
+    ]
+   },
+   "sole": {
+    "names": {
+     "az": "Taban",
+     "ru": "Подошва",
+     "en": "Foot (basal disc)"
+    },
+    "also": [
+     "daban",
+     "ayaqcıq",
+     "taban diski",
+     "подошва",
+     "базальный диск",
+     "foot",
+     "basal disc",
+     "sole"
+    ]
+   }
+  }
+ },
+ "kidney_section": {
+  "subject": "body",
+  "title": {
+   "az": "Böyrəyin uzununa kəsiyi",
+   "ru": "Продольный разрез почки",
+   "en": "Kidney (longitudinal section)"
+  },
+  "parts": {
+   "papilla": {
+    "names": {
+     "az": "Böyrək məməciyi",
+     "ru": "Почечный сосочек",
+     "en": "Renal papilla"
+    },
+    "also": [
+     "məməcik",
+     "böyrək məməcikləri",
+     "piramidanın zirvəsi",
+     "сосочек",
+     "papilla"
+    ]
+   },
+   "capsule": {
+    "names": {
+     "az": "Böyrək kapsulu",
+     "ru": "Капсула почки",
+     "en": "Renal capsule"
+    },
+    "also": [
+     "fibroz kapsul",
+     "kapsul",
+     "birləşdirici toxuma kapsulu",
+     "фиброзная капсула",
+     "капсула",
+     "capsule",
+     "fibrous capsule"
+    ]
+   },
+   "pyramid": {
+    "names": {
+     "az": "Beyin qatı (böyrək piramidası)",
+     "ru": "Мозговое вещество (почечная пирамида)",
+     "en": "Medulla (renal pyramid)"
+    },
+    "also": [
+     "beyin qatı",
+     "beyin maddəsi",
+     "böyrək piramidası",
+     "böyrək piramidaları",
+     "piramida",
+     "мозговое вещество",
+     "почечная пирамида",
+     "пирамида",
+     "medulla",
+     "renal pyramid",
+     "pyramid"
+    ]
+   },
+   "cortex": {
+    "names": {
+     "az": "Qabıq qatı",
+     "ru": "Корковое вещество",
+     "en": "Cortex"
+    },
+    "also": [
+     "qabıq maddəsi",
+     "qabıq",
+     "böyrəyin qabıq qatı",
+     "корковый слой",
+     "кора",
+     "renal cortex",
+     "cortex"
+    ]
+   },
+   "calyx": {
+    "names": {
+     "az": "Böyrək kasacığı",
+     "ru": "Почечная чашечка",
+     "en": "Renal calyx"
+    },
+    "also": [
+     "böyrək kasacıqları",
+     "kasacıq",
+     "kiçik böyrək kasacığı",
+     "böyük böyrək kasacığı",
+     "почечные чашечки",
+     "чашечка",
+     "малая чашечка",
+     "большая чашечка",
+     "calyx",
+     "calyces",
+     "minor calyx",
+     "major calyx"
+    ]
+   },
+   "renal_artery": {
+    "names": {
+     "az": "Böyrək arteriyası",
+     "ru": "Почечная артерия",
+     "en": "Renal artery"
+    },
+    "also": [
+     "arteriya",
+     "артерия",
+     "artery"
+    ]
+   },
+   "renal_vein": {
+    "names": {
+     "az": "Böyrək venası",
+     "ru": "Почечная вена",
+     "en": "Renal vein"
+    },
+    "also": [
+     "vena",
+     "вена",
+     "vein"
+    ]
+   },
+   "pelvis": {
+    "names": {
+     "az": "Böyrək ləyəni",
+     "ru": "Почечная лоханка",
+     "en": "Renal pelvis"
+    },
+    "also": [
+     "ləyən",
+     "böyrək ləyənciyi",
+     "лоханка",
+     "pelvis"
+    ]
+   },
+   "ureter": {
+    "names": {
+     "az": "Sidik axarı",
+     "ru": "Мочеточник",
+     "en": "Ureter"
+    },
+    "also": [
+     "sidik borusu",
+     "sidikaxarı",
+     "мочеточник",
+     "ureter"
+    ]
+   }
+  }
+ },
+ "fern": {
+  "subject": "plant",
+  "title": {
+   "az": "Qıjı",
+   "ru": "Папоротник",
+   "en": "Fern"
+  },
+  "parts": {
+   "frond": {
+    "names": {
+     "az": "Yarpaq",
+     "ru": "Лист (вайя)",
+     "en": "Frond (leaf)"
+    },
+    "also": [
+     "yarpaqlar",
+     "qıjı yarpağı",
+     "lələkvari yarpaq",
+     "лист",
+     "листья",
+     "вайя",
+     "вайи",
+     "frond",
+     "leaf",
+     "leaves"
+    ]
+   },
+   "young_frond": {
+    "names": {
+     "az": "Cavan burulmuş yarpaq",
+     "ru": "Молодой улиткообразно свёрнутый лист",
+     "en": "Young coiled frond (fiddlehead)"
+    },
+    "also": [
+     "yeni açılan yarpaq",
+     "cavan yarpaq",
+     "burulmuş yarpaq",
+     "ilbizvari yarpaq",
+     "salyangozvari yarpaq",
+     "açılmamış yarpaq",
+     "молодой лист",
+     "улитка",
+     "свёрнутый лист",
+     "fiddlehead",
+     "crozier",
+     "young frond"
+    ]
+   },
+   "roots": {
+    "names": {
+     "az": "Əlavə köklər",
+     "ru": "Придаточные корни",
+     "en": "Adventitious roots"
+    },
+    "also": [
+     "əlavə kök",
+     "köklər",
+     "kök",
+     "придаточный корень",
+     "корни",
+     "roots"
+    ]
+   },
+   "sori": {
+    "names": {
+     "az": "Sporangi topaları (soruslar)",
+     "ru": "Сорусы (кучки спорангиев)",
+     "en": "Sori (clusters of sporangia)"
+    },
+    "also": [
+     "sporangi topaları",
+     "sporangi topası",
+     "soruslar",
+     "sorus",
+     "sporangilər",
+     "sporangi",
+     "sporlu topalar",
+     "сорусы",
+     "сорус",
+     "спорангии",
+     "sori",
+     "sorus",
+     "sporangia"
+    ]
+   },
+   "stipe": {
+    "names": {
+     "az": "Yarpaq saplağı",
+     "ru": "Черешок листа",
+     "en": "Stipe (leaf stalk)"
+    },
+    "also": [
+     "saplaq",
+     "yarpağın saplağı",
+     "черешок",
+     "stipe",
+     "petiole",
+     "leaf stalk"
+    ]
+   },
+   "rhizome": {
+    "names": {
+     "az": "Kökümsov",
+     "ru": "Корневище",
+     "en": "Rhizome"
+    },
+    "also": [
+     "kökümsov gövdə",
+     "rizom",
+     "yeraltı gövdə",
+     "корневище",
+     "подземный стебель",
+     "rhizome"
+    ]
+   }
+  }
+ },
+ "frog": {
+  "subject": "animal",
+  "title": {
+   "az": "Qurbağanın xarici quruluşu",
+   "ru": "Внешнее строение лягушки",
+   "en": "Frog (external structure)"
+  },
+  "parts": {
+   "nostril": {
+    "names": {
+     "az": "Burun dəliyi",
+     "ru": "Ноздря",
+     "en": "Nostril"
+    },
+    "also": [
+     "burun dəlikləri",
+     "xarici burun dəliyi",
+     "ноздри",
+     "nostrils"
+    ]
+   },
+   "head": {
+    "names": {
+     "az": "Baş",
+     "ru": "Голова",
+     "en": "Head"
+    },
+    "also": [
+     "başı",
+     "голова",
+     "head"
+    ]
+   },
+   "mouth": {
+    "names": {
+     "az": "Ağız",
+     "ru": "Рот",
+     "en": "Mouth"
+    },
+    "also": [
+     "ağız yarığı",
+     "ağız dəliyi",
+     "ротовая щель",
+     "рот",
+     "mouth"
+    ]
+   },
+   "forelimb": {
+    "names": {
+     "az": "Ön ətraf",
+     "ru": "Передняя конечность",
+     "en": "Forelimb"
+    },
+    "also": [
+     "ön ətraflar",
+     "ön ayaq",
+     "ön pəncə",
+     "передние конечности",
+     "передняя лапа",
+     "forelimbs",
+     "front leg"
+    ]
+   },
+   "web": {
+    "names": {
+     "az": "Üzmə pərdəsi",
+     "ru": "Плавательная перепонка",
+     "en": "Web (webbed foot)"
+    },
+    "also": [
+     "üzmə pərdələri",
+     "barmaqlararası pərdə",
+     "pərdə",
+     "плавательные перепонки",
+     "перепонка",
+     "web",
+     "webbing",
+     "webbed foot"
+    ]
+   },
+   "eye": {
+    "names": {
+     "az": "Göz",
+     "ru": "Глаз",
+     "en": "Eye"
+    },
+    "also": [
+     "gözlər",
+     "глаза",
+     "eyes"
+    ]
+   },
+   "skin": {
+    "names": {
+     "az": "Dəri",
+     "ru": "Кожа",
+     "en": "Skin"
+    },
+    "also": [
+     "çılpaq dəri",
+     "selikli dəri",
+     "кожа",
+     "skin"
+    ]
+   },
+   "eardrum": {
+    "names": {
+     "az": "Təbil pərdəsi",
+     "ru": "Барабанная перепонка",
+     "en": "Eardrum (tympanum)"
+    },
+    "also": [
+     "qulaq pərdəsi",
+     "təbil",
+     "барабанная перепонка",
+     "eardrum",
+     "tympanum",
+     "tympanic membrane"
+    ]
+   },
+   "trunk": {
+    "names": {
+     "az": "Gövdə",
+     "ru": "Туловище",
+     "en": "Body (trunk)"
+    },
+    "also": [
+     "bədən",
+     "туловище",
+     "тело",
+     "body",
+     "trunk"
+    ]
+   },
+   "hindlimb": {
+    "names": {
+     "az": "Arxa ətraf",
+     "ru": "Задняя конечность",
+     "en": "Hind limb"
+    },
+    "also": [
+     "arxa ətraflar",
+     "arxa ayaq",
+     "arxa pəncə",
+     "задние конечности",
+     "задняя лапа",
+     "hind limbs",
+     "hind leg"
+    ]
+   }
+  }
  }
 }
