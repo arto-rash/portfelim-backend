@@ -1010,6 +1010,7 @@ PROMPT;
         string $language,
         string $kind,
         ?string $instructions = null,
+        ?string $title = null,
     ): array {
         $apiKey = config('services.openrouter.key');
 
@@ -1035,7 +1036,8 @@ PROMPT;
             : "Write EVERYTHING in {$language}. Set the `language` field to \"{$language}\".";
 
         $mathRule = 'For real math (fractions, roots, powers, sums, Greek letters), write inline LaTeX between '
-            .'single dollar signs. Simple superscripts/subscripts in prose may use ^{...} and _{...}.';
+            .'single dollar signs. Simple superscripts/subscripts in prose may use ^{...} and _{...}. Never write a '
+            .'LaTeX command (\\times, \\div, \\leq…) outside dollar signs: in prose use the plain symbol (×, ÷, ≤).';
 
         $system = "You are an experienced teacher and instructional designer creating {$kindBrief}.\n"
             ."- {$langRule}\n"
@@ -1045,6 +1047,10 @@ PROMPT;
             .'- Ground everything in the attached material; do not invent facts beyond it.';
 
         $intro = 'Create the material based on the attached teaching material.';
+        // The title is what the teacher typed as the topic; without files it is often the only thing said.
+        if (! empty($title)) {
+            $intro .= "\n\nTopic (the material's title, keep to it exactly – subject, grade and theme): ".$title;
+        }
         if (! empty($instructions)) {
             $intro .= "\n\nTeacher's additional instructions:\n".$instructions;
         }

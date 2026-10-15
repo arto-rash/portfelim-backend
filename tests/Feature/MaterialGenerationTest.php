@@ -99,6 +99,28 @@ class MaterialGenerationTest extends TestCase
         $this->assertSame(7, $teacher->fresh()->credits); // 10 - 3 - 3 + 3 refund
     }
 
+    public function test_the_title_reaches_the_ai_as_the_topic(): void
+    {
+        // Without files the title is often all the teacher said: it must be in the prompt.
+        config(['services.openrouter.key' => 'test-key']);
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response([
+            'model' => 'm', 'choices' => [['message' => ['content' => json_encode(['language' => 'Azerbaijani', 'content' => '## Plan'])]]],
+        ])]);
+        $teacher = User::factory()->create(['credits' => 10]);
+        $material = $teacher->materials()->create([
+            'title' => 'Kəsrlərin toplanması — 6-cı sinif',
+            'kind' => 'lesson_plan',
+            'language' => 'Azərbaycan',
+            'status' => Material::STATUS_PROCESSING,
+            'credits_spent' => 3,
+        ]);
+
+        (new GenerateMaterialJob($material->id, 'Azərbaycan'))->handle(app(OpenRouterService::class));
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($r) => str_contains(json_encode($r->data(), JSON_UNESCAPED_UNICODE), 'Kəsrlərin toplanması — 6-cı sinif'));
+        $this->assertSame(Material::STATUS_COMPLETED, $material->fresh()->status);
+    }
+
     public function test_show_renders_markdown_html_and_update_edits(): void
     {
         $teacher = User::factory()->create();

@@ -45,6 +45,7 @@ class GenerateMaterialJob implements ShouldQueue
                 $this->requestedLanguage,
                 $material->kind,
                 $material->instructions,
+                $material->title,
             );
         } catch (Throwable $e) {
             $this->failMaterial($material, $e->getMessage());
