@@ -1330,11 +1330,12 @@
   "parts": {
    "pili": {
     "names": {
-     "az": "Pililər",
+     "az": "Xovcuqlar (pililər)",
      "ru": "Пили (ворсинки)",
      "en": "Pili"
     },
     "also": [
+     "pililər",
      "pili",
      "fimbriyalar",
      "xovcuqlar",
@@ -1565,11 +1566,12 @@
    },
    "xylem": {
     "names": {
-     "az": "Ksilem (oduncaq)",
+     "az": "Oduncaq (ksilema)",
      "ru": "Ксилема (древесина)",
      "en": "Xylem"
     },
     "also": [
+     "ksilem",
      "ksilema",
      "oduncaq",
      "oduncaq boruları",
@@ -1581,11 +1583,12 @@
    },
    "phloem": {
     "names": {
-     "az": "Floem (lub)",
+     "az": "Lub (floema)",
      "ru": "Флоэма (луб)",
      "en": "Phloem"
     },
     "also": [
+     "floem",
      "floema",
      "lub",
      "ləf",
@@ -1726,7 +1729,7 @@
    },
    "micropyle": {
     "names": {
-     "az": "Mikropile (toxumgiriş)",
+     "az": "Tozcuq girişi (mikropile)",
      "ru": "Микропиле (пыльцевход)",
      "en": "Micropyle"
     },
@@ -1734,6 +1737,7 @@
      "mikropile",
      "toxumgiriş",
      "tozcuqgiriş",
+     "tozcuq girişi",
      "микропиле",
      "пыльцевход",
      "семявход"
@@ -1790,12 +1794,12 @@
    },
    "heating_bath": {
     "names": {
-     "az": "Qızdırıcı hamam",
+     "az": "Su hamamı",
      "ru": "Нагревательная баня",
      "en": "Heating bath"
     },
     "also": [
-     "su hamamı",
+     "qızdırıcı hamam",
      "yağ hamamı",
      "hamam",
      "водяная баня",
@@ -2820,13 +2824,14 @@
    },
    "rough_er": {
     "names": {
-     "az": "Dənəli endoplazmatik şəbəkə",
+     "az": "Dənəvər endoplazmatik şəbəkə",
      "ru": "Шероховатая ЭПС",
      "en": "Rough endoplasmic reticulum"
     },
     "also": [
      "endoplazmatik şəbəkə",
      "EPŞ",
+     "dənəli endoplazmatik şəbəkə",
      "dənəli EPŞ",
      "Nissl cisimcikləri",
      "эндоплазматическая сеть",

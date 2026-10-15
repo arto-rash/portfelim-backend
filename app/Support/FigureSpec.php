@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -143,6 +143,7 @@ final class FigureSpec
             'music' => self::music($figure),
             'venn' => self::venn($figure),
             'diagram' => self::diagram($figure),
+            'periodic' => self::periodic($figure),
         };
         if ($clean === null) {
             return null;
@@ -733,6 +734,53 @@ final class FigureSpec
             + (in_array($f['labels'] ?? null, ['names', 'blanks'], true) ? ['labels' => $f['labels']] : [])
             + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : [])
             + ($answers !== [] ? ['answers' => $answers] : []);
+    }
+
+    /**
+     * The periodic table (frontend lib/figures/periodic.ts): a view, the
+     * element of the one-element view, marks on elements 1–118 (a tint, a
+     * number 1–40 each once, hidden) and what to show.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function periodic(array $f): ?array
+    {
+        $view = in_array($f['view'] ?? null, ['main', 'cell'], true) ? $f['view'] : null;
+        $marks = [];
+        $numbers = [];
+        foreach (array_slice(self::list($f['marks'] ?? []), 0, 118) as $m) {
+            $z = is_array($m) && is_numeric($m['z'] ?? null) ? (int) $m['z'] : 0;
+            if ($z < 1 || $z > 118 || isset($marks[$z])) {
+                continue;
+            }
+            $mark = ['z' => $z];
+            if (in_array($m['color'] ?? null, ['yellow', 'blue', 'green', 'red'], true)) {
+                $mark['color'] = $m['color'];
+            }
+            $n = is_numeric($m['n'] ?? null) ? (int) $m['n'] : 0;
+            if ($n >= 1 && $n <= 40 && ! isset($numbers[$n])) {
+                $mark['n'] = $numbers[$n] = $n;
+            }
+            if (! empty($m['hidden'])) {
+                $mark['hidden'] = true;
+            }
+            if (count($mark) > 1) {
+                $marks[$z] = $mark;
+            }
+        }
+        $show = array_filter([
+            'mass' => isset($f['show']['mass']) ? (bool) $f['show']['mass'] : null,
+            'names' => isset($f['show']['names']) && $f['show']['names'] === false ? false : null,
+            'colors' => ! empty($f['show']['colors']) ? true : null,
+        ], fn ($v) => $v !== null);
+        $z = is_numeric($f['z'] ?? null) && (int) $f['z'] >= 1 && (int) $f['z'] <= 118 ? (int) $f['z'] : null;
+
+        return ($view !== null ? ['view' => $view] : [])
+            + ($view === 'cell' ? ['z' => $z ?? 6] : [])
+            + ($marks !== [] ? ['marks' => array_values($marks)] : [])
+            + ($show !== [] ? ['show' => $show] : [])
+            + (($f['groups'] ?? null) === 'roman' ? ['groups' => 'roman'] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
     }
 
     /**

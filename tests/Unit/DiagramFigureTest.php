@@ -31,4 +31,15 @@ class DiagramFigureTest extends TestCase
         $this->assertSame('Аорта', Diagrams::partName('heart', 'aorta', 'ru'));
         $this->assertNull(Diagrams::partName('heart', 'wing'));
     }
+
+    public function test_a_periodic_table_is_cleaned(): void
+    {
+        $f = FigureSpec::clean(['kind' => 'periodic', 'view' => 'full', 'groups' => 'roman', 'show' => ['mass' => true, 'colors' => 1, 'names' => true],
+            'marks' => [['z' => 11, 'n' => 1], ['z' => 11, 'color' => 'red'], ['z' => 17, 'n' => 1, 'hidden' => true], ['z' => 200, 'color' => 'red'], ['z' => 26, 'color' => 'pink'], ['z' => 8, 'color' => 'blue']]]);
+        $this->assertSame([['z' => 11, 'n' => 1], ['z' => 17, 'hidden' => true], ['z' => 8, 'color' => 'blue']], $f['marks']);
+        $this->assertSame(['mass' => true, 'colors' => true], $f['show']);
+        $this->assertSame('roman', $f['groups']);
+        $this->assertArrayNotHasKey('view', $f);
+        $this->assertSame(['v' => 1, 'kind' => 'periodic', 'view' => 'cell', 'z' => 6], FigureSpec::clean(['kind' => 'periodic', 'view' => 'cell', 'z' => 999]));
+    }
 }
