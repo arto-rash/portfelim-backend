@@ -43,6 +43,9 @@ class ChemistryCalcTest extends TestCase
             'solution fraction, solution' => ['200 q məhlulda 30 q $\ce{NaCl}$ var. Duzun kütlə payını tapın.', 15],
             'molar concentration' => ['0,5 mol $\ce{NaCl}$ 2 l məhlulda həll edilib. Məhlulun molyar qatılığı nədir?', 0.25],
             'molar concentration ml' => ['4 q $\ce{NaOH}$ 200 ml məhlulda həll edilib. Molyar qatılığı hesablayın.', 0.5],
+            'no equation, shared element' => ['2 mol kalsium karbonat ($\ce{CaCO3}$) parçalandıqda neçə qram kalsium oksid ($\ce{CaO}$) alınır?', 112],
+            'no equation, 1 : 2' => ['16 q $\ce{Fe2O3}$-dən neçə qram dəmir ($\ce{Fe}$) alınar?', 11.2],
+            'no equation, only H and O shared' => ['4 q $\ce{H2}$ yandıqda neçə qram $\ce{H2O}$ alınar?', null],
             'not chemistry' => ['Hansı ölkə ən çox neft istehsal edir?', null],
             'two substances' => ['$\ce{NaCl}$ və $\ce{KCl}$-un molyar kütlələrini müqayisə edin.', null],
             'unbalanced equation' => ['4 q $\ce{H2}$ yandıqda neçə qram $\ce{H2O}$ alınar? $\ce{H2 + O2 -> H2O}$', null],
@@ -85,5 +88,17 @@ class ChemistryCalcTest extends TestCase
         // Millilitres for litres: a unit, not a slip; left alone.
         $ml = ['type' => 'fill_blank', 'prompt' => 'Normal şəraitdə 0,5 mol $\ce{CO2}$ neçə ml həcm tutur?', 'answer' => '11200'];
         $this->assertSame($ml, $checker->checkChemistry($ml, $note));
+    }
+
+    public function test_an_open_answer_is_only_flagged_for_the_teacher(): void
+    {
+        $checker = app(AnswerChecker::class);
+        $prompt = '2 mol $\ce{H2SO4}$-ün kütləsini hesablayın.';
+        $wrong = $checker->checkChemistry(['type' => 'open', 'prompt' => $prompt, 'answer' => 'm = n · M = 2 · 98 = 186 q'], $note);
+        $this->assertTrue($wrong['meta']['check_key']);
+        $this->assertStringContainsString('196', $wrong['meta']['key_suggestion']);
+        $this->assertSame('m = n · M = 2 · 98 = 186 q', $wrong['answer']);
+        $right = $checker->checkChemistry(['type' => 'open', 'prompt' => $prompt, 'answer' => 'M = 98 q/mol, m = 2 · 98 = 196 q'], $note);
+        $this->assertArrayNotHasKey('meta', $right);
     }
 }

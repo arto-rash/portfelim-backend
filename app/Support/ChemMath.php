@@ -317,6 +317,10 @@ final class ChemMath
             return count($equations) === 1 ? self::fromEquation($asked, $prompt, $equations[0]) : null;
         }
         $formulas = self::formulasIn($prompt);
+        // Two substances, one made from the other, no equation written: the element they share decides.
+        if (count($formulas) === 2) {
+            return self::fromSharedElement($asked, $prompt, $f, $formulas);
+        }
         if (count($formulas) !== 1) {
             return null;
         }
@@ -410,33 +414,11 @@ final class ChemMath
             return null;
         }
         // The given substance is the one written nearest the amount (grams from grams is fine here).
-        $plain = self::plain($outside);
-        $amounts = self::givens($outside);
-        if (count($amounts) !== 1) {
+        $picked = self::givenNearAmount($outside, $formulas);
+        if ($picked === null) {
             return null;
         }
-        $kind = array_key_first($amounts);
-        $amount = [$kind => $amounts[$kind]];
-        $num = rtrim(rtrim(number_format($amounts[$kind], 6, '.', ''), '0'), '.');
-        $at = null;
-        foreach ([$num, str_replace('.', ',', $num)] as $written) {
-            if (($p = mb_strpos($plain, $written)) !== false) {
-                $at = $p;
-                break;
-            }
-        }
-        $dist = [];
-        foreach ($formulas as $i => $fx) {
-            $p = mb_strpos($plain, $fx);
-            $dist[$i] = $at === null || $p === false ? INF : abs($p - $at);
-        }
-        asort($dist);
-        [$near, $second] = array_keys($dist);
-        if ($dist[$near] === INF || $dist[$second] - $dist[$near] < 5) {
-            return null;
-        }
-        $given = $formulas[$near];
-        $wanted = $formulas[1 - $near];
+        [$given, $wanted, $amount] = $picked;
         $kg = self::key(self::atoms($given)['atoms']);
         $kw = self::key(self::atoms($wanted)['atoms']);
         if (! isset($coef[$kg], $coef[$kw])) {
@@ -450,6 +432,80 @@ final class ChemMath
         $n = self::molesFrom($amount, $Mg, '');
 
         return $n === null ? null : self::amountAs($asked, $n * $coef[$kw]['n'] / $coef[$kg]['n'], $Mw);
+    }
+
+    /**
+     * One substance made from another with no equation written ("2 mol
+     * CaCO₃ parçalandıqda neçə qram CaO alınır?"): every atom of the element
+     * both share (other than H and O) goes from one into the other, so their
+     * moles relate by its counts — Ca 1 : 1, Fe₂O₃ → Fe 1 : 2. Only when the
+     * question says the second is formed, and the given one stands nearest
+     * the amount.
+     *
+     * @param  list<string>  $formulas
+     * @return array{value: float, name: string}|null
+     */
+    private static function fromSharedElement(string $asked, string $prompt, string $folded, array $formulas): ?array
+    {
+        if (! in_array($asked, ['moles', 'mass', 'volume', 'particles'], true)
+            || ! preg_match('/(*UCP)alin(ir|ar|di|an)|emele gel|elde (edil|olun)|получ|образ(ует|уется|овал)|выдел|obtained|produced|formed|yield/u', $folded)) {
+            return null;
+        }
+        $picked = self::givenNearAmount($prompt, $formulas);
+        if ($picked === null) {
+            return null;
+        }
+        [$given, $wanted, $amount] = $picked;
+        $ag = self::atoms($given)['atoms'];
+        $aw = self::atoms($wanted)['atoms'];
+        $shared = array_values(array_diff(array_keys(array_intersect_key($ag, $aw)), ['H', 'O']));
+        if (count($shared) !== 1) {
+            return null;
+        }
+        $el = $shared[0];
+        $Mg = self::molarMass($given);
+        $Mw = self::molarMass($wanted);
+        $n = $Mg && $Mw ? self::molesFrom($amount, $Mg, '') : null;
+
+        return $n === null ? null : self::amountAs($asked, $n * $ag[$el] / $aw[$el], $Mw);
+    }
+
+    /**
+     * Of two formulas a question writes, the one nearest the one amount it
+     * gives — the substance it starts from — and the other one.
+     *
+     * @param  list<string>  $formulas
+     * @return array{0: string, 1: string, 2: array<string, float>}|null
+     */
+    private static function givenNearAmount(string $text, array $formulas): ?array
+    {
+        $plain = self::plain($text);
+        $amounts = self::givens($text);
+        if (count($amounts) !== 1 || count($formulas) !== 2) {
+            return null;
+        }
+        $kind = array_key_first($amounts);
+        $num = rtrim(rtrim(number_format($amounts[$kind], 6, '.', ''), '0'), '.');
+        $at = null;
+        foreach ([$num, str_replace('.', ',', $num)] as $written) {
+            if (($p = mb_strpos($plain, $written)) !== false) {
+                $at = $p;
+                break;
+            }
+        }
+        $dist = [];
+        foreach ($formulas as $i => $fx) {
+            // The whole formula ("Fe" is not the start of "Fe2O3").
+            $p = preg_match('/(?<![A-Za-z0-9])'.preg_quote($fx, '/').'(?![a-z0-9])/u', $plain, $m, PREG_OFFSET_CAPTURE) ? mb_strlen(substr($plain, 0, $m[0][1])) : false;
+            $dist[$i] = $at === null || $p === false ? INF : abs($p - $at);
+        }
+        asort($dist);
+        [$near, $second] = array_keys($dist);
+        if ($dist[$near] === INF || $dist[$second] - $dist[$near] < 5) {
+            return null;
+        }
+
+        return [$formulas[$near], $formulas[$second], [$kind => $amounts[$kind]]];
     }
 
     /** @return array{value: float, name: string}|null an atom's protons, neutrons, electrons or mass number */

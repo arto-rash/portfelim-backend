@@ -315,10 +315,15 @@ class AnswerChecker
     {
         $note = null;
         $type = $q['type'] ?? '';
-        if (! in_array($type, ['mcq', 'fill_blank'], true) || ($solved = ChemMath::solve((string) ($q['prompt'] ?? ''))) === null) {
+        if (! in_array($type, ['mcq', 'fill_blank', 'open'], true) || ($solved = ChemMath::solve((string) ($q['prompt'] ?? ''))) === null) {
             return $q;
         }
         ['value' => $value, 'name' => $name] = $solved;
+        // An open question's model answer is worked text: never rewritten, only flagged for the teacher
+        // when none of its numbers is the calculation's.
+        if ($type === 'open') {
+            return self::flagOpenChemistry($q, $value, $name);
+        }
         $written = ChemMath::number((string) ($q['answer'] ?? ''));
         if ($written === null) {
             return $q;
@@ -353,6 +358,32 @@ class AnswerChecker
             $q['meta']['stats_wrong'] = true;
             Log::info('answer check: chemistry key wrong, no option right', ['asked' => $name, 'value' => $fmt, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
         }
+
+        return $q;
+    }
+
+    /**
+     * An open chemistry question whose model answer never reaches the value
+     * the givens give: the teacher is shown the right value (check_key), as
+     * when the AI's second look disagrees; the answer itself stays as written.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private static function flagOpenChemistry(array $q, float $value, string $name): array
+    {
+        preg_match_all('/\d+(?:[.,]\d+)?(?:\s*·\s*10\s*\^\s*\(?-?\d+)?/u', str_replace(['\\cdot', '\\times', '×', '{', '}'], ['·', '·', '·', '', ''], strip_tags((string) ($q['answer'] ?? ''))), $m);
+        $numbers = array_filter(array_map(fn ($x) => ChemMath::number($x), $m[0]), fn ($n) => $n !== null);
+        if ($numbers === [] || array_filter($numbers, fn ($n) => ChemMath::matches($n, $value, $name)) !== []) {
+            return $q;
+        }
+        $fmt = $name === 'particles'
+            ? str_replace('.', ',', rtrim(rtrim(number_format($value / 10 ** floor(log10($value)), 3, '.', ''), '0'), '.')).'·10^'.(int) floor(log10($value))
+            : str_replace('.', ',', rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.'));
+        $ru = preg_match('/\p{Cyrillic}/u', (string) ($q['prompt'] ?? ''));
+        $q['meta']['check_key'] = true;
+        $q['meta']['key_suggestion'] = $ru ? "По расчёту ответ: {$fmt}." : "Hesablamaya görə cavab: {$fmt}.";
+        Log::info('answer check: open chemistry answer disagrees', ['asked' => $name, 'value' => $fmt, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
 
         return $q;
     }
