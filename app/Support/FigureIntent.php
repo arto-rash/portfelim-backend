@@ -49,7 +49,7 @@ final class FigureIntent
             .'|\bnotes?\b|\bclef|\binterval|\bchord|\bkey signature|\btime signature|\brests?\b|\bsharps?\b|\bflats?\b|\bscales?\b|\bmajor\b|\bminor\b|\btriad|\bpiano|\bkeyboard|\bguitar|\bfrets?\b|\bstaff|\bstave|\bbars?\b|\bmeasures?\b/u',
     ];
 
-    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6, 'venn' => 0.3];
+    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6, 'venn' => 0.3, 'biology' => 0.3, 'chemistry' => 0.3];
 
     /**
      * Fractions as the early grades teach them: a part of a whole, shown as a
@@ -74,7 +74,7 @@ final class FigureIntent
     private const ASKED = '/(*UCP)\bqrafik|\bsekil|\bfiqur|\bcizgi|\bdiaqram|\bграфик|\bрисун|\bчертеж|\bдиаграм|\bgraph|\bfigure|\bdrawing|\bplot|\bchart|\bmatplotlib|\bseaborn|\bplotly|\bturtle/u';
 
     /** Kinds a teacher's topic never has to be pushed to: a few figures where they fit, no safety net. */
-    private const UNFORCED = ['fractions', 'venn'];
+    private const UNFORCED = ['fractions', 'venn', 'chemistry'];
 
     /**
      * Comparing two or three things — characters, cells, countries, eras: in
@@ -109,6 +109,11 @@ final class FigureIntent
         // A comparison is drawn as a Venn diagram in any subject, literature and history too.
         if (preg_match(self::COMPARE, $about) && ! preg_match(self::TERMS['venn'], $about)) {
             return ['kind' => 'venn', 'share' => 0.2];
+        }
+        // Biology and chemistry draw from the library (OpenRouterService::scienceRule): biology like a textbook
+        // (about a third of the questions show their structure), chemistry a few, where they fit.
+        if ($area === 'biology' || $area === 'chemistry') {
+            return ['kind' => $area, 'share' => self::SHARE[$area]];
         }
         if ($area === 'other') {
             return self::NONE;
@@ -173,12 +178,16 @@ final class FigureIntent
      */
     public static function wantsFigure(string $prompt, string $kind): bool
     {
-        if (! isset(self::TERMS[$kind])) {
-            return false;
-        }
         $plain = strip_tags($prompt);
         $folded = self::fold($plain);
         if (preg_match(self::DEFINITION, $folded)) {
+            return false;
+        }
+        // Biology: a question about a structure the diagram library shows (the heart's chambers, a flower's parts…).
+        if ($kind === 'biology') {
+            return Diagrams::mentionedIn($folded);
+        }
+        if (! isset(self::TERMS[$kind])) {
             return false;
         }
         $concrete = preg_match('/\d/', $plain) === 1
@@ -351,6 +360,12 @@ final class FigureIntent
         }
         if (preg_match('/musiqi|\bmusic|музык|subj music/u', $s)) {
             return 'music';
+        }
+        if (preg_match('/biolog|биолог|anatom|анатом|botanik|ботаник|zoolog|зоолог/u', $s)) {
+            return 'biology';
+        }
+        if (preg_match('/kimya|chemi|хими/u', $s)) {
+            return 'chemistry';
         }
         if (preg_match('/tarix|histor|истор|edebiyyat|literat|литерат|\bdil\b|dili|language|язык|english|ingilis|rus|kimya|chemi|хими|biolog|биолог|informatik|informat|информат|musiqi|music|муз|incesenet|\bart\b/u', $s)) {
             return 'other';

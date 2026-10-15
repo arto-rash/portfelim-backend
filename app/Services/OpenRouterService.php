@@ -7,6 +7,8 @@ use App\Models\Question;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
+use App\Support\Diagrams;
+use App\Support\Elements;
 use App\Support\FigureSpec;
 use App\Support\MusicMath;
 use App\Support\VennMath;
@@ -69,6 +71,61 @@ class OpenRouterService
         return preg_match('/kimya|chemi|хими|subj chemistry|\\bmol(ekul)?\\b|reaksiya|реакци|valent/u', $t) === 1;
     }
 
+    /** A biology test (az, ru, en): anatomy, botany, zoology, cells. */
+    public static function isBiologyTopic(array $spec): bool
+    {
+        $t = ExamRequestInterpreter::fold(implode(' ', array_map('strval', array_filter([$spec['subject'] ?? null, $spec['topic'] ?? null, $spec['instructions'] ?? null]))));
+
+        return preg_match('/biolog|биолог|anatom|анатом|botanik|ботаник|zoolog|зоолог|\\bhuceyre|клетк|\\bcell\\b|insan ve onun sagliq|человек и его здоров/u', $t) === 1;
+    }
+
+    /**
+     * The library figures a biology or chemistry test may use (FigureSpec
+     * diagram / periodic / atom / molecule), with the catalogue the model
+     * picks from: diagram ids and their part ids, molecule ids. Empty for
+     * other subjects, so no other test pays for the list.
+     */
+    public static function scienceRule(array $spec): string
+    {
+        $bio = self::isBiologyTopic($spec);
+        $chem = self::isChemistryTopic($spec);
+        if (! $bio && ! $chem) {
+            return '';
+        }
+        $list = function (bool $lab): string {
+            $out = [];
+            foreach (Diagrams::all() as $id => $d) {
+                if (($d['subject'] === 'lab') === $lab) {
+                    $out[] = $id.' ('.$d['title']['en'].'): '.implode(', ', array_keys($d['parts']));
+                }
+            }
+
+            return implode('; ', $out);
+        };
+        $rule = ' LIBRARY FIGURES (accurate textbook drawings; prefer them to any web picture): a question about a structure '
+            .'one of them shows uses it, with the figure\'s "science" filled and its other kinds\' fields empty. '
+            .'Kind "diagram": science.id is the diagram, science.parts the part ids to number, in the order they get the '
+            .'numbers 1, 2, 3… (only ids from the list), science.view "numbers" whenever the student must name, find or match '
+            .'parts ("names" only when the names are givens and the question asks something else; never show a name the '
+            .'question asks for). The prompt refers to the numbers ("Şəkildə 3 rəqəmi ilə göstərilən hissə…"). A matching '
+            .'question on a diagram has the numbers ("1", "2"…) on the left and the parts\' names on the right: the student '
+            .'places the names on the numbers; a biology test with a diagram has one such question.';
+        if ($bio) {
+            $rule .= ' Biology diagrams – '.$list(false).'.';
+        }
+        if ($chem) {
+            $rule .= ' Lab apparatus (kind "diagram") – '.$list(true).'. Kind "periodic": the periodic table, science.view '
+                .'"full", "main" (periods 1–4 with names) or "cell" (one element, science.z); science.parts are element '
+                .'symbols numbered 1, 2… to ask "which element is at 2?", science.hide symbols shown as "?". Kind "atom": an '
+                .'atom or ion (science.z, science.charge −3…3), science.view "shells", "config" (electron formula), "orbitals" '
+                .'or "lewis" – the question names the element only when it is not what is asked. Kind "molecule": science.id '
+                .'a library molecule ('.implode(', ', array_keys(FigureSpec::MOLECULES)).'), science.view "structural", '
+                .'"ballstick" or "lewis".';
+        }
+
+        return $rule;
+    }
+
     private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): a question '
         .'that asks about code ("what does this code print?", "find the error", "what is x after…") MUST contain that '
         .'code in its own "prompt" – the student sees nothing else. Write code '
@@ -117,7 +174,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -403,11 +460,26 @@ class OpenRouterService
                 ],
                 'required' => ['plot', 'data', 'groups', 'class_from', 'class_width', 'class_counts', 'cats', 'points', 'dist', 'dist_params', 'cumulative', 'normal_overlay', 'mu', 'sigma', 'z_axis', 'shape', 'skew_strength', 'marks_at', 'shade', 'shade_a', 'shade_b', 'shade_k', 'show'],
             ],
+            // Biology and chemistry (FigureSpec diagram / periodic / atom / molecule), kept small (the provider
+            // limits a schema's size): a library diagram or molecule by id, the parts or element symbols to
+            // number, element symbols to hide, a view, an atom's Z and charge.
+            'science' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'id' => ['type' => 'string'],
+                    'parts' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'hide' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'view' => ['type' => 'string'],
+                    'z' => ['type' => 'integer'],
+                    'charge' => ['type' => 'integer'],
+                ],
+                'required' => ['id', 'parts', 'hide', 'view', 'z', 'charge'],
+            ],
             'xlabel' => ['type' => 'string'],
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -1493,7 +1565,8 @@ PROMPT;
                     'error' => $reason instanceof Response
                         ? ($reason->json('error.message') ?? $reason->status())
                         : $reason->getMessage(),
-                ]);
+                    // The provider's own words ("schema too complex", "context too long"…), when it gave them.
+                ] + ($reason instanceof Response && is_string($reason->json('error.metadata.raw')) ? ['provider' => mb_substr($reason->json('error.metadata.raw'), 0, 300)] : []));
             })
             ->send();
 
@@ -2201,6 +2274,8 @@ PROMPT;
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
         'music' => ['a music test', 'the notes on a stave, the marked piano keys or the guitar chord the question is about (kind "music")'],
         'venn' => ['a comparison or a sets topic', 'a Venn diagram (kind "venn"): an open question comparing two or three things written into its parts, or sets with counts in maths'],
+        'biology' => ['a biology topic', 'a library diagram (kind "diagram") of the structure the question is about, its parts numbered for the student to name'],
+        'chemistry' => ['a chemistry topic', 'the periodic table, an atom, a molecule or lab apparatus (kinds "periodic", "atom", "molecule", "diagram") where the question is about it'],
     ];
 
     /**
@@ -2286,7 +2361,8 @@ PROMPT;
                         .'Return only the figure, slot "question": '.$shows.'. Draw exactly the givens the question states – '
                         .'its points, sides, angles, values – and nothing that gives the answer away: never label or mark '
                         .'what the student must find. Do not rewrite the question. When the question cannot be drawn '
-                        .'faithfully, return kind "none".'."\n\n".self::FIGURE_RULE],
+                        .'faithfully, return kind "none".'."\n\n".self::FIGURE_RULE
+                        .self::scienceRule(['subject' => match ($intent['kind'] ?? '') { 'biology' => 'Biologiya', 'chemistry' => 'Kimya', default => '' }])],
                     ['role' => 'user', 'content' => 'Question: '.strip_tags((string) $q['prompt']).$options
                         .($answer !== '' ? "\n\nAnswer (for you only – it must not appear on the figure): ".$answer : '')
                         // A figure drawn again because it lacked what the question points at (GenerateExamJob::withMarks).
@@ -2422,6 +2498,9 @@ PROMPT;
         }
         if (self::isChemistryTopic($spec)) {
             $mathRule .= self::CHEM_RULE;
+        }
+        if (config('features.figures')) {
+            $mathRule .= self::scienceRule($spec);
         }
 
         $codeRule = self::CODE_RULE;
@@ -3234,7 +3313,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3283,6 +3362,7 @@ PROMPT;
             ],
             'stats' => self::statsForModel($kind === 'stats' ? $figure : null),
             'music' => self::musicForModel($kind === 'music' ? $figure : null),
+            'science' => self::scienceForModel(in_array($kind, ['diagram', 'periodic', 'atom', 'molecule'], true) ? $figure : null),
             'venn' => [
                 'sets' => $kind === 'venn' ? $figure['sets'] : [],
                 'shape' => $kind === 'venn' && ($figure['shape'] ?? null) === 'circle' ? 'circle' : 'oval',
@@ -3393,6 +3473,77 @@ PROMPT;
     }
 
     /**
+     * A stored biology or chemistry figure in the model's shape (FIGURE_SCHEMA
+     * "science"); any other figure fills it with its "unused" values.
+     *
+     * @return array<string, mixed>
+     */
+    private static function scienceForModel(?array $f): array
+    {
+        $kind = $f['kind'] ?? null;
+        $numbered = $kind === 'diagram' ? $f['numbered'] ?? [] : [];
+        usort($numbered, fn ($a, $b) => $a['n'] <=> $b['n']);
+        $marks = $kind === 'periodic' ? $f['marks'] ?? [] : [];
+        $symbol = fn ($z) => Elements::symbol((int) $z) ?? '';
+        $byN = array_values(array_filter($marks, fn ($m) => isset($m['n'])));
+        usort($byN, fn ($a, $b) => $a['n'] <=> $b['n']);
+
+        return [
+            'id' => in_array($kind, ['diagram', 'molecule'], true) ? $f['id'] : '',
+            'parts' => $kind === 'diagram' ? array_map(fn ($x) => $x['part'], $numbered) : array_map(fn ($m) => $symbol($m['z']), $byN),
+            'hide' => array_values(array_map(fn ($m) => $symbol($m['z']), array_filter($marks, fn ($m) => ! empty($m['hidden'])))),
+            'view' => match ($kind) {
+                'diagram' => $f['labels'] ?? 'numbers',
+                'periodic', 'atom', 'molecule' => $f['view'] ?? '',
+                default => '',
+            },
+            'z' => in_array($kind, ['atom', 'periodic'], true) ? (int) ($f['z'] ?? 0) : 0,
+            'charge' => $kind === 'atom' ? (int) ($f['charge'] ?? 0) : 0,
+        ];
+    }
+
+    /** The model's biology or chemistry figure ("science") in the stored shape, through FigureSpec. */
+    private static function scienceFrom(array $figure): ?array
+    {
+        $s = is_array($figure['science'] ?? null) ? $figure['science'] : [];
+        // The model's description would name what the student must find ("Metan molekulu…") and show on
+        // hover; these figures describe themselves, without the answer.
+        $alt = null;
+        $parts = array_values(array_filter((array) ($s['parts'] ?? []), 'is_string'));
+        $view = is_string($s['view'] ?? null) ? $s['view'] : null;
+
+        return match ($figure['kind']) {
+            // Parts numbered in the order given: 1, 2, 3…
+            'diagram' => FigureSpec::clean([
+                'kind' => 'diagram',
+                'id' => $s['id'] ?? null,
+                'numbered' => array_map(fn ($p, $i) => ['part' => $p, 'n' => $i + 1], $parts, array_keys($parts)),
+                'labels' => $view,
+                'alt' => $alt,
+            ]),
+            // Elements by symbol: numbered in the order given, hidden ones as "?".
+            'periodic' => (function () use ($s, $parts, $view, $alt) {
+                $marks = [];
+                foreach ($parts as $i => $sym) {
+                    if (($z = Elements::z($sym)) !== null) {
+                        $marks[$z] = ['z' => $z, 'n' => $i + 1];
+                    }
+                }
+                foreach ((array) ($s['hide'] ?? []) as $sym) {
+                    if (is_string($sym) && ($z = Elements::z($sym)) !== null) {
+                        $marks[$z] = ($marks[$z] ?? ['z' => $z]) + ['hidden' => true];
+                    }
+                }
+
+                return FigureSpec::clean(['kind' => 'periodic', 'view' => $view, 'z' => $s['z'] ?? null, 'marks' => array_values($marks), 'alt' => $alt]);
+            })(),
+            'atom' => FigureSpec::clean(['kind' => 'atom', 'z' => $s['z'] ?? null, 'charge' => $s['charge'] ?? 0, 'view' => $view, 'alt' => $alt]),
+            'molecule' => FigureSpec::clean(['kind' => 'molecule', 'id' => $s['id'] ?? null, 'view' => $view, 'alt' => $alt]),
+            default => null,
+        };
+    }
+
+    /**
      * The model's figure (always present, kind "none" when there is none) in
      * the stored shape, cleaned. A solid's zero dimensions and empty labels
      * are the parts it does not use.
@@ -3441,6 +3592,7 @@ PROMPT;
             ]),
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
+            'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),
             'venn' => is_array($figure['venn'] ?? null) ? FigureSpec::clean([
                 'kind' => 'venn',
                 'sets' => $figure['venn']['sets'] ?? [],
@@ -3920,9 +4072,64 @@ PROMPT;
             ];
             $normalized[array_key_last($normalized)] = self::withMusicInput($normalized[array_key_last($normalized)], $q['music_input'] ?? null);
             $normalized[array_key_last($normalized)] = self::withVennInput($normalized[array_key_last($normalized)], $q['venn_key'] ?? []);
+            $normalized[array_key_last($normalized)] = self::withDiagramMatch($normalized[array_key_last($normalized)]);
         }
 
         return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions(array_map($this->withoutLoneShape(...), $normalized)));
+    }
+
+    /**
+     * A question on a library diagram. A matching question becomes naming its
+     * numbered parts (the pairs come from the figure, as when a teacher sets
+     * it). And a diagram never names a part the question asks for: when its
+     * names would show an answer, an option or a pair, it shows numbers.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private static function withDiagramMatch(array $q): array
+    {
+        $figure = $q['figure'] ?? null;
+        if (($figure['kind'] ?? null) !== 'diagram') {
+            return $q;
+        }
+        $lang = preg_match('/\p{Cyrillic}/u', (string) $q['prompt']) ? 'ru' : 'az';
+        if (($figure['labels'] ?? 'numbers') === 'names') {
+            $names = array_map(fn ($p) => mb_strtolower($p['r']), Diagrams::pairs($figure, $lang));
+            $said = mb_strtolower(json_encode([$q['answer'] ?? '', $q['options'] ?? []], JSON_UNESCAPED_UNICODE));
+            if (array_filter($names, fn ($n) => str_contains($said, $n)) !== []) {
+                unset($figure['labels']);
+                $q['figure'] = $figure;
+            }
+        }
+        // "Which number shows the left atrium?": the model numbers the asked part first, so the answer
+        // would always be 1. When neither the text nor the explanation names a number, the numbers are dealt again.
+        $numbers = array_map(fn ($x) => $x['n'], $figure['numbered'] ?? []);
+        // An ordering question ("the layers from top to bottom") would read its answer off numbers given in that
+        // order: they are dealt again too.
+        $asksNumber = $q['type'] === 'mcq' && preg_match('/^\d+$/', (string) $q['answer'])
+            && array_filter((array) $q['options'], fn ($o) => ! preg_match('/^\d+$/', (string) $o)) === [];
+        if (($asksNumber || $q['type'] === 'ordering') && count($numbers) >= 3 && ! preg_match('/\d/', strip_tags((string) $q['prompt'].' '.($q['explanation'] ?? '')))) {
+            $dealt = $numbers;
+            shuffle($dealt);
+            $to = array_combine($numbers, $dealt);
+            $figure['numbered'] = array_map(fn ($x) => ['part' => $x['part'], 'n' => $to[$x['n']]], $figure['numbered']);
+            $q['figure'] = $figure;
+            if ($asksNumber) {
+                $q['answer'] = (string) ($to[(int) $q['answer']] ?? $q['answer']);
+            }
+        }
+        // Only a matching that pairs the numbers with names ("1" – "Aorta") is that; parts with their functions stay as written.
+        $left = array_map(fn ($p) => is_array($p) ? trim(strip_tags((string) ($p['l'] ?? ''))) : '', (array) ($q['options'] ?? []));
+        if ($q['type'] === 'matching' && array_filter($left, fn ($l) => ! preg_match('/^\d+$/', $l)) === []) {
+            $pairs = Diagrams::pairs($figure, $lang);
+            if ($pairs !== []) {
+                $q['options'] = $pairs;
+                $q['meta'] = ['diagram_match' => true] + ($q['meta'] ?? []);
+            }
+        }
+
+        return $q;
     }
 
     /** The model's parts ([{part, items}]) as a map part => items. @return array<string, list<string>> */

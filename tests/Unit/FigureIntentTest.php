@@ -53,13 +53,26 @@ class FigureIntentTest extends TestCase
             ['Riyaziyyat', 'Kub kökü'],
             ['Riyaziyyat', 'Faiz'],
             ['Tarix', 'Üçbucaq ticarəti'],
-            ['Kimya', 'Kimyəvi formullar'],
             ['Azərbaycan dili', 'Bucaq'],
-            ['Biologiya', 'Hüceyrə'],
             ['', 'Present Simple'],
         ] as [$subject, $topic]) {
             $this->assertSame(FigureIntent::NONE, FigureIntent::for($subject, $topic), "{$subject}: {$topic}");
         }
+    }
+
+    public function test_biology_and_chemistry_draw_from_the_library_where_they_fit(): void
+    {
+        // Biology shows its structures like a textbook; chemistry a few figures, never forced.
+        $this->assertSame(['kind' => 'biology', 'share' => 0.3], FigureIntent::for('Biologiya', 'Hüceyrə'));
+        $this->assertSame(['kind' => 'chemistry', 'share' => 0.3], FigureIntent::for('Kimya', 'Kimyəvi formullar'));
+        $this->assertTrue(FigureIntent::forced(FigureIntent::for('Biologiya', 'Ürək')));
+        $this->assertFalse(FigureIntent::forced(FigureIntent::for('Kimya', 'Spirtlər')));
+        // A biology question about a structure the library draws wants it; a fact or a definition does not.
+        $this->assertTrue(FigureIntent::wantsFigure('Ürəyin sağ mədəciyindən hansı damar başlayır?', 'biology'));
+        $this->assertTrue(FigureIntent::wantsFigure('Çiçəyin dişiciyi hansı hissələrdən ibarətdir?', 'biology'));
+        $this->assertFalse(FigureIntent::wantsFigure('Fotosintez nədir?', 'biology'));
+        $this->assertFalse(FigureIntent::wantsFigure('Darvinin təkamül nəzəriyyəsinin əsas müddəaları hansılardır?', 'biology'));
+        $this->assertSame(FigureIntent::NONE, FigureIntent::for('Biologiya', 'Ürək', 'şəkilsiz'));
     }
 
     public function test_the_teacher_can_say_no_figures(): void

@@ -15,7 +15,7 @@ final class Diagrams
     /** @return array<string, array{subject: string, title: array<string, string>, parts: array<string, array{names: array<string, string>, also: list<string>}>}> */
     public static function all(): array
     {
-        return self::$all ??= json_decode((string) file_get_contents(resource_path('data/diagrams.json')), true) ?: [];
+        return self::$all ??= json_decode((string) file_get_contents(dirname(__DIR__, 2).'/resources/data/diagrams.json'), true) ?: [];
     }
 
     /** @return array{subject: string, title: array<string, string>, parts: array<string, array{names: array<string, string>, also: list<string>}>}|null */
@@ -57,5 +57,48 @@ final class Diagrams
         }
 
         return count($pairs) >= 2 ? $pairs : [];
+    }
+
+    /** @var list<string>|null */
+    private static ?array $words = null;
+
+    /** Words that name no structure on their own (folded az, ru, en). */
+    private const GENERIC = '/^(esas|kicik|boyuk|birinci|ikinci|xarici|daxili|yuxari|asagi|hisse|hissesi|sistem|quruluş|qurulus|sahesi|maddesi|toxuma|toxumasi|главн|малая|малый|больш|наруж|внутрен|верхн|нижн|перв|втор|част|систем|строен|ткань|main|small|large|outer|inner|upper|lower|first|second|system|structure|tissue|layer)/u';
+
+    /**
+     * Whether a (folded) text names a structure some library diagram shows: a
+     * diagram's title or a part's name, in any of its languages ("ürəyin
+     * sağ mədəciyi", "хлоропласт", "the ovary"). Names are matched from their
+     * first letters, so case endings still count.
+     */
+    public static function mentionedIn(string $folded, bool $lab = false): bool
+    {
+        if (self::$words === null) {
+            $words = [];
+            foreach (self::all() as $d) {
+                if (($d['subject'] === 'lab') !== $lab) {
+                    continue;
+                }
+                $names = array_merge(array_values($d['title']), ...array_map(fn ($p) => array_values($p['names']), array_values($d['parts'])));
+                foreach ($names as $name) {
+                    // A name's most telling word, cut to its stem (at least 4 letters): "Sol mədəcik" → "medec";
+                    // words like "main", "left", "outer" name nothing on their own.
+                    $ws = array_filter(preg_split('/[\s(),\-–]+/u', \App\Services\ExamRequestInterpreter::fold($name)), fn ($w) => mb_strlen($w) >= 5 && ! preg_match(self::GENERIC, $w));
+                    usort($ws, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+                    if ($ws !== []) {
+                        $w = $ws[0];
+                        $words[] = mb_substr($w, 0, max(5, mb_strlen($w) - 2));
+                    }
+                }
+            }
+            self::$words = array_values(array_unique($words));
+        }
+        foreach (self::$words as $w) {
+            if (preg_match('/(?<![\p{L}])'.preg_quote($w, '/').'/u', $folded)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
