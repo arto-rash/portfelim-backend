@@ -524,7 +524,11 @@ class OpenRouterService
         .'with an empty stave is wrong); and the words do not list them again when the student must read them off. '
         .'Notes are named do, re, mi, fa, sol, lya, si in Azerbaijani – in the question, the options and the answer as '
         .'well: "Sol major", "Lya minor", never "C major" or "La" (до, ре, ми… соль, ля, си in Russian); "names" '
-        .'"letters" only when the teacher writes C, D, E. The figure never names what is asked: when the '
+        .'"letters" only when the teacher writes C, D, E. A student can answer a fill-in by writing notes: set '
+        .'"music_input" to the figure\'s view ("stave", "piano", "guitar") and write the key as notes – "G4", or "C4 E4 '
+        .'G4" in order, "C4+E4+G4" sounded together, "5:3 4:2" string:fret – e.g. "Write the note a fifth above" with a '
+        .'stave ending in "?", "Mark the Do major chord on the keyboard" with an unmarked piano; the figure must not '
+        .'already show the answer. Otherwise "music_input" is "none". The figure never names what is asked: when the '
         .'question asks for a note, an interval, a chord or a key, nothing on the figure says it. Unused fields: view '
         .'"none", empty lists, 0, false. '
         .'Statistics and probability of data – mean, median, mode, quartiles, range, σ, frequencies, shares, '
@@ -2873,13 +2877,15 @@ PROMPT;
                                     ],
                                     'answer' => ['type' => 'string'],
                                     'accept' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                    // A fill-in the student answers by writing notes on its music figure.
+                                    'music_input' => ['type' => 'string', 'enum' => ['none', 'stave', 'piano', 'guitar']],
                                     'explanation' => ['type' => 'string'],
                                     'bloom' => ['type' => 'string', 'enum' => ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create']],
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
                                     'skill' => ['type' => 'string'],
                                     'points' => ['type' => 'integer'],
                                 ] + ($figures ? ['figures' => ['type' => 'array', 'items' => self::FIGURE_SCHEMA]] : []),
-                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'music_input', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
                             ],
                         ],
                     ],
@@ -3101,6 +3107,7 @@ PROMPT;
                 'pairs' => $q->type === 'matching' ? ($q->options ?? []) : [],
                 'answer' => $q->answer ?? '',
                 'accept' => $q->meta['accept'] ?? [],
+                'music_input' => $q->meta['music_input'] ?? 'none',
                 'explanation' => InlinePictures::aside((string) ($q->explanation ?? ''), $inline[$i]['explanation']),
                 'bloom' => $q->meta['bloom'] ?? '',
                 'difficulty' => $q->meta['difficulty'] ?? '',
@@ -3842,9 +3849,35 @@ PROMPT;
                     : null,
                 'answer_figure' => $this->figureRead($slots['answer'] ?? null, 'answer'),
             ];
+            $normalized[array_key_last($normalized)] = self::withMusicInput($normalized[array_key_last($normalized)], $q['music_input'] ?? null);
         }
 
         return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions(array_map($this->withoutLoneShape(...), $normalized)));
+    }
+
+    /**
+     * A fill-in the student answers in notes: kept only on a music figure of
+     * that view and with a key that reads as notes, written the standard way.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private static function withMusicInput(array $q, mixed $input): array
+    {
+        $figure = $q['figure'] ?? null;
+        if ($q['type'] !== 'fill_blank' || ! in_array($input, MusicMath::INPUTS, true) || ($figure['kind'] ?? null) !== 'music' || ($figure['view'] ?? null) !== $input) {
+            return $q;
+        }
+        $key = MusicMath::canonicalAnswer($input, (string) $q['answer']);
+        if ($key === null) {
+            return $q;
+        }
+        $q['answer'] = $key;
+        $meta = $q['meta'] ?? [];
+        unset($meta['accept']);
+        $q['meta'] = ['music_input' => $input] + $meta;
+
+        return $q;
     }
 
     /**

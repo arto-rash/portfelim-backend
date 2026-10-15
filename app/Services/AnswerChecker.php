@@ -213,7 +213,8 @@ class AnswerChecker
         $figure = $q['figure'] ?? null;
         $prompt = (string) ($q['prompt'] ?? '');
         $type = $q['type'] ?? '';
-        if (! is_array($figure) || ! in_array($type, ['mcq', 'fill_blank'], true) || MusicMath::asked($prompt) === null) {
+        // Notes written as the answer are graded as notes, not read as a name.
+        if (! is_array($figure) || ! in_array($type, ['mcq', 'fill_blank'], true) || isset($q['meta']['music_input']) || MusicMath::asked($prompt) === null) {
             return $q;
         }
         $lang = preg_match('/\p{Cyrillic}/u', $prompt) ? 'ru' : 'az';

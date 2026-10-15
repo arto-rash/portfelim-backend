@@ -390,6 +390,10 @@ final class MusicMath
                 return "$a $s – $b $f";
             }, $parsed));
         }
+        // A piano's keys read low to high, however they were tapped.
+        if ($mode === 'piano') {
+            usort($parsed, fn ($x, $y) => self::midi(self::parse($x[0])) <=> self::midi(self::parse($y[0])));
+        }
         if (count($parsed) === 1 && count($parsed[0]) === 1) {
             $p = self::parse($parsed[0][0]);
 
@@ -745,6 +749,17 @@ final class MusicMath
         }
 
         return $figure;
+    }
+
+    /** The question's figure with the notes of an answer drawn over it (the answer key, a student's sheet), or null. */
+    public static function withAnswer(?array $figure, string $mode, mixed $answer): ?array
+    {
+        $parsed = self::parseAnswer($mode, $answer);
+        if (($figure['kind'] ?? null) !== 'music' || $parsed === null) {
+            return null;
+        }
+
+        return FigureSpec::clean(['extra' => $parsed] + $figure);
     }
 
     // ── The model's short note list ──────────────────────────────────────

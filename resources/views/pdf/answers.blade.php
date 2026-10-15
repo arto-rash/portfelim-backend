@@ -74,6 +74,14 @@
                         <span class="label">{{ $t['answer'] }}:</span>
                         @if ($letter){{ $letter }}. @endif{!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}
                     </div>
+                @elseif ($q->type === 'fill_blank' && !empty($q->meta['music_input']))
+                    {{-- Notes as the answer: named, and drawn on the question's figure. --}}
+                    <div class="answer">
+                        <span class="label">{{ $t['answer'] }}:</span> {{ \App\Support\MusicMath::answerLabel($q->meta['music_input'], $q->answer, ($q->figure['names'] ?? null) === 'letters' ? 'letters' : 'solfege', $q->figure['lang'] ?? 'az') }}
+                    </div>
+                    @if (($keyFigure = \App\Support\MusicMath::withAnswer($q->figure, $q->meta['music_input'], $q->answer)) && ($keyImage = \App\Support\FigureImages::html($keyFigure, 300)) !== '')
+                        <div>{!! $keyImage !!}</div>
+                    @endif
                 @elseif ($q->type === 'fill_blank')
                     <div class="answer">
                         <span class="label">{{ $t['answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}

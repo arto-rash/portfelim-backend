@@ -151,4 +151,34 @@ class MusicFigureTest extends TestCase
         $this->assertStringContainsString('Sol major / Mi minor', $d);
         $this->assertStringContainsString('1) sol (G4) quarter', $d);
     }
+
+    public function test_notes_written_as_the_answer_are_graded_as_notes(): void
+    {
+        $q = new \App\Models\Question(['type' => 'fill_blank', 'answer' => 'C4+E4+G4', 'points' => 2, 'meta' => ['music_input' => 'stave']]);
+        $this->assertSame(2.0, \App\Support\QuestionGrading::score($q, 'G4+C4+E4'));
+        $this->assertSame(0.0, \App\Support\QuestionGrading::score($q, 'C4+E4+Ab4'));
+        $this->assertSame(0.0, \App\Support\QuestionGrading::score($q, ''));
+        $piano = new \App\Models\Question(['type' => 'fill_blank', 'answer' => 'C4 E4 G4', 'points' => 1, 'meta' => ['music_input' => 'piano']]);
+        $this->assertSame(1.0, \App\Support\QuestionGrading::score($piano, 'G4 E4 C4'));
+        // Without notes as the answer, the same text is a typed answer as before.
+        $typed = new \App\Models\Question(['type' => 'fill_blank', 'answer' => 'Sol', 'points' => 1, 'meta' => []]);
+        $this->assertSame(1.0, \App\Support\QuestionGrading::score($typed, 'sol'));
+    }
+
+    public function test_the_model_can_ask_for_notes_and_the_key_is_drawn(): void
+    {
+        $with = new \ReflectionMethod(OpenRouterService::class, 'withMusicInput');
+        $fig = $this->stave(['C4/q', 'E4/q', '?']);
+        $q = $with->invoke(null, ['type' => 'fill_blank', 'answer' => 'g4', 'figure' => $fig, 'meta' => ['accept' => ['sol']]], 'stave');
+        $this->assertSame('G4', $q['answer']);
+        $this->assertSame(['music_input' => 'stave'], $q['meta']);
+        // Not a music figure of that view, or a key that is no notes: left as a typed blank.
+        $this->assertArrayNotHasKey('music_input', $with->invoke(null, ['type' => 'fill_blank', 'answer' => 'Sol', 'figure' => $fig, 'meta' => []], 'stave')['meta']);
+        $this->assertArrayNotHasKey('music_input', $with->invoke(null, ['type' => 'fill_blank', 'answer' => 'G4', 'figure' => $fig, 'meta' => []], 'piano')['meta'] ?? []);
+
+        // The answer sheet's figure: the question's own, with the key's notes over it.
+        $key = \App\Support\MusicMath::withAnswer($fig, 'stave', 'G4');
+        $this->assertSame([['G4']], $key['extra']);
+        $this->assertNull(\App\Support\MusicMath::withAnswer($fig, 'stave', 'nonsense'));
+    }
 }

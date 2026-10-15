@@ -744,6 +744,20 @@ final class FigureSpec
             }
         }
 
+        // Notes drawn over it in violet: a key on the answer sheet, a student's answer in their results.
+        if (is_array($f['extra'] ?? null)) {
+            $extra = [];
+            foreach (array_slice(self::list($f['extra']), 0, 12) as $chord) {
+                $c = array_values(array_filter(array_map(fn ($p) => is_string($p) && preg_match('/^[1-6]:\d{1,2}$/', $p) ? $p : $pitch($p), array_slice(self::list($chord), 0, 6))));
+                if ($c !== []) {
+                    $extra[] = $c;
+                }
+            }
+            if ($extra !== []) {
+                $out['extra'] = $extra;
+            }
+        }
+
         // The view shown must have something to draw on.
         return isset($out[$view]) ? $out : null;
     }

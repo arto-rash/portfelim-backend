@@ -16,6 +16,7 @@ use App\Services\RefineIntent;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
 use App\Support\FigureSpec;
+use App\Support\MusicMath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -722,8 +723,10 @@ class QuestionSetController extends Controller
             'questions.*.meta.accept' => ['nullable', 'array'],
             'questions.*.meta.accept.*' => ['string', 'max:500'],
             // The answer check's marks (AnswerChecker), kept through saves.
-            'questions.*.meta.verified' => ['nullable', 'in:run,stats,calc'],
+            'questions.*.meta.verified' => ['nullable', 'in:calc,matrix,music,run,stats'],
             'questions.*.meta.stats_wrong' => ['nullable', 'boolean'],
+            // A fill-in answered by writing notes (on the stave, the piano or the guitar the question shows).
+            'questions.*.meta.music_input' => ['nullable', 'in:stave,piano,guitar'],
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],
             'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
@@ -797,15 +800,27 @@ class QuestionSetController extends Controller
                     unset($meta['ambiguous']);
                 }
 
+                // Notes as the answer: only for a fill-in whose figure is music; the key in its standard spelling.
+                $figure = FigureSpec::clean($q['figure'] ?? null);
+                $answer = $q['answer'] ?? '';
+                if (isset($meta['music_input'])) {
+                    if ($type !== 'fill_blank' || ($figure['kind'] ?? null) !== 'music') {
+                        unset($meta['music_input']);
+                    } else {
+                        $answer = MusicMath::canonicalAnswer($meta['music_input'], $answer) ?? $answer;
+                        unset($meta['accept']);
+                    }
+                }
+
                 $attributes = [
                     'type' => $type,
                     'position' => $i + 1,
                     'prompt' => $q['prompt'],
                     'passage' => isset($q['passage']) && trim((string) $q['passage']) !== '' ? $q['passage'] : null,
-                    'figure' => FigureSpec::clean($q['figure'] ?? null),
+                    'figure' => $figure,
                     'options' => $options,
                     'option_figures' => $optionFigures,
-                    'answer' => $q['answer'] ?? '',
+                    'answer' => $answer,
                     'answer_figure' => FigureSpec::clean($q['answer_figure'] ?? null),
                     'explanation' => $q['explanation'] ?? null,
                     'meta' => $meta !== [] ? $meta : null,

@@ -8,6 +8,7 @@ use App\Support\CodeMarkup;
 use App\Support\ExamLabels;
 use App\Support\ExamMarkup;
 use App\Support\FigureImages;
+use App\Support\MusicMath;
 use App\Support\MathImages;
 use App\Support\Passages;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -231,6 +232,16 @@ class ExamExport
                     break;
 
                 case 'fill_blank':
+                    if (! empty($q->meta['music_input'])) {
+                        // Notes as the answer: written on the figure on the test; named and drawn in the key.
+                        if ($withAnswers) {
+                            $html .= '<p><strong>'.$t['answer'].':</strong> '.e(MusicMath::answerLabel($q->meta['music_input'], $q->answer, ($q->figure['names'] ?? null) === 'letters' ? 'letters' : 'solfege', $q->figure['lang'] ?? 'az')).'</p>';
+                            if (($keyFigure = MusicMath::withAnswer($q->figure, $q->meta['music_input'], $q->answer)) && ($img = FigureImages::html($keyFigure, 300)) !== '') {
+                                $html .= '<p>'.$img.'</p>';
+                            }
+                        }
+                        break;
+                    }
                     if ($withAnswers) {
                         $html .= '<p><strong>'.$t['answer'].':</strong> '.ExamMarkup::render($q->answer, $lang).'</p>';
                         if (! empty($q->meta['accept'])) {

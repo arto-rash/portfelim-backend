@@ -128,7 +128,8 @@
                 @if ($q->type === 'mcq' || $q->type === 'true_false')
                     {{-- Choices: above, with the question. --}}
                 @elseif ($q->type === 'fill_blank')
-                    @unless (str_contains($q->prompt, '____'))
+                    {{-- Notes as the answer: written on the figure itself, no line. --}}
+                    @unless (str_contains($q->prompt, '____') || !empty($q->meta['music_input']))
                         <div class="answer-lines"><div class="line"></div></div>
                     @endunless
                 @elseif ($q->type === 'matching')

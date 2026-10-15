@@ -6,6 +6,7 @@ use App\Models\Question;
 use App\Models\QuestionSet;
 use App\Support\InlinePictures;
 use App\Support\QuestionGrading;
+use App\Support\MusicMath;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -68,6 +69,13 @@ class PaperReader
     {
         return $set->questions->values()->map(function (Question $q, int $i) {
             $row = ['n' => $i + 1, 'type' => $q->type, 'question' => $this->plain($q->prompt), 'points' => $q->points];
+            // Notes written on the printed stave, keyboard or chord box: read them out in note form.
+            $music = $q->meta['music_input'] ?? null;
+            if ($q->type === Question::TYPE_FILL_BLANK && in_array($music, MusicMath::INPUTS, true)) {
+                $row['answer_form'] = $music === 'guitar'
+                    ? 'the places the student marked on the chord box as string:fret, e.g. "5:3 4:2"'
+                    : 'the notes the student wrote or marked, as letter + accidental + octave (middle C is C4), in order, e.g. "G4" or "C4 E4 G4"; notes sounded together joined by "+"';
+            }
             $opts = $q->options ?? [];
             switch ($q->type) {
                 case Question::TYPE_MCQ:
@@ -199,7 +207,9 @@ class PaperReader
                     $by = 'ai';
                 }
 
-                return ['answer' => $earned > 0 ? (string) $q->answer : $said, 'earned' => $earned, 'correct_answer' => (string) $q->answer, 'by' => $by];
+                $shown = in_array($music = $q->meta['music_input'] ?? null, MusicMath::INPUTS, true) ? MusicMath::answerLabel($music, (string) $q->answer) : (string) $q->answer;
+
+                return ['answer' => $earned > 0 ? (string) $q->answer : $said, 'earned' => $earned, 'correct_answer' => $shown, 'by' => $by];
 
             default:
                 $earned = round(max(0, min((float) $q->points, (float) ($ai['earned'] ?? 0))), 2);

@@ -164,6 +164,11 @@ class QuestionGrading
             return 0.0;
         }
 
+        // Notes written on the stave, the piano or the guitar: the same notes as the key.
+        if (in_array($mode = $q->meta['music_input'] ?? null, MusicMath::INPUTS, true)) {
+            return MusicMath::same($mode, $answer, (string) $q->answer) ? (float) $q->points : 0.0;
+        }
+
         $accepted = array_merge([$q->answer], (array) ($q->meta['accept'] ?? []));
 
         foreach ($accepted as $ok) {

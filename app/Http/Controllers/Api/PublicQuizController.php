@@ -347,6 +347,8 @@ class PublicQuizController extends Controller
                 'code_lang' => $codeLangs[$k] ?? null,
                 // A matrix to type: the box takes rows (the answer itself is never sent).
                 'matrix' => $q->type === Question::TYPE_FILL_BLANK && MatrixMath::parse((string) $q->answer) !== null,
+                // Notes to write on the question's own stave, piano or guitar (the key is never sent).
+                'music_input' => $q->type === Question::TYPE_FILL_BLANK ? ($q->meta['music_input'] ?? null) : null,
             ];
 
             if ($q->type === Question::TYPE_MATCHING) {
