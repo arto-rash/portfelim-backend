@@ -258,6 +258,7 @@ final class ChemMath
     {
         $f = ExamRequestInterpreter::fold(self::plain($text));
         $tests = [
+            'concentration' => '/molyar qatil|molyar konsentras|молярн\w* концентрац|molarity|molar concentration/u',
             'fraction' => '/kutle pay|массов\w* дол|mass fraction|percentage by mass|faizle (kutle|miqdar)/u',
             'molar_mass' => '/molyar kutle|nisbi molekul kutle|молярн\w* масс|относительн\w* молекулярн\w* масс|molar mass|relative molecular mass/u',
             'mass_number' => '/kutle ededi(ni|ne)? (nece|neye|hesabla|tap)|kutle ededi nedir|массов\w* числ\w* (равно|атома|элемента)?\s*\??$|чему равно массовое число|what is the mass number/u',
@@ -271,7 +272,7 @@ final class ChemMath
         ];
         $hit = array_keys(array_filter($tests, fn ($re) => preg_match($re, $f) === 1));
         // The more specific reading wins: "kütlə payı" is not "kütləsi", "molyar kütlə" is not a mass.
-        foreach (['fraction', 'molar_mass', 'mass_number', 'neutrons', 'protons', 'electrons', 'particles', 'moles', 'volume', 'mass'] as $k) {
+        foreach (['concentration', 'fraction', 'molar_mass', 'mass_number', 'neutrons', 'protons', 'electrons', 'particles', 'moles', 'volume', 'mass'] as $k) {
             if (in_array($k, $hit, true)) {
                 return $k;
             }
@@ -297,6 +298,14 @@ final class ChemMath
         }
         $plain = self::plain($prompt);
         $f = ExamRequestInterpreter::fold($plain);
+
+        // A solution: the solute's share of it, or its molar concentration.
+        if ($asked === 'fraction' && ($w = self::solutionFraction($plain, $f)) !== null) {
+            return ['value' => $w, 'name' => $asked];
+        }
+        if ($asked === 'concentration') {
+            return self::concentration($prompt, $plain);
+        }
 
         // An atom: protons, neutrons, electrons, its mass number.
         if (in_array($asked, ['mass_number', 'neutrons', 'protons', 'electrons'], true)) {
@@ -490,6 +499,55 @@ final class ChemMath
             'neutrons' => $a !== null && $a >= $z ? ['value' => (float) ($a - $z), 'name' => $asked] : null,
             default => null,
         };
+    }
+
+    /**
+     * A solute's mass fraction in a solution (%): "20 q duz 80 q suda həll
+     * edildi" (20 / (20 + 80)), "200 q məhlulda 30 q duz" (30 / 200). Exactly
+     * two masses, one of them named as the water or as the solution.
+     */
+    private static function solutionFraction(string $plain, string $folded): ?float
+    {
+        if (! preg_match_all('/(\d+(?:[.,]\d+)?)\s*(?:q|qr|qram|g|gr|gram|г|гр|грамм\p{L}*)(?![\p{L}])\s*(\p{L}*)/u', $plain, $m, PREG_SET_ORDER) || count($m) !== 2) {
+            return null;
+        }
+        $num = fn ($x) => (float) str_replace(',', '.', $x[1]);
+        $word = fn ($x) => \App\Services\ExamRequestInterpreter::fold(mb_strtolower($x[2]));
+        foreach ([0, 1] as $i) {
+            $other = $m[1 - $i];
+            $w = $word($m[$i]);
+            if (preg_match('/^(su|suda|suyun|suya|воды|воде|вода|water)$/u', $w) && $num($m[$i]) + $num($other) > 0) {
+                return round($num($other) / ($num($m[$i]) + $num($other)) * 100, 3);
+            }
+            if (preg_match('/^(mehlul|mehlulda|mehlulun|mehlula|раствор\p{L}*|solution)$/u', $w) && $num($m[$i]) > $num($other)) {
+                return round($num($other) / $num($m[$i]) * 100, 3);
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{value: float, name: string}|null a solution's molar concentration (mol/L) from its solute and volume */
+    private static function concentration(string $prompt, string $plain): ?array
+    {
+        $litres = null;
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(?:ml|мл)(?![\p{L}])/u', $plain, $ml)) {
+            $litres = (float) str_replace(',', '.', $ml[1]) / 1000;
+        } elseif (isset(self::givens($prompt)['volume'])) {
+            $litres = self::givens($prompt)['volume'];
+        }
+        if (! $litres) {
+            return null;
+        }
+        $g = self::givens($prompt);
+        $n = $g['moles'] ?? null;
+        if ($n === null && isset($g['mass'])) {
+            $formulas = self::formulasIn($prompt);
+            $M = count($formulas) === 1 ? self::molarMass($formulas[0]) : null;
+            $n = $M ? $g['mass'] / $M : null;
+        }
+
+        return $n === null ? null : ['value' => round($n / $litres, 6), 'name' => 'concentration'];
     }
 
     /** Whether a written number is the computed one, allowing for school rounding (and a fraction written as 0.33 for 33 %). */

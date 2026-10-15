@@ -6,6 +6,7 @@ use App\Support\ChemMath;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
 use App\Support\StatsMath;
+use App\Support\VennMath;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -80,6 +81,14 @@ class AnswerChecker
             }
             // A chemistry key never shows an equation that does not balance.
             $questions[$i] = $q = $this->checkEquations($q);
+            // A count read off a Venn figure's numbers.
+            if (($q['figure']['kind'] ?? null) === 'venn') {
+                $questions[$i] = $q = $this->checkVennCount($q, $note);
+                if ($note !== null) {
+                    $stats['fixed']++;
+                    $explain[$i] = $note;
+                }
+            }
             // A chemistry calculation's key against the value worked out from its givens.
             $questions[$i] = $q = $this->checkChemistry($q, $note);
             if ($note !== null) {
@@ -240,6 +249,51 @@ class AnswerChecker
                 break;
             }
         }
+
+        return $q;
+    }
+
+    /**
+     * A count asked about a Venn figure with numbers in its parts (only A,
+     * both, neither, A in all, at least one, everyone), checked against the
+     * sum of those numbers: a key that agrees is verified, one that does not
+     * moves to the one option that agrees, a blank gets the number, and with
+     * no right option the question is replaced. $note is set when changed.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkVennCount(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        if (! in_array($type, ['mcq', 'fill_blank'], true) || ($value = VennMath::count($q['figure'] ?? [], (string) ($q['prompt'] ?? ''))) === null) {
+            return $q;
+        }
+        $written = StatsMath::numberIn((string) ($q['answer'] ?? ''));
+        if ($written === null) {
+            return $q;
+        }
+        $fmt = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        if (abs($written - $value) < 1e-9) {
+            $q['meta']['verified'] = 'calc';
+
+            return $q;
+        }
+        $right = $type === 'mcq' ? array_values(array_filter((array) ($q['options'] ?? []), fn ($o) => ($n = StatsMath::numberIn((string) $o)) !== null && abs($n - $value) < 1e-9)) : [];
+        if (count($right) === 1) {
+            $q['answer'] = $right[0];
+            $q = self::settled($q, 'calc');
+            $note = "The numbers in the diagram give {$fmt}.";
+        } elseif ($type === 'fill_blank') {
+            $q['answer'] = $fmt;
+            $q['meta']['accept'] = [$fmt];
+            $q = self::settled($q, 'calc');
+            $note = "The numbers in the diagram give {$fmt}.";
+        } else {
+            $q['meta']['stats_wrong'] = true;
+        }
+        Log::info('answer check: venn count', ['value' => $fmt, 'fixed' => $note !== null, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
 
         return $q;
     }

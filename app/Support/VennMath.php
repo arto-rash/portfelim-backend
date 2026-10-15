@@ -97,4 +97,68 @@ final class VennMath
 
         return FigureSpec::clean(['regions' => $regions] + $figure);
     }
+
+    /**
+     * A count a question asks about a Venn figure with numbers in its parts,
+     * worked out from those numbers: only one set, both (or all three), a
+     * set in all, at least one, neither, everyone. Null when the question
+     * asks none of these for sure, names no set it needs, or a part it needs
+     * holds no number (the unknown the student must find).
+     */
+    public static function count(array $figure, string $prompt): ?float
+    {
+        if (($figure['kind'] ?? null) !== 'venn') {
+            return null;
+        }
+        $f = \App\Services\ExamRequestInterpreter::fold(strip_tags($prompt));
+        $sets = $figure['sets'] ?? [];
+        // The sets the question names, as region letters ("a", "b", "c").
+        $named = [];
+        foreach ($sets as $k => $name) {
+            $w = \App\Services\ExamRequestInterpreter::fold((string) $name);
+            // A name by its first letters, so "futbol" finds "futbolu", "futbol oynayanlar".
+            $stem = mb_substr($w, 0, max(3, mb_strlen($w) - 2));
+            if ($w !== '' && mb_strlen($stem) >= 2 && preg_match('/(?<!\p{L})'.preg_quote($stem, '/').'/u', $f)) {
+                $named[] = 'abc'[$k];
+            }
+        }
+        $regions = self::regions($figure, false);
+        $all = array_key_exists('universe', $figure) ? [...$regions, 'none'] : $regions;
+        $value = fn (string $r) => ($v = $figure['regions'][$r] ?? []) !== [] && count($v) === 1 && is_numeric(str_replace(',', '.', trim((string) $v[0]))) ? (float) str_replace(',', '.', trim((string) $v[0])) : null;
+        $sum = function (array $parts) use ($value): ?float {
+            $t = 0.0;
+            foreach ($parts as $r) {
+                if (($v = $value($r)) === null) {
+                    return null;
+                }
+                $t += $v;
+            }
+
+            return $t;
+        };
+
+        // The more specific reading first; one reading only, or nothing.
+        if (preg_match('/(*UCP)\bhec bir(i|ine|ini)?\b|\bhec bir\w* (deyil|etmir|oynamir|bilmir)|\bни од(но|ин|на)|\bни в одн|\bneither\b|\bnone of\b/u', $f)) {
+            return array_key_exists('universe', $figure) ? $sum(['none']) : null;
+        }
+        if (preg_match('/(*UCP)\b(en azi|hec olmasa) bir|\bхотя бы од|\bat least one\b/u', $f)) {
+            return $sum($regions);
+        }
+        if (preg_match('/(*UCP)\bher (ikisi|iki|ucu)|\bikisi de\b|\bhem .{1,40} hem\b|\bоб[аеои]\b|\bи в .{1,30} и в\b|\bboth\b|\ball three\b/u', $f)) {
+            return $sum([count($sets) >= 3 ? 'abc' : 'ab']);
+        }
+        if (preg_match('/(*UCP)\byalniz\b|\bancaq\b|\bтолько\b|\bonly\b/u', $f)) {
+            return count($named) === 1 ? $sum([$named[0]]) : null;
+        }
+        if (preg_match('/(*UCP)\b(cemi|umumi|hamisi|butun)\b|\bвсего\b|\bв целом\b|\bin total\b|\baltogether\b|\btotal\b/u', $f)) {
+            // A named set in all, or everyone in the box.
+            if (count($named) === 1) {
+                return $sum(array_values(array_filter($regions, fn ($r) => str_contains($r, $named[0]))));
+            }
+
+            return $named === [] ? $sum($all) : null;
+        }
+
+        return null;
+    }
 }
