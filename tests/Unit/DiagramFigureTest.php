@@ -42,4 +42,13 @@ class DiagramFigureTest extends TestCase
         $this->assertArrayNotHasKey('view', $f);
         $this->assertSame(['v' => 1, 'kind' => 'periodic', 'view' => 'cell', 'z' => 6], FigureSpec::clean(['kind' => 'periodic', 'view' => 'cell', 'z' => 999]));
     }
+
+    public function test_a_diagram_gives_its_matching_pairs(): void
+    {
+        $fig = FigureSpec::clean(['kind' => 'diagram', 'id' => 'heart', 'numbered' => [['part' => 'left_ventricle', 'n' => 2], ['part' => 'aorta', 'n' => 1]]]);
+        $this->assertSame([['l' => '1', 'r' => 'Aorta'], ['l' => '2', 'r' => 'Sol mədəcik']], Diagrams::pairs($fig));
+        $this->assertSame('Левый желудочек', Diagrams::pairs($fig + ['lang' => 'ru'])[1]['r']);
+        $this->assertSame([], Diagrams::pairs(['kind' => 'diagram', 'id' => 'heart', 'numbered' => [['part' => 'aorta', 'n' => 1]]]));
+        $this->assertSame([], Diagrams::pairs(['kind' => 'venn']));
+    }
 }

@@ -16,6 +16,7 @@ use App\Services\QuestionMixResolver;
 use App\Services\RefineIntent;
 use App\Services\ResourceExtractor;
 use App\Support\Credits;
+use App\Support\Diagrams;
 use App\Support\FigureSpec;
 use App\Support\MusicMath;
 use Illuminate\Http\JsonResponse;
@@ -731,6 +732,8 @@ class QuestionSetController extends Controller
             // An open question written into the parts of its Venn figure, and its model answer part by part.
             'questions.*.meta.venn_input' => ['nullable', 'boolean'],
             'questions.*.meta.venn_key' => ['nullable', 'array'],
+            // A matching question on a library diagram: students place the parts' names on its numbers.
+            'questions.*.meta.diagram_match' => ['nullable', 'boolean'],
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],
             'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
@@ -828,6 +831,18 @@ class QuestionSetController extends Controller
                     }
                 } else {
                     unset($meta['venn_input'], $meta['venn_key']);
+                }
+
+                // Names placed on a diagram's numbers: the pairs always come from the figure itself
+                // (number → the part's name), so they can never disagree with what students see.
+                $diagramPairs = ! empty($meta['diagram_match']) && $type === 'matching'
+                    ? Diagrams::pairs($figure, str_contains(strtolower((string) $set->language), 'rus') ? 'ru' : (str_contains(strtolower((string) $set->language), 'engl') ? 'en' : 'az'))
+                    : [];
+                if ($diagramPairs !== []) {
+                    $meta['diagram_match'] = true;
+                    $options = $diagramPairs;
+                } else {
+                    unset($meta['diagram_match']);
                 }
 
                 $attributes = [

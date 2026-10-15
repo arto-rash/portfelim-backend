@@ -351,6 +351,8 @@ class PublicQuizController extends Controller
                 'music_input' => $q->type === Question::TYPE_FILL_BLANK ? ($q->meta['music_input'] ?? null) : null,
                 // Written into the parts of the question's Venn figure.
                 'venn_input' => $q->type === Question::TYPE_OPEN && ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn',
+                // Names to place on the numbers of the question's diagram.
+                'diagram_match' => $q->type === Question::TYPE_MATCHING && ! empty($q->meta['diagram_match']) && ($q->figure['kind'] ?? null) === 'diagram',
             ];
 
             if ($q->type === Question::TYPE_MATCHING) {

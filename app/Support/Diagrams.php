@@ -31,4 +31,31 @@ final class Diagrams
 
         return $names === null ? null : ($names[$lang] ?? $names['az']);
     }
+
+    /**
+     * The pairs of a matching question on a diagram: each number on the
+     * figure with its part's name ("1" → "Aorta"), in number order; empty when
+     * the figure is no diagram or numbers fewer than two parts.
+     *
+     * @param  array<string, mixed>|null  $figure
+     * @return list<array{l: string, r: string}>
+     */
+    public static function pairs(?array $figure, string $lang = 'az'): array
+    {
+        if (($figure['kind'] ?? null) !== 'diagram' || self::get($figure['id'] ?? null) === null) {
+            return [];
+        }
+        $lang = in_array($figure['lang'] ?? null, ['ru', 'en'], true) ? $figure['lang'] : $lang;
+        $numbered = $figure['numbered'] ?? [];
+        usort($numbered, fn ($a, $b) => ($a['n'] ?? 0) <=> ($b['n'] ?? 0));
+        $pairs = [];
+        foreach ($numbered as $x) {
+            $name = self::partName($figure['id'], (string) ($x['part'] ?? ''), $lang);
+            if ($name !== null) {
+                $pairs[] = ['l' => (string) $x['n'], 'r' => $name];
+            }
+        }
+
+        return count($pairs) >= 2 ? $pairs : [];
+    }
 }
