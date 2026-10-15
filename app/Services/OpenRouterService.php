@@ -53,6 +53,22 @@ class OpenRouterService
         return preg_match('/matris|matrix|matrices|матриц|determinant|определител|xetti cebr|linear algebra|линейн\w* алгебр/u', $t) === 1;
     }
 
+    private const CHEM_RULE = ' CHEMISTRY: write every formula and equation as $\\ce{...}$ – plain text inside, it is drawn upright with '
+        .'subscripts: $\\ce{H2SO4}$, $\\ce{Ca(OH)2}$, ions $\\ce{Fe^3+}$, $\\ce{SO4^2-}$, an equation $\\ce{2H2 + O2 -> 2H2O}$, '
+        .'reversible $\\ce{N2 + 3H2 <=> 2NH3}$, a condition over the arrow $\\ce{CaCO3 ->[t°] CaO + CO2 ^}$ (" ^" a gas, '
+        .'" v" a precipitate), states $\\ce{NaCl(aq)}$, a hydrate $\\ce{CuSO4 * 5H2O}$. Never write a formula as plain text '
+        .'("H2SO4") or as maths ($H_2SO_4$); options, answers, matching pairs and ordering items that are formulas use '
+        .'$\\ce{...}$ too. A question about "this reaction" writes the reaction in its own text. Every equation is '
+        .'balanced. A fill-in whose answer is a formula has that formula as its answer, written the same way.';
+
+    /** A chemistry test (az, ru, en). */
+    public static function isChemistryTopic(array $spec): bool
+    {
+        $t = ExamRequestInterpreter::fold(implode(' ', array_map('strval', array_filter([$spec['subject'] ?? null, $spec['topic'] ?? null, $spec['instructions'] ?? null]))));
+
+        return preg_match('/kimya|chemi|хими|subj chemistry|\\bmol(ekul)?\\b|reaksiya|реакци|valent/u', $t) === 1;
+    }
+
     private const CODE_RULE = 'Code (only when a question is about programming, SQL, HTML/CSS, a shell or similar): a question '
         .'that asks about code ("what does this code print?", "find the error", "what is x after…") MUST contain that '
         .'code in its own "prompt" – the student sees nothing else. Write code '
@@ -2403,6 +2419,9 @@ PROMPT;
             .'inside it, and never use \[ \], \( \), $$ $$, HTML or markdown.';
         if (self::isMatrixTopic($spec)) {
             $mathRule .= self::MATRIX_RULE;
+        }
+        if (self::isChemistryTopic($spec)) {
+            $mathRule .= self::CHEM_RULE;
         }
 
         $codeRule = self::CODE_RULE;

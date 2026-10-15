@@ -70,6 +70,33 @@ class QuestionGrading
         return self::score($q, $answer) >= (float) $q->points;
     }
 
+    /**
+     * A chemistry answer in one written form — \ce{…} unwrapped, subscripts,
+     * braces and spaces gone, arrows alike (-> → \rightarrow; <=> ⇌), "·" and
+     * "*" alike, Unicode sub/superscripts as digits — or null when it is no
+     * formula (an accepted answer must read as one: elements from a capital,
+     * optional counts, brackets, a charge, arrows and pluses between).
+     */
+    public static function chemForm(string $s, bool $any = false): ?string
+    {
+        $t = trim(strip_tags(str_replace(['$', '`'], '', $s)));
+        $isCe = (bool) preg_match('/\\\\ce\s*\{/', $t);
+        $t = preg_replace('/\\\\ce\s*\{([\s\S]*)\}/u', '$1', $t) ?? $t;
+        $t = strtr($t, ['₀' => '0', '₁' => '1', '₂' => '2', '₃' => '3', '₄' => '4', '₅' => '5', '₆' => '6', '₇' => '7', '₈' => '8', '₉' => '9',
+            '⁰' => '0', '¹' => '1', '²' => '2', '³' => '3', '⁴' => '4', '⁵' => '5', '⁶' => '6', '⁷' => '7', '⁸' => '8', '⁹' => '9', '⁺' => '+', '⁻' => '-',
+            '→' => '>', '⇌' => '=', '·' => '.', '*' => '.', '\\rightarrow' => '>', '\\rightleftharpoons' => '=', '\\mathrm' => '', '\\cdot' => '.']);
+        $t = str_replace(['<=>', '->'], ['=', '>'], $t);
+        $t = preg_replace('/[\s_^{}]+/u', '', $t) ?? $t;
+        if ($any) {
+            return $t;
+        }
+        // Each side's terms: an optional coefficient, then elements, brackets, counts, a charge, a state.
+        $term = '(\d+)?(?:[A-Z][a-z]?\d*|\([A-Za-z0-9]+\)\d*|\[[A-Za-z0-9()]+\]\d*)+(?:\d*[+-])?(?:\((?:aq|g|s|l)\))?(?:[>v])?';
+        $ok = preg_match('/^'.$term.'(?:[+.=>]'.$term.')*$/u', $t) === 1;
+
+        return $ok && ($isCe || preg_match('/[A-Z]/', $t)) && ! preg_match('/^[A-Z]$/', $t) ? $t : null;
+    }
+
     /** Case/whitespace-insensitive text equality for fill-in-the-blank. */
     public static function normalizeText(string $s): string
     {
@@ -187,6 +214,10 @@ class QuestionGrading
      */
     public static function sameAnswer(string $given, string $accepted): bool
     {
+        // A chemical formula or equation: compared as one, letter case kept (CO is not Co).
+        if (($chem = self::chemForm($accepted)) !== null) {
+            return self::chemForm($given, true) === $chem;
+        }
         if (self::normalizeText($given) === self::normalizeText($accepted)) {
             return true;
         }

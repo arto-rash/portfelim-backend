@@ -32,7 +32,7 @@ use Throwable;
 final class MathImages
 {
     /** Bump when the rendering below changes, to retire every cached image. */
-    private const VERSION = 'v1';
+    private const VERSION = 'v2';
 
     private const RENDER_DPI = 300;
 
@@ -350,6 +350,8 @@ final class MathImages
      */
     public static function forRenderer(string $latex): string
     {
+        // Chemistry (\ce{…}) as plain LaTeX: the renderer is not trusted to know mhchem.
+        $latex = ChemLatex::expand($latex);
         if (! str_contains($latex, '\\mathrm{') && ! str_contains($latex, '{\\rm ')) {
             return $latex;
         }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ChemMath;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
 use App\Support\StatsMath;
@@ -77,6 +78,8 @@ class AnswerChecker
                     $explain[$i] = $note;
                 }
             }
+            // A chemistry key never shows an equation that does not balance.
+            $questions[$i] = $q = $this->checkEquations($q);
             // A matrix question's key against the value computed from its matrices.
             if (str_contains((string) ($q['prompt'] ?? ''), '\\begin{')) {
                 $questions[$i] = $q = $this->checkMatrix($q, $note);
@@ -192,6 +195,44 @@ class AnswerChecker
         } else {
             $q['meta']['stats_wrong'] = true;
             Log::info('answer check: stats key wrong, no option right', ['measure' => $name, 'value' => $fmt]);
+        }
+
+        return $q;
+    }
+
+    /**
+     * The key's chemical equations (\ce{… -> …}) must balance — atoms and
+     * charge; one that does not marks the question to be replaced, unless the
+     * question is about an equation that does not balance.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkEquations(array $q): array
+    {
+        // "The reaction below" with no reaction written: nothing to answer from.
+        $said = ExamRequestInterpreter::fold(strip_tags((string) ($q['prompt'] ?? '')));
+        if (preg_match('/(*UCP)\b(asagidaki|verilmis|bu) (kimyevi )?(reaksiya|tenlik)|следующ\w* (реакци|уравнен)|данн\w* (реакци|уравнен)|the (following|given) (reaction|equation)/u', $said)
+            && ! str_contains((string) ($q['prompt'] ?? ''), '\\ce') && ! str_contains((string) ($q['prompt'] ?? ''), '->') && ! str_contains((string) ($q['prompt'] ?? ''), '→')) {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: question points to a reaction it does not write', ['prompt' => mb_substr((string) $q['prompt'], 0, 80)]);
+
+            return $q;
+        }
+        $key = (string) ($q['answer'] ?? '');
+        if (! str_contains($key, '\\ce') || ! in_array($q['type'] ?? '', ['mcq', 'fill_blank', 'open'], true)) {
+            return $q;
+        }
+        $t = ExamRequestInterpreter::fold(strip_tags((string) ($q['prompt'] ?? '')));
+        if (preg_match('/(*UCP)balans|bərabərləşdir|berabe?rlesdir|tenlesdir|не уравн|неуравн|not balanced|unbalanced|imbalanced/u', $t)) {
+            return $q;
+        }
+        foreach (ChemMath::equationsIn($key) as $eq) {
+            if (ChemMath::balanced($eq) === false) {
+                $q['meta']['stats_wrong'] = true;
+                Log::info('answer check: chemistry key equation does not balance', ['equation' => $eq]);
+                break;
+            }
         }
 
         return $q;
