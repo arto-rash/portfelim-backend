@@ -80,6 +80,12 @@ class AnswerChecker
             }
             // A chemistry key never shows an equation that does not balance.
             $questions[$i] = $q = $this->checkEquations($q);
+            // A chemistry calculation's key against the value worked out from its givens.
+            $questions[$i] = $q = $this->checkChemistry($q, $note);
+            if ($note !== null) {
+                $stats['fixed']++;
+                $explain[$i] = $note;
+            }
             // A matrix question's key against the value computed from its matrices.
             if (str_contains((string) ($q['prompt'] ?? ''), '\\begin{')) {
                 $questions[$i] = $q = $this->checkMatrix($q, $note);
@@ -233,6 +239,65 @@ class AnswerChecker
                 Log::info('answer check: chemistry key equation does not balance', ['equation' => $eq]);
                 break;
             }
+        }
+
+        return $q;
+    }
+
+    /**
+     * A school chemistry calculation — molar mass, moles, mass, gas volume,
+     * particles, mass fraction, an amount from an equation, an atom's
+     * protons, neutrons, electrons or mass number — checked against the
+     * value ChemMath works out from the question's own givens. A key that
+     * agrees is marked verified; one that does not moves to the one option
+     * that agrees, a blank gets the value, and with no right option the
+     * question is marked to be replaced. A question ChemMath cannot read for
+     * sure is left as it is. $note is set when the key was changed.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkChemistry(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        if (! in_array($type, ['mcq', 'fill_blank'], true) || ($solved = ChemMath::solve((string) ($q['prompt'] ?? ''))) === null) {
+            return $q;
+        }
+        ['value' => $value, 'name' => $name] = $solved;
+        $written = ChemMath::number((string) ($q['answer'] ?? ''));
+        if ($written === null) {
+            return $q;
+        }
+        if (ChemMath::matches($written, $value, $name)) {
+            $q['meta']['verified'] = 'calc';
+
+            return $q;
+        }
+        // Off by a thousand: millilitres, milligrams, kilograms — a unit, not a slip this check can judge.
+        if (ChemMath::matches($written / 1000, $value, $name) || ChemMath::matches($written * 1000, $value, $name)) {
+            return $q;
+        }
+        $fmt = $name === 'particles'
+            ? str_replace('.', ',', rtrim(rtrim(number_format($value / 10 ** floor(log10($value)), 3, '.', ''), '0'), '.')).'·10^'.(int) floor(log10($value))
+            : rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        $right = $type === 'mcq'
+            ? array_values(array_filter((array) ($q['options'] ?? []), fn ($o) => ($n = ChemMath::number((string) $o)) !== null && ChemMath::matches($n, $value, $name)))
+            : [];
+        if (count($right) === 1) {
+            $q['answer'] = $right[0];
+            $q = self::settled($q, 'calc');
+            $note = "The calculation gives {$fmt}.";
+            Log::info('answer check: chemistry key fixed', ['asked' => $name, 'value' => $fmt, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
+        } elseif ($type === 'fill_blank' && $name !== 'particles') {
+            $q['answer'] = $fmt;
+            $q['meta']['accept'] = array_values(array_unique([$fmt, str_replace('.', ',', $fmt)]));
+            $q = self::settled($q, 'calc');
+            $note = "The calculation gives {$fmt}.";
+            Log::info('answer check: chemistry blank fixed', ['asked' => $name, 'value' => $fmt, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
+        } else {
+            $q['meta']['stats_wrong'] = true;
+            Log::info('answer check: chemistry key wrong, no option right', ['asked' => $name, 'value' => $fmt, 'prompt' => mb_substr((string) $q['prompt'], 0, 120)]);
         }
 
         return $q;
