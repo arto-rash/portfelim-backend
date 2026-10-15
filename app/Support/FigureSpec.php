@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -144,6 +144,11 @@ final class FigureSpec
             'venn' => self::venn($figure),
             'diagram' => self::diagram($figure),
             'periodic' => self::periodic($figure),
+            'atom' => self::atom($figure),
+            'molecule' => self::molecule($figure),
+            'solubility' => self::solubility($figure),
+            'activity' => self::activity($figure),
+            'ph' => self::ph($figure),
         };
         if ($clean === null) {
             return null;
@@ -780,6 +785,283 @@ final class FigureSpec
             + ($marks !== [] ? ['marks' => array_values($marks)] : [])
             + ($show !== [] ? ['show' => $show] : [])
             + (($f['groups'] ?? null) === 'roman' ? ['groups' => 'roman'] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+    }
+
+    /**
+     * One atom or ion (frontend lib/figures/atom.ts): Z, a charge of −3…+3
+     * (never more than Z), a mass number from Z to 300, the view (shells
+     * by default) and what to show.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function atom(array $f): ?array
+    {
+        $z = is_numeric($f['z'] ?? null) ? (int) $f['z'] : 0;
+        if ($z < 1 || $z > 118) {
+            return null;
+        }
+        $charge = is_numeric($f['charge'] ?? null) ? max(-3, min(3, $z, (int) round((float) $f['charge']))) : 0;
+        $mass = is_numeric($f['massNumber'] ?? null) && (int) $f['massNumber'] == $f['massNumber'] ? (int) $f['massNumber'] : 0;
+        $view = in_array($f['view'] ?? null, ['config', 'orbitals', 'lewis'], true) ? $f['view'] : null;
+        $show = array_filter([
+            'nucleus' => isset($f['show']['nucleus']) && $f['show']['nucleus'] === false ? false : null,
+            'symbol' => isset($f['show']['symbol']) && $f['show']['symbol'] === false ? false : null,
+            'hideCounts' => ! empty($f['show']['hideCounts']) ? true : null,
+        ], fn ($v) => $v !== null);
+
+        return ['z' => $z]
+            + ($charge !== 0 ? ['charge' => $charge] : [])
+            + ($mass >= $z && $mass <= 300 ? ['massNumber' => $mass] : [])
+            + ($view !== null ? ['view' => $view] : [])
+            + ($show !== [] ? ['show' => $show] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+    }
+
+    /**
+     * The molecule library (frontend lib/figures/molecule.ts MOLECULES): id =>
+     * [atoms, bonds], so a mark can only point at an atom or bond that exists.
+     * Keep in step with the frontend (molecule.test.ts checks the library).
+     */
+    public const MOLECULES = [
+        'h2' => [2, 1],
+        'o2' => [2, 1],
+        'n2' => [2, 1],
+        'cl2' => [2, 1],
+        'hcl' => [2, 1],
+        'h2o' => [3, 2],
+        'h2o2' => [4, 3],
+        'co2' => [3, 2],
+        'so2' => [3, 2],
+        'nh3' => [4, 3],
+        'h2so4' => [7, 6],
+        'hno3' => [5, 4],
+        'h3po4' => [8, 7],
+        'ch4' => [5, 4],
+        'c2h6' => [8, 7],
+        'c3h8' => [11, 10],
+        'c4h10' => [14, 13],
+        'isobutane' => [14, 13],
+        'c2h4' => [6, 5],
+        'c2h2' => [4, 3],
+        'benzene' => [12, 12],
+        'ch3cl' => [5, 4],
+        'ccl4' => [5, 4],
+        'ch3oh' => [6, 5],
+        'c2h5oh' => [9, 8],
+        'glycerol' => [14, 13],
+        'hcho' => [4, 3],
+        'ch3cho' => [7, 6],
+        'ch3cooh' => [8, 7],
+        'glycine' => [10, 9],
+        'glucose' => [24, 23],
+    ];
+
+    /** The molecules that also have an electron-dot (Lewis) formula. */
+    public const MOLECULES_LEWIS = ['h2', 'o2', 'n2', 'cl2', 'hcl', 'h2o', 'co2', 'nh3', 'ch4'];
+
+    /**
+     * A molecule (frontend lib/figures/molecule.ts): a library id, a view
+     * (structural by default, a ball-and-stick model, or electron dots where
+     * the molecule has them), marks on atoms or bonds — a number 1–40 or
+     * hidden ("?") — and whether the name and formula are written under it.
+     * An id outside the library is no figure at all.
+     */
+    private static function molecule(array $f): ?array
+    {
+        $id = is_string($f['id'] ?? null) ? $f['id'] : '';
+        if (! isset(self::MOLECULES[$id])) {
+            return null;
+        }
+        [$atoms, $bonds] = self::MOLECULES[$id];
+        $view = match ($f['view'] ?? null) {
+            'ballstick' => 'ballstick',
+            'lewis' => in_array($id, self::MOLECULES_LEWIS, true) ? 'lewis' : null,
+            default => null,
+        };
+
+        $marks = [];
+        $numbers = [];
+        foreach (array_slice(self::list($f['marks'] ?? []), 0, 80) as $m) {
+            if (! is_array($m)) {
+                continue;
+            }
+            $atom = is_numeric($m['atom'] ?? null) ? (int) $m['atom'] : -1;
+            $bond = is_numeric($m['bond'] ?? null) ? (int) $m['bond'] : -1;
+            if ($atom >= 0 && $atom < $atoms) {
+                $key = "a$atom";
+                $mark = ['atom' => $atom];
+            } elseif ($bond >= 0 && $bond < $bonds) {
+                $key = "b$bond";
+                $mark = ['bond' => $bond];
+            } else {
+                continue;
+            }
+            if (isset($marks[$key])) {
+                continue;
+            }
+            $n = is_numeric($m['n'] ?? null) ? (int) $m['n'] : 0;
+            if ($n >= 1 && $n <= 40 && ! isset($numbers[$n])) {
+                $mark['n'] = $numbers[$n] = $n;
+            }
+            if (! empty($m['hidden'])) {
+                $mark['hidden'] = true;
+            }
+            if (count($mark) > 1) {
+                $marks[$key] = $mark;
+            }
+        }
+        $show = array_filter([
+            'name' => ! empty($f['show']['name']) ? true : null,
+            'formula' => ! empty($f['show']['formula']) ? true : null,
+        ], fn ($v) => $v !== null);
+
+        return ['id' => $id]
+            + ($view !== null ? ['view' => $view] : [])
+            + ($marks !== [] ? ['marks' => array_values($marks)] : [])
+            + ($show !== [] ? ['show' => $show] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+    }
+
+    /** Solubility table ions (frontend lib/figures/solubility.ts CATIONS / ANIONS), in the books' order. */
+    private const SOL_CATIONS = ['H+', 'Li+', 'K+', 'Na+', 'NH4+', 'Ba2+', 'Ca2+', 'Mg2+', 'Sr2+', 'Al3+', 'Cr3+', 'Fe2+', 'Fe3+', 'Ni2+', 'Co2+', 'Mn2+', 'Zn2+', 'Ag+', 'Hg2+', 'Pb2+', 'Sn2+', 'Cu2+'];
+
+    private const SOL_ANIONS = ['OH-', 'F-', 'Cl-', 'Br-', 'I-', 'S2-', 'SO32-', 'SO42-', 'NO3-', 'PO43-', 'CO32-', 'SiO32-', 'CH3COO-'];
+
+    /** The metal activity series (frontend lib/figures/activity.ts SERIES); "H2" is hydrogen. */
+    private const ACTIVITY_SERIES = ['Li', 'K', 'Ba', 'Ca', 'Na', 'Mg', 'Al', 'Mn', 'Zn', 'Cr', 'Fe', 'Ni', 'Sn', 'Pb', 'H2', 'Cu', 'Hg', 'Ag', 'Pt', 'Au'];
+
+    private const TABLE_MARK_COLORS = ['yellow', 'blue', 'green', 'red'];
+
+    /**
+     * A cell mark's colour, number and "?" (shared by the chemistry tables):
+     * numbers 1–40, each used once; null when nothing is left.
+     *
+     * @param  array<string, mixed>  $m
+     * @param  array<int, int>  $numbers  numbers already taken, updated
+     * @return array<string, mixed>
+     */
+    private static function tableMark(array $m, array &$numbers): array
+    {
+        $mark = [];
+        $n = is_numeric($m['n'] ?? null) ? (int) $m['n'] : 0;
+        if ($n >= 1 && $n <= 40 && ! isset($numbers[$n])) {
+            $mark['n'] = $numbers[$n] = $n;
+        }
+        if (! empty($m['hidden'])) {
+            $mark['hidden'] = true;
+        }
+        if (in_array($m['color'] ?? null, self::TABLE_MARK_COLORS, true)) {
+            $mark['color'] = $m['color'];
+        }
+
+        return $mark;
+    }
+
+    /**
+     * Solubility table (frontend lib/figures/solubility.ts): the whole table,
+     * or the picked rows and columns ("part"); cells marked by their ions.
+     *
+     * @return array<string, mixed>
+     */
+    private static function solubility(array $f): ?array
+    {
+        $part = ($f['view'] ?? null) === 'part';
+        $pick = fn (array $all, mixed $chosen) => array_values(array_filter($all, fn ($id) => in_array($id, self::list($chosen), true)));
+        $cations = $part ? $pick(self::SOL_CATIONS, $f['cations'] ?? []) : [];
+        $anions = $part ? $pick(self::SOL_ANIONS, $f['anions'] ?? []) : [];
+
+        $marks = [];
+        $numbers = [];
+        foreach (array_slice(self::list($f['marks'] ?? []), 0, 300) as $m) {
+            if (! is_array($m) || ! in_array($m['cation'] ?? null, self::SOL_CATIONS, true) || ! in_array($m['anion'] ?? null, self::SOL_ANIONS, true)) {
+                continue;
+            }
+            $key = $m['cation'].'|'.$m['anion'];
+            if (isset($marks[$key])) {
+                continue;
+            }
+            $mark = self::tableMark($m, $numbers);
+            if ($mark !== []) {
+                $marks[$key] = ['cation' => $m['cation'], 'anion' => $m['anion']] + $mark;
+            }
+        }
+
+        return ($part ? ['view' => 'part'] : [])
+            + ($cations !== [] ? ['cations' => $cations] : [])
+            + ($anions !== [] ? ['anions' => $anions] : [])
+            + ($marks !== [] ? ['marks' => array_values($marks)] : [])
+            + (isset($f['show']['colors']) && $f['show']['colors'] === false ? ['show' => ['colors' => false]] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+    }
+
+    /**
+     * Metal activity series (frontend lib/figures/activity.ts): one line or
+     * two, all metals or a subset (two at least), marks by symbol.
+     *
+     * @return array<string, mixed>
+     */
+    private static function activity(array $f): ?array
+    {
+        $symbols = array_values(array_filter(self::ACTIVITY_SERIES, fn ($s) => in_array($s, self::list($f['symbols'] ?? []), true)));
+        if (count($symbols) < 2 || count($symbols) === count(self::ACTIVITY_SERIES)) {
+            $symbols = [];
+        }
+
+        $marks = [];
+        $numbers = [];
+        foreach (array_slice(self::list($f['marks'] ?? []), 0, 40) as $m) {
+            $s = is_array($m) ? ($m['symbol'] ?? null) : null;
+            if (! in_array($s, self::ACTIVITY_SERIES, true) || isset($marks[$s]) || ($symbols !== [] && ! in_array($s, $symbols, true))) {
+                continue;
+            }
+            $mark = self::tableMark($m, $numbers);
+            if ($mark !== []) {
+                $marks[$s] = ['symbol' => $s] + $mark;
+            }
+        }
+
+        return (($f['view'] ?? null) === 'wrap' ? ['view' => 'wrap'] : [])
+            + ($symbols !== [] ? ['symbols' => $symbols] : [])
+            + ($marks !== [] ? ['marks' => array_values($marks)] : [])
+            + (! empty($f['show']['bands']) ? ['show' => ['bands' => true]] : [])
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+    }
+
+    /**
+     * pH scale (frontend lib/figures/ph.ts): up to 12 pointers at a pH 0–14
+     * (to a tenth), each with a short name and/or a number.
+     *
+     * @return array<string, mixed>
+     */
+    private static function ph(array $f): ?array
+    {
+        $markers = [];
+        $numbers = [];
+        foreach (array_slice(self::list($f['markers'] ?? []), 0, 12) as $m) {
+            $ph = is_array($m) ? self::number($m['ph'] ?? null) : null;
+            if ($ph === null || $ph < 0 || $ph > 14) {
+                continue;
+            }
+            $ph = round((float) $ph, 1);
+            $marker = ['ph' => $ph == (int) $ph ? (int) $ph : $ph];
+            $label = self::text($m['label'] ?? null, 30);
+            if ($label !== null) {
+                $marker['label'] = $label;
+            }
+            $n = is_numeric($m['n'] ?? null) ? (int) $m['n'] : 0;
+            if ($n >= 1 && $n <= 40 && ! isset($numbers[$n])) {
+                $marker['n'] = $numbers[$n] = $n;
+            }
+            $markers[] = $marker;
+        }
+        $show = array_filter([
+            'indicators' => ! empty($f['show']['indicators']) ? true : null,
+            'words' => isset($f['show']['words']) && $f['show']['words'] === false ? false : null,
+        ], fn ($v) => $v !== null);
+
+        return ($markers !== [] ? ['markers' => $markers] : [])
+            + ($show !== [] ? ['show' => $show] : [])
             + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
     }
 
