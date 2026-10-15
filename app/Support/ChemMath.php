@@ -266,7 +266,7 @@ final class ChemMath
             'electrons' => '/elektron(larin)? (umumi )?say|nece elektron|сколько электрон|число электрон|how many electrons|number of electrons/u',
             'particles' => '/molekul(larin)? say|nece molekul|число молекул|количество молекул|сколько молекул|number of molecules|how many molecules/u',
             'moles' => '/nece mol|madde miqdar|mol miqdar|mol(larin)? say|количеств\w* веществ|сколько моль|число моль|how many moles|amount of substance|number of moles/u',
-            'volume' => '/hecm|объ[её]м|volume/u',
+            'volume' => '/hecm|nece litr|nece l\b|объ[её]м|сколько литр|volume|how many lit/u',
             'mass' => '/kutlesi|kutlesin|nece q(ram)?(?!\p{L})|масс[аыу](?! дол)|сколько грамм|what mass|mass of|the mass/u',
         ];
         $hit = array_keys(array_filter($tests, fn ($re) => preg_match($re, $f) === 1));
