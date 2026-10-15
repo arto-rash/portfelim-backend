@@ -48,7 +48,7 @@ final class ChemLatex
     /** One \ce body ("2H2 + O2 -> 2H2O") as plain LaTeX. */
     public static function toLatex(string $ce): string
     {
-        $ce = trim(str_replace(['·', '→', '⇌', '↑', '↓'], [' * ', ' -> ', ' <=> ', ' ^', ' v'], $ce));
+        $ce = ChemMath::tidy(trim(str_replace(['·', '→', '⇌', '↑', '↓'], [' * ', ' -> ', ' <=> ', ' ^', ' v'], $ce)));
         $parts = [];
         // Arrows (with a condition in [ ]) split the equation; the rest are terms joined by + or *.
         foreach (preg_split('/(\s*(?:<=>|<->|->|<-)(?:\[[^\]]*\])?\s*)/u', $ce, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) as $chunk) {

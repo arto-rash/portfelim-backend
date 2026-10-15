@@ -81,9 +81,18 @@ final class ChemMath
      * Whether an equation ("2H2 + O2 -> 2H2O", "\ce{…}", ⇌) balances: the same
      * atoms and the same charge on both sides. Null when it does not read.
      */
+    /**
+     * A plus typed without spaces between two formulas ("2H2+O2") is "plus",
+     * not a charge (frontend lib/katex.ts tidyChem); "Fe3+", "H+ + OH-" stay.
+     */
+    public static function tidy(string $ce): string
+    {
+        return preg_replace('/(?<=[A-Za-z0-9)\]])\+(?=\d*[A-Z(\[])/', ' + ', $ce) ?? $ce;
+    }
+
     public static function balanced(string $equation): ?bool
     {
-        $e = preg_replace('/\\\\ce\s*\{([\s\S]*)\}/u', '$1', trim(str_replace('$', '', $equation))) ?? $equation;
+        $e = self::tidy(preg_replace('/\\\\ce\s*\{([\s\S]*)\}/u', '$1', trim(str_replace('$', '', $equation))) ?? $equation);
         $e = str_replace(['→', '⇌', '<=>', '<->', '='], ['->', '->', '->', '->', '->'], $e);
         $e = preg_replace('/->\[[^\]]*\]/u', '->', $e) ?? $e;
         $sides = explode('->', $e);

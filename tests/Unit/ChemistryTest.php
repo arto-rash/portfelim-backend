@@ -81,4 +81,13 @@ class ChemistryTest extends TestCase
         $this->assertTrue(OpenRouterService::isChemistryTopic(['subject' => 'Химия']));
         $this->assertFalse(OpenRouterService::isChemistryTopic(['subject' => 'Tarix', 'topic' => 'Səfəvilər']));
     }
+
+    public function test_a_plus_typed_without_spaces_joins_formulas(): void
+    {
+        $this->assertSame('2H2 + O2 -> 2H2O + Q', ChemMath::tidy('2H2+O2 -> 2H2O + Q'));
+        $this->assertSame('H+ + OH- -> H2O', ChemMath::tidy('H+ + OH- -> H2O'));
+        $this->assertSame('Fe3+', ChemMath::tidy('Fe3+'));
+        $this->assertTrue(ChemMath::balanced('\\ce{2H2+O2 -> 2H2O}'));
+        $this->assertSame(ChemLatex::toLatex('CaCO3 + 2HCl'), ChemLatex::toLatex('CaCO3+2HCl'));
+    }
 }
