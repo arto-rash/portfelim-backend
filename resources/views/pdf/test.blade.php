@@ -92,7 +92,8 @@
                         <span class="q-points">({{ $q->points }} {{ $t['points_short'] }})</span>
                     </div>
 
-                    @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure)) !== '')
+                    {{-- A Venn diagram to write in: printed large, with room in every part. --}}
+                    @if ($q->figure && ($figure = \App\Support\FigureImages::html($q->figure, ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn' ? 520 : \App\Support\FigureImages::DISPLAY_WIDTH)) !== '')
                         <div class="figure">{!! $figure !!}</div>
                     @endif
 
@@ -158,6 +159,8 @@
                             <div class="option"><span class="box"></span>&nbsp; {{ $letters[$di] ?? ($di + 1) }}. {!! \App\Support\ExamMarkup::render($items[$ci] ?? '', $lang) !!}</div>
                         @endforeach
                     </div>
+                @elseif (! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn')
+                    {{-- Written in the diagram's parts: no lines. --}}
                 @else
                     <div class="answer-lines">
                         <div class="line"></div>

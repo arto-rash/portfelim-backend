@@ -9,6 +9,7 @@ use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
 use App\Support\MusicMath;
+use App\Support\VennMath;
 use App\Support\InlinePictures;
 use App\Support\MapUnits;
 use App\Support\PhysicsScene;
@@ -100,7 +101,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -314,6 +315,22 @@ class OpenRouterService
                 ],
                 'required' => ['view', 'names', 'clef', 'key', 'time', 'notes', 'names_under', 'piano_from', 'piano_octaves', 'piano_marked', 'piano_labels', 'guitar_view', 'guitar_start', 'guitar_frets', 'guitar_marks', 'guitar_open', 'guitar_muted'],
             ],
+            // A Venn diagram (lib/figures/venn.ts): 2–3 named sets; words or numbers in its parts.
+            'venn' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'sets' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'shape' => ['type' => 'string', 'enum' => ['oval', 'circle']],
+                    'regions' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['part' => ['type' => 'string', 'enum' => ['a', 'b', 'c', 'ab', 'ac', 'bc', 'abc', 'none']], 'items' => ['type' => 'array', 'items' => ['type' => 'string']]],
+                        'required' => ['part', 'items'],
+                    ]],
+                    'shade' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['a', 'b', 'c', 'ab', 'ac', 'bc', 'abc', 'none']]],
+                    'universe' => ['type' => 'string'],
+                ],
+                'required' => ['sets', 'shape', 'regions', 'shade', 'universe'],
+            ],
             // Statistics: only the data or parameters; the drawing computes the rest (FigureSpec::stats).
             'stats' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -374,7 +391,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -508,6 +525,14 @@ class OpenRouterService
         .'"fraction": "fraction.shape" "bar" (a strip) or "circle", "parts" the number of equal parts, "shaded" how many '
         .'are shaded, "wholes" 1 (2–4 strips or circles side by side for a fraction above one, like 7/4); shape "none" for '
         .'other kinds. Ask only what the drawing shows; nothing is written on it. '
+        .'A comparison – what two (or three) things have in common and how they differ: two characters of a novel, '
+        .'plant and animal cells, two historical figures, two countries – is an open question on kind "venn": "sets" '
+        .'the things compared ("Qaraca qız", "Hacı Kərim"), "shape" "oval", "regions" empty (the student fills them), '
+        .'and the question\'s "venn_key" the model answer part by part – "a" only the first, "b" only the second, '
+        .'"ab" both (with three: "c", "ac", "bc", "abc") – a few short points each. Sets in maths (A ∩ B, A ∪ B, how '
+        .'many in only one, in both, in neither) use "shape" "circle", the counts as one number in each part\'s '
+        .'"items", "universe" the whole ("Sinif (30 şagird)", "U"; "" for no box), "shade" the parts a question about '
+        .'a shaded part shows; never write in a part the number the question asks. Otherwise "venn_key" is empty. '
         .'Music – notes, the stave, clefs, keys, intervals, chords, rhythm, the piano or the guitar – uses kind "music". '
         .'"music.view" "stave": "clef" treble or bass, "key" the number of sharps (negative for flats, 0 none), "time" '
         .'"2/4", "3/4", "4/4", "6/8", "C" or "none", and "notes" in order as short tokens: a pitch with its octave (middle C '
@@ -2159,6 +2184,7 @@ PROMPT;
         'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
         'music' => ['a music test', 'the notes on a stave, the marked piano keys or the guitar chord the question is about (kind "music")'],
+        'venn' => ['a comparison or a sets topic', 'a Venn diagram (kind "venn"): an open question comparing two or three things written into its parts, or sets with counts in maths'],
     ];
 
     /**
@@ -2879,13 +2905,19 @@ PROMPT;
                                     'accept' => ['type' => 'array', 'items' => ['type' => 'string']],
                                     // A fill-in the student answers by writing notes on its music figure.
                                     'music_input' => ['type' => 'string', 'enum' => ['none', 'stave', 'piano', 'guitar']],
+                                    // An open question written into the parts of its Venn figure: the model answer part by part.
+                                    'venn_key' => ['type' => 'array', 'items' => [
+                                        'type' => 'object', 'additionalProperties' => false,
+                                        'properties' => ['part' => ['type' => 'string', 'enum' => ['a', 'b', 'c', 'ab', 'ac', 'bc', 'abc', 'none']], 'items' => ['type' => 'array', 'items' => ['type' => 'string']]],
+                                        'required' => ['part', 'items'],
+                                    ]],
                                     'explanation' => ['type' => 'string'],
                                     'bloom' => ['type' => 'string', 'enum' => ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create']],
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
                                     'skill' => ['type' => 'string'],
                                     'points' => ['type' => 'integer'],
                                 ] + ($figures ? ['figures' => ['type' => 'array', 'items' => self::FIGURE_SCHEMA]] : []),
-                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'music_input', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
+                                'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'music_input', 'venn_key', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
                             ],
                         ],
                     ],
@@ -3108,6 +3140,7 @@ PROMPT;
                 'answer' => $q->answer ?? '',
                 'accept' => $q->meta['accept'] ?? [],
                 'music_input' => $q->meta['music_input'] ?? 'none',
+                'venn_key' => array_map(fn ($r, $items) => ['part' => $r, 'items' => $items], array_keys($q->meta['venn_key'] ?? []), array_values($q->meta['venn_key'] ?? [])),
                 'explanation' => InlinePictures::aside((string) ($q->explanation ?? ''), $inline[$i]['explanation']),
                 'bloom' => $q->meta['bloom'] ?? '',
                 'difficulty' => $q->meta['difficulty'] ?? '',
@@ -3182,7 +3215,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3231,6 +3264,13 @@ PROMPT;
             ],
             'stats' => self::statsForModel($kind === 'stats' ? $figure : null),
             'music' => self::musicForModel($kind === 'music' ? $figure : null),
+            'venn' => [
+                'sets' => $kind === 'venn' ? $figure['sets'] : [],
+                'shape' => $kind === 'venn' && ($figure['shape'] ?? null) === 'circle' ? 'circle' : 'oval',
+                'regions' => $kind === 'venn' ? array_map(fn ($r, $items) => ['part' => $r, 'items' => $items], array_keys($figure['regions'] ?? []), array_values($figure['regions'] ?? [])) : [],
+                'shade' => $kind === 'venn' ? ($figure['shade'] ?? []) : [],
+                'universe' => $kind === 'venn' ? (string) ($figure['universe'] ?? '') : '',
+            ],
             'fraction' => [
                 'shape' => $kind === 'fraction' ? $figure['shape'] : 'none',
                 'parts' => $kind === 'fraction' ? (int) $figure['parts'] : 0,
@@ -3382,6 +3422,16 @@ PROMPT;
             ]),
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
+            'venn' => is_array($figure['venn'] ?? null) ? FigureSpec::clean([
+                'kind' => 'venn',
+                'sets' => $figure['venn']['sets'] ?? [],
+                'shape' => $figure['venn']['shape'] ?? 'oval',
+                'regions' => self::partsFrom($figure['venn']['regions'] ?? []),
+                'shade' => $figure['venn']['shade'] ?? [],
+                // "" means no box.
+                'universe' => trim((string) ($figure['venn']['universe'] ?? '')) !== '' ? $figure['venn']['universe'] : null,
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
             'physics' => is_array($figure['physics'] ?? null) ? PhysicsScene::build($figure['physics'], is_string($figure['alt'] ?? null) ? $figure['alt'] : null) : null,
             'chart' => FigureSpec::clean([
                 'kind' => 'chart',
@@ -3850,9 +3900,47 @@ PROMPT;
                 'answer_figure' => $this->figureRead($slots['answer'] ?? null, 'answer'),
             ];
             $normalized[array_key_last($normalized)] = self::withMusicInput($normalized[array_key_last($normalized)], $q['music_input'] ?? null);
+            $normalized[array_key_last($normalized)] = self::withVennInput($normalized[array_key_last($normalized)], $q['venn_key'] ?? []);
         }
 
         return array_map(self::renumberFigureChoices(...), self::dealAnswerPositions(array_map($this->withoutLoneShape(...), $normalized)));
+    }
+
+    /** The model's parts ([{part, items}]) as a map part => items. @return array<string, list<string>> */
+    private static function partsFrom(mixed $parts): array
+    {
+        $out = [];
+        foreach ((array) $parts as $p) {
+            if (is_array($p) && is_string($p['part'] ?? null) && is_array($p['items'] ?? null)) {
+                $out[$p['part']] = array_values(array_filter(array_map(fn ($i) => is_scalar($i) ? trim((string) $i) : '', $p['items'])));
+            }
+        }
+
+        return array_filter($out);
+    }
+
+    /**
+     * An open question on a Venn figure with a model answer part by part:
+     * the student writes into the parts, and the model answer is worded from them.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private static function withVennInput(array $q, mixed $key): array
+    {
+        $figure = $q['figure'] ?? null;
+        $parts = self::partsFrom($key);
+        if ($q['type'] !== 'open' || ($figure['kind'] ?? null) !== 'venn' || $parts === []) {
+            return $q;
+        }
+        $parts = VennMath::parse($parts, $figure);
+        if ($parts === []) {
+            return $q;
+        }
+        $q['meta'] = ['venn_input' => true, 'venn_key' => $parts] + ($q['meta'] ?? []);
+        $q['answer'] = VennMath::text($figure, $parts, preg_match('/\p{Cyrillic}/u', (string) $q['prompt']) ? 'ru' : 'az', true);
+
+        return $q;
     }
 
     /**

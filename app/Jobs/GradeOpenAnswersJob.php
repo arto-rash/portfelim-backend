@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\VennMath;
 use App\Models\QuizSubmission;
 use App\Services\OpenRouterService;
 use App\Support\Credits;
@@ -48,7 +49,10 @@ class GradeOpenAnswersJob implements ShouldQueue
                 'prompt' => InlinePictures::describe((string) $q->prompt),
                 'model_answer' => (string) $q->answer,
                 'points' => $q->points,
-                'student_answer' => is_string($answers[$q->id] ?? null) ? $answers[$q->id] : '',
+                // A Venn answer is read part by part ("Yalnız A: …"), as its model answer is worded.
+                'student_answer' => ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn'
+                    ? VennMath::text($q->figure, $answers[$q->id] ?? null, str_contains(strtolower((string) $submission->questionSet->language), 'rus') ? 'ru' : 'az')
+                    : (is_string($answers[$q->id] ?? null) ? $answers[$q->id] : ''),
             ])
             ->values()
             ->all();

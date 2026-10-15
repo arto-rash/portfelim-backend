@@ -349,6 +349,8 @@ class PublicQuizController extends Controller
                 'matrix' => $q->type === Question::TYPE_FILL_BLANK && MatrixMath::parse((string) $q->answer) !== null,
                 // Notes to write on the question's own stave, piano or guitar (the key is never sent).
                 'music_input' => $q->type === Question::TYPE_FILL_BLANK ? ($q->meta['music_input'] ?? null) : null,
+                // Written into the parts of the question's Venn figure.
+                'venn_input' => $q->type === Question::TYPE_OPEN && ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn',
             ];
 
             if ($q->type === Question::TYPE_MATCHING) {

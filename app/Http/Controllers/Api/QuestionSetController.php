@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\VennMath;
 use App\Http\Controllers\Controller;
 use App\Jobs\GenerateExamJob;
 use App\Jobs\RefineExamJob;
@@ -727,6 +728,9 @@ class QuestionSetController extends Controller
             'questions.*.meta.stats_wrong' => ['nullable', 'boolean'],
             // A fill-in answered by writing notes (on the stave, the piano or the guitar the question shows).
             'questions.*.meta.music_input' => ['nullable', 'in:stave,piano,guitar'],
+            // An open question written into the parts of its Venn figure, and its model answer part by part.
+            'questions.*.meta.venn_input' => ['nullable', 'boolean'],
+            'questions.*.meta.venn_key' => ['nullable', 'array'],
             'questions.*.meta.key_fixed' => ['nullable', 'boolean'],
             'questions.*.meta.check_key' => ['nullable', 'boolean'],
             'questions.*.meta.key_suggestion' => ['nullable', 'string', 'max:300'],
@@ -810,6 +814,20 @@ class QuestionSetController extends Controller
                         $answer = MusicMath::canonicalAnswer($meta['music_input'], $answer) ?? $answer;
                         unset($meta['accept']);
                     }
+                }
+
+                // Written into a Venn diagram's parts: only an open question on a Venn figure; the model
+                // answer is worded from its parts (what the AI grader and the answer sheet read).
+                if (! empty($meta['venn_input']) && $type === 'open' && ($figure['kind'] ?? null) === 'venn') {
+                    $meta['venn_input'] = true;
+                    $meta['venn_key'] = VennMath::parse($meta['venn_key'] ?? [], $figure);
+                    if ($meta['venn_key'] === []) {
+                        unset($meta['venn_key']);
+                    } else {
+                        $answer = VennMath::text($figure, $meta['venn_key'], str_contains(strtolower((string) $set->language), 'rus') ? 'ru' : 'az', true);
+                    }
+                } else {
+                    unset($meta['venn_input'], $meta['venn_key']);
                 }
 
                 $attributes = [

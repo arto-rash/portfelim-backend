@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -141,6 +141,7 @@ final class FigureSpec
             'fraction' => self::fraction($figure),
             'stats' => self::stats($figure),
             'music' => self::music($figure),
+            'venn' => self::venn($figure),
         };
         if ($clean === null) {
             return null;
@@ -659,6 +660,40 @@ final class FigureSpec
         }
 
         return ['shape' => ($f['shape'] ?? null) === 'circle' ? 'circle' : 'bar', 'parts' => $parts, 'shaded' => $shaded] + ($wholes > 1 ? ['wholes' => $wholes] : []);
+    }
+
+    /**
+     * A Venn diagram (frontend lib/figures/venn.ts): two or three named sets,
+     * long ovals or circles; words or numbers in the parts, shaded parts, an
+     * optional named box around everything.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function venn(array $f): ?array
+    {
+        $sets = array_map(fn ($s) => self::text($s, 40) ?? '', array_slice(self::list($f['sets'] ?? []), 0, 3));
+        if (count($sets) < 2) {
+            return null;
+        }
+        $known = count($sets) === 3 ? VennMath::REGIONS3 : VennMath::REGIONS2;
+        $regions = [];
+        foreach ((array) ($f['regions'] ?? []) as $r => $items) {
+            if (! in_array($r, $known, true)) {
+                continue;
+            }
+            $lines = array_values(array_filter(array_map(fn ($t) => self::text(is_numeric($t) ? (string) $t : $t, 120), array_slice(self::list($items), 0, 12))));
+            if ($lines !== []) {
+                $regions[$r] = $lines;
+            }
+        }
+        $shade = array_values(array_unique(array_filter(self::list($f['shade'] ?? []), fn ($r) => in_array($r, $known, true))));
+        $universe = array_key_exists('universe', $f) && $f['universe'] !== null && $f['universe'] !== false ? (self::text($f['universe'], 40) ?? '') : null;
+
+        return ['sets' => $sets]
+            + (($f['shape'] ?? null) === 'circle' ? ['shape' => 'circle'] : [])
+            + ($regions !== [] ? ['regions' => $regions] : [])
+            + ($shade !== [] ? ['shade' => $shade] : [])
+            + ($universe !== null ? ['universe' => $universe] : []);
     }
 
     /**

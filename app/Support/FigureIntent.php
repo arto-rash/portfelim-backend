@@ -40,6 +40,8 @@ final class FigureIntent
         'map' => '/(*UCP)\bmaterik|\bokean|\bolke|\bcay(lar|i)?\b|\brelyef|\biqlim qursag|\bxerite|\bdag silsile|\bovalig|\byayla|\biqtisadi rayon'
             .'|материк|океан|рельеф|климатическ|\bкарт[аеуы]|\bрек[аиу]\b|горн|равнин'
             .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
+        // Sets in maths: drawn as a Venn diagram with counts in its parts.
+        'venn' => '/(*UCP)\bcoxluq|\bkesisme(si|sini)?\b|\bbirlesme(si|sini)?\b|\bvenn|\bмножеств|\bпересечени|\bобъединени|\bвенн|\bsets?\b|\bintersection|\bunion\b/u',
         // Notes, the stave, keys, intervals, chords, the piano and the guitar. Only looked for in a music
         // test (area "music"), so "not", "key" or "rest" elsewhere never draw a stave.
         'music' => '/(*UCP)\bnot(\w{1,7})?\b|\bnota|\bnot yazis|\bnot xett|\bacar|\binterval|\bakkord|\btonalliq|\bolcu\b|\bxana olcu|\bpauza|\bdiyez|\bbemol|\bbekar|\bqamma|\bmajor|\bminor|\buscses|\bfortepiano|\bpiano|\bklavis|\bdiller(i|e)?\b|\bgitara|\blad(lar|i|da)?\b|\bsolfec|\btakt|\bmugam|\bsur\b|\bsegah|\bbayati|\bcahargah'
@@ -47,7 +49,7 @@ final class FigureIntent
             .'|\bnotes?\b|\bclef|\binterval|\bchord|\bkey signature|\btime signature|\brests?\b|\bsharps?\b|\bflats?\b|\bscales?\b|\bmajor\b|\bminor\b|\btriad|\bpiano|\bkeyboard|\bguitar|\bfrets?\b|\bstaff|\bstave|\bbars?\b|\bmeasures?\b/u',
     ];
 
-    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6];
+    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6, 'venn' => 0.3];
 
     /**
      * Fractions as the early grades teach them: a part of a whole, shown as a
@@ -72,7 +74,13 @@ final class FigureIntent
     private const ASKED = '/(*UCP)\bqrafik|\bsekil|\bfiqur|\bcizgi|\bdiaqram|\bграфик|\bрисун|\bчертеж|\bдиаграм|\bgraph|\bfigure|\bdrawing|\bplot|\bchart|\bmatplotlib|\bseaborn|\bplotly|\bturtle/u';
 
     /** Kinds a teacher's topic never has to be pushed to: a few figures where they fit, no safety net. */
-    private const UNFORCED = ['fractions'];
+    private const UNFORCED = ['fractions', 'venn'];
+
+    /**
+     * Comparing two or three things — characters, cells, countries, eras: in
+     * any subject, one or two open questions written into a Venn diagram.
+     */
+    private const COMPARE = '/(*UCP)\boxsar(liq|liqlar|liqlari|liglar)?\b|\boxsar ve ferql|\bortaq (ve ferql|cehet|xususiyyet)|\bferqli (ve oxsar|cehet)|\bferql(er|eri)?\b|\bmuqayise|\bvenn|сходств|различи|общее и различ|сравни|\bвенн|\bsimilarit|\bdifferences|\bcompare|\bin common/u';
 
     /** The teacher asked for none: "şəkilsiz", "без рисунков", "no figures". */
     private const REFUSED = '/(*UCP)\b(sekil|qrafik|fiqur|cizgi)siz|\b(sekil|qrafik|fiqur)\w* (olmasin|vermeyin|lazim deyil|istemirem)|без (рисун|чертеж|чертёж|график)|\bno (figure|drawing|picture|graph)s?\b|without (figure|drawing|picture|graph)s/u';
@@ -98,6 +106,10 @@ final class FigureIntent
         if (self::isProgramming($subject, $topic, $instructions)) {
             return preg_match(self::ASKED, $about) ? ['kind' => 'graphs', 'share' => self::SHARE['graphs']] : self::NONE;
         }
+        // A comparison is drawn as a Venn diagram in any subject, literature and history too.
+        if (preg_match(self::COMPARE, $about) && ! preg_match(self::TERMS['venn'], $about)) {
+            return ['kind' => 'venn', 'share' => 0.2];
+        }
         if ($area === 'other') {
             return self::NONE;
         }
@@ -109,7 +121,7 @@ final class FigureIntent
         }
 
         $order = match ($area) {
-            'math' => ['geometry', 'solids', 'graphs', 'statistics'],
+            'math' => ['geometry', 'solids', 'graphs', 'statistics', 'venn'],
             'physics' => ['physics', 'graphs', 'solids'],
             'geography' => ['map'],
             'music' => ['music'],

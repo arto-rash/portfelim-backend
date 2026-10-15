@@ -7,6 +7,7 @@ use App\Models\QuestionSet;
 use App\Support\InlinePictures;
 use App\Support\QuestionGrading;
 use App\Support\MusicMath;
+use App\Support\VennMath;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -69,6 +70,10 @@ class PaperReader
     {
         return $set->questions->values()->map(function (Question $q, int $i) {
             $row = ['n' => $i + 1, 'type' => $q->type, 'question' => $this->plain($q->prompt), 'points' => $q->points];
+            // Written into the parts of a printed Venn diagram: read part by part.
+            if ($q->type === Question::TYPE_OPEN && ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn') {
+                $row['answer_form'] = 'what the student wrote in each part of the diagram, part by part: '.implode('; ', array_map(fn ($r) => VennMath::regionName($q->figure, $r).': …', VennMath::regions($q->figure)));
+            }
             // Notes written on the printed stave, keyboard or chord box: read them out in note form.
             $music = $q->meta['music_input'] ?? null;
             if ($q->type === Question::TYPE_FILL_BLANK && in_array($music, MusicMath::INPUTS, true)) {

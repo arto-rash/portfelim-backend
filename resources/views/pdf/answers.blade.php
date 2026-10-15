@@ -115,6 +115,12 @@
                             {{ $oi + 1 }}. ({{ $letters[$shown[$oi]] ?? '?' }}) {!! \App\Support\ExamMarkup::render($item, $lang) !!}@if (! $loop->last) → @endif
                         @endforeach
                     </div>
+                @elseif (! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn')
+                    {{-- The model answer written into the diagram's parts, and in words. --}}
+                    @if (($keyFigure = \App\Support\VennMath::withAnswer($q->figure, $q->meta['venn_key'] ?? [])) && ($keyImage = \App\Support\FigureImages::html($keyFigure, 460)) !== '')
+                        <div class="figure">{!! $keyImage !!}</div>
+                    @endif
+                    <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! nl2br(e($q->answer)) !!}</div>
                 @else
                     <div class="answer"><span class="label">{{ $t['model_answer'] }}:</span> {!! \App\Support\ExamMarkup::render($q->answer, $lang) !!}</div>
                 @endif

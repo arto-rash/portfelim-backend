@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\VennMath;
 use App\Models\QuestionSet;
 use App\Support\CodeLanguage;
 use App\Support\CodeMarkup;
@@ -294,6 +295,14 @@ class ExamExport
                     break;
 
                 default: // open
+                    if ($withAnswers && ! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn') {
+                        // The model answer written into the diagram's parts, and in words.
+                        if (($keyFigure = VennMath::withAnswer($q->figure, $q->meta['venn_key'] ?? [])) && ($img = FigureImages::html($keyFigure, 460)) !== '') {
+                            $html .= '<p>'.$img.'</p>';
+                        }
+                        $html .= '<p><strong>'.$t['model_answer'].':</strong> '.nl2br(e((string) $q->answer)).'</p>';
+                        break;
+                    }
                     if ($withAnswers) {
                         $html .= '<p><strong>'.$t['model_answer'].':</strong> '.ExamMarkup::render($q->answer, $lang).'</p>';
                     }
@@ -314,7 +323,8 @@ class ExamExport
 
             $this->addHtml($section, $html);
 
-            if (! $withAnswers && $q->type === 'open') {
+            // Lines to write on, except under a Venn diagram (its parts are written in).
+            if (! $withAnswers && $q->type === 'open' && ! (! empty($q->meta['venn_input']) && ($q->figure['kind'] ?? null) === 'venn')) {
                 for ($l = 0; $l < 3; $l++) {
                     $section->addText(str_repeat('_', 70), ['color' => '999999']);
                 }

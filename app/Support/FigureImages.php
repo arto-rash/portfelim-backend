@@ -25,14 +25,14 @@ use Throwable;
 final class FigureImages
 {
     /** Bump to re-render every cached figure (e.g. after a renderer change). */
-    private const VERSION = 'v9';
+    private const VERSION = 'v10';
 
     private const CONCURRENCY = 6;
 
     private const DIR = 'figure-cache';
 
     /** Width on the page: about 10.5 cm, readable ticks without crowding the questions. */
-    private const DISPLAY_WIDTH = 400;
+    public const DISPLAY_WIDTH = 400;
 
     /** @var array<string, array{0: string, 1: int, 2: int}|false> */
     private static array $memory = [];
