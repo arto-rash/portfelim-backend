@@ -2526,7 +2526,7 @@ PROMPT;
         $options = (int) ($exam['options'] ?? 4);
         $typeNames = [
             'mcq' => $exam['mcq'] ?? 'multiple-choice ("mcq": exactly '.$options.' plausible options, one correct)',
-            'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
+            'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language (Azerbaijani: "Doğru", "Yanlış"), first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
             'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
             'ordering' => 'ordering ("ordering": 3-6 items in "options", ALREADY ARRANGED in the correct final '
@@ -4004,6 +4004,10 @@ PROMPT;
                     if (count($options) !== 2) {
                         continue 2;
                     }
+                    // "Yalan" is "a lie"; a test's False is "Yanlış".
+                    $yanlis = fn (string $v) => mb_strtolower(trim($v)) === 'yalan' ? 'Yanlış' : $v;
+                    $options = array_map($yanlis, $options);
+                    $answer = $yanlis($answer);
                     if (! in_array($answer, $options, true)) {
                         $answer = $options[0];
                     }
