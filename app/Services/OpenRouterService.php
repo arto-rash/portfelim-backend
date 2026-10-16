@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\Question;
+use App\Support\BareMath;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
@@ -3967,7 +3968,8 @@ PROMPT;
 
             $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
-            $clean = fn ($v) => CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v));
+            // Maths the model left outside $…$ is put in it (BareMath), so no LaTeX source shows.
+            $clean = fn ($v) => BareMath::wrap(CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v)));
             $cleanList = fn ($arr) => array_values(array_filter(
                 array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
                 fn ($o) => $o !== '',
@@ -4057,7 +4059,11 @@ PROMPT;
                 'bloom' => in_array($q['bloom'] ?? '', ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'], true) ? $q['bloom'] : null,
                 'difficulty' => in_array($q['difficulty'] ?? '', ['easy', 'medium', 'hard', 'olympiad'], true) ? $q['difficulty'] : null,
                 'skill' => isset($q['skill']) && trim((string) $q['skill']) !== '' ? mb_substr(trim($clean($q['skill'])), 0, 100) : null,
-                'accept' => $type === 'fill_blank' ? (array_map(fn ($a) => trim(str_replace('`', '', $a)), $cleanList($q['accept'] ?? [])) ?: null) : null,
+                // A fraction not in lowest terms ("6/9") takes its simplest form ("2/3") as well.
+                'accept' => $type === 'fill_blank' ? (array_values(array_unique([
+                    ...array_map(fn ($a) => trim(str_replace('`', '', $a)), $cleanList($q['accept'] ?? [])),
+                    ...BareMath::equivalentFractions($answer),
+                ])) ?: null) : null,
             ], fn ($v) => $v !== null);
 
             $normalized[] = [
