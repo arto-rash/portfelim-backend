@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\BareMath;
 use App\Support\ChemMath;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
@@ -1124,9 +1125,19 @@ class AnswerChecker
                         if ($a === '') {
                             return ['agrees' => null, 'suggestion' => ''];
                         }
-                        foreach ($keys as $k) {
-                            $k = self::word((string) $k);
+                        foreach ($keys as $raw) {
+                            $k = self::word((string) $raw);
                             if ($k === '') {
+                                continue;
+                            }
+                            // The same fraction written otherwise ("6/9" and "2/3") agrees.
+                            $fk = BareMath::fraction((string) $raw);
+                            $fa = BareMath::fraction($answer);
+                            if ($fk !== null && $fa !== null) {
+                                if ($fk[0] * $fa[1] === $fa[0] * $fk[1]) {
+                                    return ['agrees' => true, 'suggestion' => $answer];
+                                }
+
                                 continue;
                             }
                             if (is_numeric($k) && is_numeric($a)) {
