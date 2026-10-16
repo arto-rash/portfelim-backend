@@ -17,10 +17,24 @@ class BareMath
 
     public static function wrap(string $text): string
     {
-        if ($text === '' || ! preg_match('/\\\\(?:'.self::COMMANDS.')(?![a-zA-Z])/', $text) || str_contains($text, '`') || str_contains($text, '<')) {
+        if ($text === '' || str_contains($text, '`') || str_contains($text, '<')) {
             return $text;
         }
-        // A blank written as \text{____} or \underline{\hspace…}: a plain blank, the way the quiz finds it.
+        // A blank inside a formula ("$x = \text{____}$"): KaTeX cannot draw underscores there, so the
+        // formula closes before the blank and opens again after it — a plain blank, the way the quiz finds it.
+        $text = (string) preg_replace_callback('/\$([^$]+)\$/', function (array $m) {
+            $parts = preg_split('/\s*(?:\\\\(?:text|underline|mathrm)\{\s*_{2,}\s*\}|_{3,})\s*/', $m[1]);
+            if (count($parts) < 2) {
+                return $m[0];
+            }
+
+            return implode(' ____ ', array_map(fn ($p) => trim($p) === '' ? '' : '$'.trim($p).'$', $parts));
+        }, $text);
+        $text = trim((string) preg_replace('/ {2,}/', ' ', $text));
+        if (! preg_match('/\\\\(?:'.self::COMMANDS.')(?![a-zA-Z])/', $text)) {
+            return $text;
+        }
+        // Outside formulas too: a plain blank.
         $text = (string) preg_replace('/\\\\(?:text|underline)\{\s*(_{2,})\s*\}/', '$1', $text);
 
         // Outside what is already in $…$ / $$…$$ only.
