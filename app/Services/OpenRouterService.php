@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\Question;
+use App\Support\AzWords;
 use App\Support\BareMath;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
@@ -2489,6 +2490,7 @@ PROMPT;
                 ."answers, explanations) in that SAME language. With no materials, use the language of the teacher's "
                 .'instructions, otherwise English.'
             : "- Write EVERYTHING (questions, options, answers, explanations) in {$language}.";
+        $langRule .= "\n        - In Azerbaijani, use Azerbaijani terms, never Turkish ones: a spreadsheet cell is \"xana\" (never \"hücrə\"), a slide is \"slayd\".";
 
         // Single-quoted so the $ and \ in the LaTeX examples stay literal — a
         // heredoc would interpolate "$z" as a PHP variable and break generation.
@@ -3969,7 +3971,7 @@ PROMPT;
             $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
             // Maths the model left outside $…$ is put in it (BareMath), so no LaTeX source shows.
-            $clean = fn ($v) => BareMath::wrap(CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v)));
+            $clean = fn ($v) => AzWords::fix(BareMath::wrap(CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v))));
             $cleanList = fn ($arr) => array_values(array_filter(
                 array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
                 fn ($o) => $o !== '',
