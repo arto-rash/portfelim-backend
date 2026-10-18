@@ -20,4 +20,15 @@ class BareMathQuestionsTest extends TestCase
         $this->assertSame(['2/3'], $frac['meta']['accept']);
         $this->assertStringContainsString('$\frac{6}{9}$', $frac['explanation']);
     }
+
+    public function test_a_true_false_question_says_yanlis_not_yalan(): void
+    {
+        $normalize = new \ReflectionMethod(OpenRouterService::class, 'normalizeQuestions');
+        [$q] = $normalize->invoke(app(OpenRouterService::class), [
+            ['type' => 'true_false', 'prompt' => 'Şimal Buzlu okeanı Cənub qütbündədir.', 'options' => ['Doğru', 'Yalan'], 'answer' => 'Yalan'],
+        ]);
+
+        $this->assertSame(['Doğru', 'Yanlış'], $q['options']);
+        $this->assertSame('Yanlış', $q['answer']);
+    }
 }

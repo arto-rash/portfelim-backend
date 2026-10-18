@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\Question;
+use App\Support\AzWords;
 use App\Support\BareMath;
 use App\Support\CodeMarkup;
 use App\Support\ExamMarkup;
@@ -2489,6 +2490,7 @@ PROMPT;
                 ."answers, explanations) in that SAME language. With no materials, use the language of the teacher's "
                 .'instructions, otherwise English.'
             : "- Write EVERYTHING (questions, options, answers, explanations) in {$language}.";
+        $langRule .= "\n        - In Azerbaijani, use Azerbaijani terms, never Turkish ones: a spreadsheet cell is \"xana\" (never \"hücrə\"), a slide is \"slayd\".";
 
         // Single-quoted so the $ and \ in the LaTeX examples stay literal — a
         // heredoc would interpolate "$z" as a PHP variable and break generation.
@@ -2526,7 +2528,7 @@ PROMPT;
         $options = (int) ($exam['options'] ?? 4);
         $typeNames = [
             'mcq' => $exam['mcq'] ?? 'multiple-choice ("mcq": exactly '.$options.' plausible options, one correct)',
-            'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language, first True, then False; "answer" is the correct one verbatim)',
+            'true_false' => 'true/false ("true_false": exactly 2 options – the words for True and False in the exam language (Azerbaijani: "Doğru", "Yanlış"), first True, then False; "answer" is the correct one verbatim)',
             'fill_blank' => 'fill-in-the-blank ("fill_blank": the prompt contains one blank written as ____; "answer" is the expected word/phrase; "accept" lists acceptable alternative spellings/synonyms)',
             'matching' => 'matching ("matching": 3-6 "pairs" of {l, r} where each left item matches exactly one right item; every r value must be UNIQUE (never two pairs with the same right text); leave "options" empty and "answer" empty)',
             'ordering' => 'ordering ("ordering": 3-6 items in "options", ALREADY ARRANGED in the correct final '
@@ -3969,7 +3971,7 @@ PROMPT;
             $type = in_array($q['type'] ?? '', $validTypes, true) ? $q['type'] : 'open';
 
             // Maths the model left outside $…$ is put in it (BareMath), so no LaTeX source shows.
-            $clean = fn ($v) => BareMath::wrap(CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v)));
+            $clean = fn ($v) => AzWords::fix(BareMath::wrap(CodeMarkup::asciiNames(CodeMarkup::unwrap((string) $v))));
             $cleanList = fn ($arr) => array_values(array_filter(
                 array_map(fn ($o) => $clean(is_string($o) ? $o : ''), is_array($arr) ? $arr : []),
                 fn ($o) => $o !== '',
@@ -4004,6 +4006,10 @@ PROMPT;
                     if (count($options) !== 2) {
                         continue 2;
                     }
+                    // "Yalan" is "a lie"; a test's False is "Yanlış".
+                    $yanlis = fn (string $v) => mb_strtolower(trim($v)) === 'yalan' ? 'Yanlış' : $v;
+                    $options = array_map($yanlis, $options);
+                    $answer = $yanlis($answer);
                     if (! in_array($answer, $options, true)) {
                         $answer = $options[0];
                     }
