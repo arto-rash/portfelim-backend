@@ -792,7 +792,7 @@ class OpenRouterService
                 ['role' => 'system', 'content' => $this->systemPrompt($spec)],
                 ['role' => 'user', 'content' => $this->buildUserContent($documents, $spec)],
             ],
-            'response_format' => $this->responseFormat(),
+            'response_format' => $this->responseFormat(self::figureKinds($spec)),
             // Cap output size: an exam never needs the model's 64k default, and an
             // uncapped request makes OpenRouter reserve credit for the full max.
             'max_tokens' => $this->maxTokens(array_sum($spec['counts'] ?? []), $this->passageReserve($spec)),
@@ -859,7 +859,7 @@ class OpenRouterService
                 ['role' => 'system', 'content' => $this->refineSystemPrompt($spec)],
                 ['role' => 'user', 'content' => $this->refineUserContent($questions, $instruction, $spec)],
             ],
-            'response_format' => $this->responseFormat(),
+            'response_format' => $this->responseFormat(self::figureKinds($spec, $questions)),
             // The set comes back whole, so budget for what is already there plus
             // room to grow if the teacher asked for more questions. Shared
             // reading texts are echoed per question, so they get their own room.
@@ -2287,6 +2287,111 @@ PROMPT;
     ];
 
     /**
+     * The fields of FIGURE_SCHEMA each figure kind is written with. The whole
+     * schema is more than the model's provider accepts ("too many states"),
+     * so a request carries only the kinds its exam can use (figureKinds).
+     */
+    private const FIGURE_FIELDS = [
+        'graph' => ['functions', 'points', 'areas', 'segments', 'lines'],
+        'construction' => ['objects'],
+        'solid' => ['solid'],
+        'shape' => ['shape'],
+        'chart' => ['chart'],
+        'physics' => ['physics', 'objects'],
+        'circuit' => ['circuit'],
+        'map' => ['map'],
+        'fraction' => ['fraction'],
+        'stats' => ['stats'],
+        'music' => ['music'],
+        'venn' => ['venn'],
+        'diagram' => ['science'],
+        'periodic' => ['science'],
+        'atom' => ['science'],
+        'molecule' => ['science'],
+        'image' => [],
+    ];
+
+    /** The figure kinds a topic (FIGURE_KINDS, or a planned "picture") is drawn with. */
+    private const TOPIC_KINDS = [
+        'geometry' => ['shape', 'construction'],
+        'solids' => ['solid'],
+        'graphs' => ['graph', 'chart'],
+        'physics' => ['physics', 'circuit'],
+        'map' => ['map'],
+        'statistics' => ['stats', 'chart'],
+        'fractions' => ['fraction'],
+        'music' => ['music'],
+        'venn' => ['venn'],
+        'biology' => ['diagram'],
+        'chemistry' => ['periodic', 'atom', 'molecule', 'diagram'],
+        'picture' => ['image'],
+    ];
+
+    /** Offered to every exam: small, and useful in any subject (a chart of data, a photo, a Venn diagram). */
+    private const ANY_KINDS = ['chart', 'image', 'venn'];
+
+    /** Fields every figure has, whatever its kind. */
+    private const FIGURE_BASE = ['slot', 'kind', 'image_query', 'xlabel', 'ylabel', 'alt'];
+
+    /** Above this many bytes of figure schema the provider refuses the request (measured: ~10 KB of exam schema passes, ~11.7 KB fails). */
+    private const FIGURE_SCHEMA_BUDGET = 7000;
+
+    /**
+     * The figure kinds an exam may use: its topic's (FigureIntent), the ones
+     * its plan placed, those its questions already have (a refine, a redraw),
+     * and the small ones any subject can use.
+     *
+     * @param  array<int, array<string, mixed>>  $questions
+     * @return list<string>
+     */
+    private static function figureKinds(array $spec, array $questions = []): array
+    {
+        $topical = self::TOPIC_KINDS[$spec['figure_intent']['kind'] ?? ''] ?? [];
+        $kinds = $topical;
+        foreach (array_merge($spec['write_items'] ?? [], $spec['other_items'] ?? []) as $item) {
+            array_push($kinds, ...(self::TOPIC_KINDS[is_array($item) ? ($item['figure'] ?? '') : ''] ?? []));
+        }
+        foreach ($questions as $q) {
+            foreach ([$q['figure'] ?? null, $q['figure_before'] ?? null, $q['answer_figure'] ?? null, ...(array) ($q['option_figures'] ?? []), ...(array) ($q['figures'] ?? [])] as $f) {
+                $kind = is_array($f) ? ($f['kind'] ?? '') : '';
+                $kind = $kind === 'image_query' ? 'image' : $kind;
+                if (isset(self::FIGURE_FIELDS[$kind])) {
+                    $kinds[] = $kind;
+                }
+            }
+        }
+        $kinds = array_values(array_unique([...$kinds, ...self::ANY_KINDS]));
+
+        // Too many kinds at once: the topic's own and the small ones, so the request still goes through.
+        if (strlen((string) json_encode(self::figureSchema($kinds))) > self::FIGURE_SCHEMA_BUDGET) {
+            $kinds = array_values(array_unique([...$topical, ...self::ANY_KINDS]));
+        }
+
+        return $kinds;
+    }
+
+    /**
+     * FIGURE_SCHEMA with only the fields of the given kinds (null: all of it).
+     *
+     * @param  list<string>|null  $kinds
+     * @return array<string, mixed>
+     */
+    private static function figureSchema(?array $kinds): array
+    {
+        if ($kinds === null) {
+            return self::FIGURE_SCHEMA;
+        }
+        $kinds = array_values(array_filter($kinds, fn ($k) => isset(self::FIGURE_FIELDS[$k])));
+        $fields = array_unique([...self::FIGURE_BASE, ...array_merge(...array_map(fn ($k) => self::FIGURE_FIELDS[$k], $kinds ?: ['image']))]);
+        $schema = self::FIGURE_SCHEMA;
+        $schema['properties'] = array_intersect_key($schema['properties'], array_flip($fields));
+        $schema['properties']['kind']['enum'] = ['none', ...array_values(array_filter($schema['properties']['kind']['enum'], fn ($k) => in_array($k, $kinds, true)))];
+        $schema['required'] = array_values(array_filter($schema['required'], fn ($k) => isset($schema['properties'][$k])));
+
+        return $schema;
+    }
+
+    /**
      * A physics drawing, in full: the cheap model skips a kind whose schema it
      * has to work out, and draws one it has seen.
      */
@@ -2385,7 +2490,7 @@ PROMPT;
                         'schema' => [
                             'type' => 'object',
                             'additionalProperties' => false,
-                            'properties' => ['figure' => self::FIGURE_SCHEMA],
+                            'properties' => ['figure' => self::figureSchema(self::figureKinds(['figure_intent' => $intent], [$q]))],
                             'required' => ['figure'],
                         ],
                     ],
@@ -2972,7 +3077,8 @@ PROMPT;
         return $parts;
     }
 
-    private function responseFormat(): array
+    /** @param  list<string>|null  $kinds  the figure kinds the model may write (figureKinds); null: the full schema */
+    private function responseFormat(?array $kinds = null): array
     {
         $figures = (bool) config('features.figures');
 
@@ -3023,7 +3129,7 @@ PROMPT;
                                     'difficulty' => ['type' => 'string', 'enum' => ['easy', 'medium', 'hard', 'olympiad']],
                                     'skill' => ['type' => 'string'],
                                     'points' => ['type' => 'integer'],
-                                ] + ($figures ? ['figures' => ['type' => 'array', 'items' => self::FIGURE_SCHEMA]] : []),
+                                ] + ($figures ? ['figures' => ['type' => 'array', 'items' => self::figureSchema($kinds)]] : []),
                                 'required' => ['type', 'prompt', 'passage', 'options', 'pairs', 'answer', 'accept', 'music_input', 'venn_key', 'explanation', 'bloom', 'difficulty', 'skill', 'points', ...($figures ? ['figures'] : [])],
                             ],
                         ],
