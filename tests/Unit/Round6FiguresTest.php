@@ -37,4 +37,11 @@ class Round6FiguresTest extends TestCase
         $this->assertContains('collision', FigureIntent::for('Fizika', 'Impuls, impulsun saxlanma qanunu', null, 9)['kinds']);
         $this->assertContains('circular', FigureIntent::for('Fizika', 'Çevrə üzrə bərabərsürətli hərəkət', null, 9)['kinds']);
     }
+
+    public function test_a_circle_with_only_its_period(): void
+    {
+        $c = FigureSpec::clean(['kind' => 'circular', 'radius' => 0, 'speed' => 0, 'period' => 0.5, 'unknown' => 'f', 'show' => ['values' => true]]);
+        $this->assertEqualsWithDelta(2, MotionAndAtoms::value($c), 1e-9);
+        $this->assertFalse($c['show']['values']);
+    }
 }

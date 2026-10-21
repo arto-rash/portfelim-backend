@@ -1153,12 +1153,18 @@ final class FigureSpec
     private static function circular(array $f): ?array
     {
         $out = self::positives($f, ['radius', 'speed', 'period']);
-        if (! isset($out['radius'])) {
-            return null;
-        }
         $unknown = in_array($f['unknown'] ?? null, ['v', 'a', 'T', 'f', 'omega', 'R'], true) ? $f['unknown'] : null;
+        // A question about the period or frequency alone states no radius: the circle is drawn with names only.
+        $flags = self::flags($f, ['values']);
+        if (! isset($out['radius'])) {
+            if (! isset($out['period']) && ! isset($out['speed'])) {
+                return null;
+            }
+            $out = ['radius' => 1.0] + $out;
+            $flags = ['show' => ['values' => false]];
+        }
 
-        return $out + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values']) + self::unitLang($f);
+        return $out + ($unknown ? ['unknown' => $unknown] : []) + $flags + self::unitLang($f);
     }
 
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
