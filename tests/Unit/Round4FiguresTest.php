@@ -52,4 +52,21 @@ class Round4FiguresTest extends TestCase
         $this->assertSame(['magnet'], FigureIntent::for('Fizika', 'Maqnit sahəsi, sağ əl qaydası', null, 8)['kinds']);
         $this->assertContains('energy', FigureIntent::for('Fizika', 'Kinetik və potensial enerji', null, 8)['kinds']);
     }
+
+    public function test_a_circuit_marked_wrong_gets_the_asked_unknown(): void
+    {
+        $f = FigureSpec::clean(['kind' => 'ohm', 'wiring' => 'series', 'resistors' => [3], 'voltage' => 12, 'unknown' => 'I']);
+        $fixed = Ohm::withAskedUnknown($f, 'Dövrədə 4 A cərəyan şiddəti ölçülür, gərginlik 12 V. Dövrənin ümumi müqavimətini hesablayın.');
+        $this->assertSame('R', $fixed['unknown']);
+        // Marked right: left alone.
+        $this->assertSame('I', Ohm::withAskedUnknown($f, 'Gərginlik 12 V, müqavimət 3 Om. Cərəyan şiddətini tapın.')['unknown']);
+    }
+
+    public function test_planned_physics_items_get_the_topics_drawings(): void
+    {
+        $intent = FigureIntent::for('Fizika', 'Mexaniki enerji: kinetik və potensial enerji', null, 9);
+        $kinds = (new \ReflectionMethod(OpenRouterService::class, 'figureKinds'))->invoke(null, ['figure_intent' => $intent, 'write_items' => [['figure' => 'physics']]]);
+        $this->assertContains('energy', $kinds);
+        $this->assertNotContains('physics', $kinds);
+    }
 }

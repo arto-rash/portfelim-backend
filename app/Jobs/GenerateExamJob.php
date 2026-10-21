@@ -14,6 +14,7 @@ use App\Support\FigureIntent;
 use App\Support\FigureMarks;
 use App\Support\FigureSpec;
 use App\Support\Machines;
+use App\Support\Ohm;
 use App\Support\Waves;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -471,6 +472,9 @@ class GenerateExamJob implements ShouldQueue
                 $q['figure'] = Machines::withAskedUnknown($q['figure'], (string) $q['prompt']);
             }
             // A wave whose values the question asks to read off stops writing them.
+            if (($q['figure']['kind'] ?? null) === 'ohm') {
+                $q['figure'] = Ohm::withAskedUnknown($q['figure'], (string) $q['prompt']);
+            }
             if (($q['figure']['kind'] ?? null) === 'wave') {
                 $q['figure'] = Waves::withoutAnswers($q['figure'], (string) $q['prompt']);
             }

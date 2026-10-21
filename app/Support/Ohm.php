@@ -51,6 +51,31 @@ final class Ohm
         return $out;
     }
 
+    /**
+     * A circuit whose marked unknown the question itself gives (the model's
+     * slip: "I = ?" on a question stating 4 A and asking R): the "?" moves to
+     * the one quantity the question leaves out — the total R when it names
+     * the whole circuit's resistance.
+     */
+    public static function withAskedUnknown(array $figure, string $prompt): array
+    {
+        if (($figure['kind'] ?? null) !== 'ohm') {
+            return $figure;
+        }
+        $f = self::facts($figure);
+        $numbers = array_map(fn ($n) => (float) str_replace(',', '.', $n), preg_match_all('/\d+(?:[.,]\d+)?/', $prompt, $m) ? $m[0] : []);
+        $given = fn (float $v) => array_filter($numbers, fn ($n) => abs($n - $v) < 1e-6) !== [];
+        $u = (string) ($figure['unknown'] ?? '');
+        if ($u !== '' && ! $given((float) $f['value'])) {
+            return $figure;
+        }
+        $missing = array_keys(array_filter($f['all'], fn ($v, $k) => $k !== $u && ! $given($v), ARRAY_FILTER_USE_BOTH));
+        $total = preg_match('/ümumi\s+müqavimət|ekvivalent|общее\s+сопротивлен|эквивалентн|total\s+resistance|equivalent/iu', $prompt) === 1;
+        $pick = $total && in_array('R', $missing, true) ? 'R' : (count($missing) === 1 ? $missing[0] : null);
+
+        return $pick !== null ? ['unknown' => $pick] + $figure : $figure;
+    }
+
     public static function describe(array $figure): ?string
     {
         if (($figure['kind'] ?? null) !== 'ohm') {

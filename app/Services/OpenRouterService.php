@@ -2497,7 +2497,9 @@ PROMPT;
         $topical = $spec['figure_intent']['kinds'] ?? self::TOPIC_KINDS[$spec['figure_intent']['kind'] ?? ''] ?? [];
         $kinds = $topical;
         foreach (array_merge($spec['write_items'] ?? [], $spec['other_items'] ?? []) as $item) {
-            array_push($kinds, ...(self::TOPIC_KINDS[is_array($item) ? ($item['figure'] ?? '') : ''] ?? []));
+            $planned = is_array($item) ? ($item['figure'] ?? '') : '';
+            // An item planned with the topic's own figure gets the topic's drawings, not every one of that subject.
+            array_push($kinds, ...($planned === ($spec['figure_intent']['kind'] ?? null) && isset($spec['figure_intent']['kinds']) ? $topical : (self::TOPIC_KINDS[$planned] ?? [])));
         }
         foreach ($questions as $q) {
             foreach ([$q['figure'] ?? null, $q['figure_before'] ?? null, $q['answer_figure'] ?? null, ...(array) ($q['option_figures'] ?? []), ...(array) ($q['figures'] ?? [])] as $f) {
@@ -2616,7 +2618,8 @@ PROMPT;
         'magnet' => 'A magnetic field is kind "magnet": a bar magnet {"setup": "bar", "flip": false} (N on the right; flip puts '
             .'it on the left), a straight current end-on {"setup": "wire", "flip": false} (out of the page; flip: into it), '
             .'a coil {"setup": "coil", "flip": false} (current up its near turns: its left end is N); "compass" adds needles; '
-            .'"unknown" leaves out "pole", "field" (the lines\' arrows) or "current" for the student.',
+            .'"unknown" leaves out "pole", "field" (the lines\' arrows) or "current" for the student. The wire is seen end-on: '
+            .'its question says the current flows out of or into the page; one about a wire lying along the page has no figure.',
     ];
 
     /** Said with any physics drawing. */
