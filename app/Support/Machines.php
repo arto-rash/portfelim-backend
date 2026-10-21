@@ -205,6 +205,79 @@ final class Machines
         return true;
     }
 
+    /**
+     * Every quantity the drawing writes, by its key, with what it is (as
+     * givens()): the forces and arms, the load and the pull, h, l, R, r…
+     *
+     * @return array<string, array{0: float, 1: string}>
+     */
+    public static function quantities(array $figure): array
+    {
+        $f = self::facts($figure);
+        $out = match ($f['machine']) {
+            'pulley' => ['load' => [$f['load'], 'load'], 'effort' => [$f['effort'], 'n']],
+            'incline' => ['load' => [$f['load'], 'load'], 'effort' => [$f['effort'], 'n'], 'h' => [$f['height'], 'len'], 'l' => [$f['length'], 'len']],
+            'wheel' => ['load' => [$f['load'], 'load'], 'effort' => [$f['effort'], 'n'], 'R' => [$f['radius'], 'len'], 'r' => [$f['axle'], 'len']],
+            'spring' => ['k' => [$f['k'], 'n'], 'force' => [$f['force'], 'n'], 'x' => [$f['x'], 'len']],
+            default => array_merge(...array_map(fn ($g, $i) => ['F'.($i + 1) => [$g['size'], $g['box'] ? 'load' : 'n']]
+                + ($g['arm'] > 1e-9 ? ['l'.($i + 1) => [$g['arm'], 'len']] : []), $f['forces'], array_keys($f['forces']))),
+        };
+        if (($f['efficiency'] ?? 100) < 100 - 1e-9) {
+            $out['eta'] = [$f['efficiency'], 'pct'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * A drawing that writes its values but marks nothing to find, for a
+     * question that gives all its numbers but one: that one is what the
+     * question asks, so the drawing writes "?" for it instead of a made-up
+     * value. Unchanged when it is not that clear.
+     */
+    public static function withAskedUnknown(array $figure, string $prompt): array
+    {
+        if (($figure['kind'] ?? null) !== 'machine' || ! empty($figure['unknown']) || empty($figure['show']['values'])) {
+            return $figure;
+        }
+        $g = self::g($figure);
+        $numbers = array_map(fn ($n) => (float) str_replace(',', '.', $n), preg_match_all('/\d+(?:[.,]\d+)?/', $prompt, $m) ? $m[0] : []);
+        $missing = [];
+        foreach (self::quantities($figure) as $key => [$v, $kind]) {
+            $forms = match ($kind) {
+                'len' => [$v, $v * 100], 'load' => [$v, $v / $g], default => [$v]
+            };
+            $found = false;
+            foreach ($numbers as $n) {
+                foreach ($forms as $w) {
+                    $found = $found || abs($n - $w) < 1e-6;
+                }
+            }
+            if (! $found) {
+                $missing[] = $key;
+            }
+        }
+        if (count($missing) !== 1) {
+            return $figure;
+        }
+        $asked = $figure + ['unknown' => $missing[0]];
+        if (self::facts($asked)['value'] !== null) {
+            return $asked;
+        }
+        // A lever that cannot balance as drawn has an arrow the wrong way round: the one whose turning does it.
+        foreach ($asked['machine'] === 'lever' ? (array) $asked['forces'] : [] as $j => $g) {
+            if (empty($g['box'])) {
+                $turned = $asked;
+                $turned['forces'][$j] = ['at' => $g['at'], 'size' => $g['size']] + (empty($g['up']) ? ['up' => true] : []);
+                if (self::facts($turned)['value'] !== null) {
+                    return $turned;
+                }
+            }
+        }
+
+        return $figure;
+    }
+
     /** The figure with its units spelt in a test's language ("Azerbaijani", "ru"…), unless it already has one. */
     public static function inLanguage(array $figure, string $language): array
     {

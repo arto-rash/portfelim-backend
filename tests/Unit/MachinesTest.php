@@ -139,6 +139,18 @@ class MachinesTest extends TestCase
         $this->assertEquals(20, OpenRouterService::figureForModel($f)['machine']['forces'][0]['size']);
     }
 
+    public function test_the_asked_quantity_is_found_when_the_model_marks_none(): void
+    {
+        // As the model drew it: a load of unknown mass on the short arm, the 150 N pull pointing the wrong way.
+        $f = FigureSpec::clean(['kind' => 'machine', 'machine' => 'lever', 'length' => 1.2, 'pivot' => 0.4, 'mass' => true, 'show' => ['values' => true],
+            'forces' => [['at' => 0, 'size' => 1, 'box' => true], ['at' => 1.2, 'size' => 150, 'up' => true]]]);
+        $asked = Machines::withAskedUnknown($f, 'Böyük qolun uzunluğu 0.8 m, ona tətbiq olunan qüvvə 150 N, kiçik qolun uzunluğu 0.4 m-dir. Yükün kütləsini tapın.');
+        $this->assertSame('F1', $asked['unknown']);
+        $this->assertEqualsWithDelta(300, Machines::value($asked), 1e-9);
+        $q = ['type' => 'mcq', 'prompt' => 'Yükün kütləsini tapın: 150 N, 0.8 m, 0.4 m.', 'options' => ['60 kq', '30 kq', '20 kq'], 'answer' => '60 kq', 'figure' => $asked];
+        $this->assertSame('30 kq', app(AnswerChecker::class)->checkMachine($q, $note)['answer']);
+    }
+
     public function test_the_reviewer_is_told_the_machine(): void
     {
         $this->assertStringContainsString('F2 = 20', Machines::describe($this->lever()));

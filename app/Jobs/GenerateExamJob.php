@@ -467,7 +467,7 @@ class GenerateExamJob implements ShouldQueue
             }
             // A machine's units are spelt in the test's language (kq, sm; кг, см).
             if (($q['figure']['kind'] ?? null) === 'machine') {
-                $q['figure'] = Machines::inLanguage($q['figure'], (string) $set->language);
+                $q['figure'] = Machines::inLanguage(Machines::withAskedUnknown($q['figure'], (string) $q['prompt']), (string) $set->language);
             }
             // The wrong kind of drawing for the question (a chart for a shaded shape;
             // in a topic that is not drawn, a kind the question never mentions) goes.

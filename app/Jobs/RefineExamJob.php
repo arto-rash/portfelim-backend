@@ -182,7 +182,7 @@ class RefineExamJob implements ShouldQueue
                     $figure = Machines::pulleyFor((string) $q['prompt']);
                 }
                 if (($figure['kind'] ?? null) === 'machine') {
-                    $figure = Machines::inLanguage($figure, (string) $language);
+                    $figure = Machines::inLanguage(Machines::withAskedUnknown($figure, (string) $q['prompt']), (string) $language);
                 }
 
                 return FigureImages::validated($figure);
