@@ -84,6 +84,18 @@ class MachinesTest extends TestCase
         $this->assertSame('25 N', app(AnswerChecker::class)->checkMachine($q, $note)['answer']);
     }
 
+    public function test_pulleys_drawn_as_a_hanging_body_become_pulleys(): void
+    {
+        $hanging = ['v' => 1, 'kind' => 'construction', 'objects' => [], 'scene' => ['scene' => 'hanging']];
+        $this->assertTrue(Machines::misdrawnPulley($hanging, 'Şəkildə təsvir olunan tərpənən blok qüvvədə neçə dəfə qazanc verir?'));
+        $this->assertFalse(Machines::misdrawnPulley($hanging, 'Sapdan asılmış cismə təsir edən qüvvələr.'));
+        $this->assertSame('movable', Machines::pulleyFor('Şəkildə təsvir olunan tərpənən blok qüvvədə neçə dəfə qazanc verir?')['setup']);
+        $this->assertSame('fixed', Machines::pulleyFor('Tərpənməz blok hansı funksiyanı yerinə yetirir?')['setup']);
+        $this->assertSame(4, Machines::pulleyFor('Şəkildə təsvir olunan polispast 4 blokdan ibarətdir.')['ropes']);
+        // Both kinds compared: no single drawing fits.
+        $this->assertNull(Machines::pulleyFor('Tərpənən və tərpənməz bloklar arasındakı fərq nədir?'));
+    }
+
     public function test_the_reviewer_is_told_the_machine(): void
     {
         $this->assertStringContainsString('F2 = 20', Machines::describe($this->lever()));

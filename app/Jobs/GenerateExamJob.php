@@ -13,6 +13,7 @@ use App\Support\FigureImages;
 use App\Support\FigureIntent;
 use App\Support\FigureMarks;
 use App\Support\FigureSpec;
+use App\Support\Machines;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -459,6 +460,10 @@ class GenerateExamJob implements ShouldQueue
             }
             if (($q['figure']['kind'] ?? null) === 'construction') {
                 $q['figure'] = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $q['figure']));
+            }
+            // Pulleys drawn as a body on a thread: drawn as the pulleys they are, or not at all.
+            if (Machines::misdrawnPulley($q['figure'] ?? null, (string) $q['prompt'])) {
+                $q['figure'] = Machines::pulleyFor((string) $q['prompt']);
             }
             // The wrong kind of drawing for the question (a chart for a shaded shape;
             // in a topic that is not drawn, a kind the question never mentions) goes.

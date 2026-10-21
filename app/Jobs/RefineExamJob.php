@@ -9,6 +9,7 @@ use App\Services\OpenRouterService;
 use App\Support\FigureImages;
 use App\Support\FigureSpec;
 use App\Support\InlinePictures;
+use App\Support\Machines;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -176,6 +177,9 @@ class RefineExamJob implements ShouldQueue
                 }
                 if (($figure['kind'] ?? null) === 'construction') {
                     $figure = $ai->completedConstruction((string) $q['prompt'], OpenRouterService::scaleneConstruction((string) $q['prompt'], $figure));
+                }
+                if (Machines::misdrawnPulley($figure, (string) $q['prompt'])) {
+                    $figure = Machines::pulleyFor((string) $q['prompt']);
                 }
 
                 return FigureImages::validated($figure);

@@ -161,6 +161,45 @@ final class Machines
         return true;
     }
 
+    /** A pulley named in a question, by the words the books use (az, ru, en). */
+    private const PULLEY = '/\bblok|polispast|\bблок|полиспаст|pulley|tackle/iu';
+
+    /**
+     * Whether a question about pulleys was drawn as a body hanging on a thread
+     * (the forces editor's "hanging" scene) — the model's habit — instead of
+     * the pulleys themselves.
+     */
+    public static function misdrawnPulley(?array $figure, string $prompt): bool
+    {
+        return ($figure['kind'] ?? null) === 'construction' && ($figure['scene']['scene'] ?? null) === 'hanging' && preg_match(self::PULLEY, $prompt) === 1;
+    }
+
+    /**
+     * The pulleys a question is about, drawn with their quantities named (P,
+     * F): fixed, movable or a block and tackle (its ropes, or blocks, as the
+     * question counts them). Null when it names none or several kinds, so
+     * nothing wrong is drawn.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function pulleyFor(string $prompt): ?array
+    {
+        $kinds = array_keys(array_filter([
+            'tackle' => '/polispast|полиспаст|tackle/iu',
+            'fixed' => '/tərpənməz|sabit\s+blok|неподвижн|fixed/iu',
+            'movable' => '/(?<!\S)tərpənən|(?<!не)подвижн|movable/iu',
+        ], fn ($re) => preg_match($re, $prompt) === 1));
+        if (count($kinds) !== 1) {
+            return null;
+        }
+        $ropes = preg_match('/(\d)\s*(?:ip|iplə|ipli|blok|верёв|верев|блок|ropes?|pulleys?)/iu', $prompt, $m) ? (int) $m[1] : 4;
+
+        return FigureSpec::clean(['kind' => 'machine', 'machine' => 'pulley', 'setup' => $kinds[0], 'ropes' => $ropes, 'load' => 100,
+            'alt' => match ($kinds[0]) {
+                'fixed' => 'A fixed pulley', 'movable' => 'A movable pulley', default => 'A block and tackle'
+            }]);
+    }
+
     /** The figure put into words with what follows from it, for the answer reviewer. */
     public static function describe(array $figure): ?string
     {

@@ -2465,7 +2465,7 @@ PROMPT;
         .'forces numbered F1… from the left, arms l1…); pulleys {"type": "pulley", "setup": "fixed" | "movable" | "tackle", '
         .'"ropes": ropes holding the load (tackle), "load": P in N, "effort": F in N}; an inclined plane {"type": "incline", '
         .'"length": l in m, "height": h in m, "load": P, "effort": F along it} (the gain in force; forces on a body on a '
-        .'slope are kind "physics", scene "incline"); a spring {"type": "spring", "k": N/m, '
+        .'slope are kind "physics", scene "incline"; a pulley is always kind "machine", never scene "hanging"); a spring {"type": "spring", "k": N/m, '
         .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds: the drawing writes "?" '
         .'for it and works it out, so give the other numbers exactly as the problem does; "none" when nothing is found.';
 
