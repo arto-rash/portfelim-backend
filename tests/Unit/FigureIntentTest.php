@@ -18,7 +18,7 @@ class FigureIntentTest extends TestCase
         $this->assertSame('solids', FigureIntent::for('Математика', 'Объём цилиндра')['kind']);
         $this->assertSame(['kind' => 'graphs', 'share' => 0.4], FigureIntent::for('Riyaziyyat', 'Kvadratik funksiya'));
         $this->assertSame('graphs', FigureIntent::for('Математика', 'График функции')['kind']);
-        $this->assertSame(['kind' => 'physics', 'share' => 0.4], FigureIntent::for('Fizika', 'Nyutonun qanunları'));
+        $this->assertSame(['kind' => 'physics', 'share' => 0.4, 'kinds' => ['physics']], FigureIntent::for('Fizika', 'Nyutonun qanunları'));
         $this->assertSame('physics', FigureIntent::for('Физика', 'Электрическая цепь')['kind']);
         $this->assertSame(['kind' => 'map', 'share' => 0.3], FigureIntent::for('Coğrafiya', 'Materiklər və okeanlar'));
     }
@@ -41,8 +41,15 @@ class FigureIntentTest extends TestCase
 
     public function test_subject_defaults_when_no_term_matches(): void
     {
-        $this->assertSame(['kind' => 'physics', 'share' => 0.25], FigureIntent::for('Fizika', 'Atomun quruluşu'));
+        $this->assertSame(['kind' => 'physics', 'share' => 0.25, 'kinds' => ['physics', 'circuit', 'projectile', 'motion', 'machine']], FigureIntent::for('Fizika', 'Atomun quruluşu'));
         $this->assertSame(['kind' => 'map', 'share' => 0.2], FigureIntent::for('Coğrafiya', 'Əhali'));
+    }
+
+    public function test_a_physics_topic_is_offered_its_own_drawings(): void
+    {
+        $this->assertSame(['projectile', 'motion'], FigureIntent::for('Fizika', 'Kinematika: üfüqi atılan cisim', null, 9)['kinds']);
+        $this->assertSame(['machine'], FigureIntent::for('Fizika', 'Sadə mexanizmlər: ling, blok', null, 7)['kinds']);
+        $this->assertSame(['circuit'], FigureIntent::for('Физика', 'Закон Ома для участка цепи')['kinds']);
     }
 
     public function test_topics_that_are_not_drawn_get_none(): void

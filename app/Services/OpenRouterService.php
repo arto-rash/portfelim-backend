@@ -2394,7 +2394,8 @@ PROMPT;
      */
     private static function figureKinds(array $spec, array $questions = []): array
     {
-        $topical = self::TOPIC_KINDS[$spec['figure_intent']['kind'] ?? ''] ?? [];
+        // A physics topic is offered only its own drawings (kinematics a throw and graphs, machines a lever…).
+        $topical = $spec['figure_intent']['kinds'] ?? self::TOPIC_KINDS[$spec['figure_intent']['kind'] ?? ''] ?? [];
         $kinds = $topical;
         foreach (array_merge($spec['write_items'] ?? [], $spec['other_items'] ?? []) as $item) {
             array_push($kinds, ...(self::TOPIC_KINDS[is_array($item) ? ($item['figure'] ?? '') : ''] ?? []));
@@ -2443,35 +2444,56 @@ PROMPT;
      * A physics drawing, in full: the cheap model skips a kind whose schema it
      * has to work out, and draws one it has seen.
      */
-    private const PHYSICS_EXAMPLE = 'A body pulled along a floor, as the writer gives it: {"kind": "physics", "physics": {"scene": "floor", '
-        .'"angle": 0, "angle_label": "", "body_label": "m", "forces": [{"label": "F", "direction": "right", "size": 3}, '
-        .'{"label": "F_tr", "direction": "left", "size": 1.5}, {"label": "mg", "direction": "down", "size": 0}, '
-        .'{"label": "N", "direction": "up", "size": 0}], "lens": "none", "focal": 0, "distance": 0, "height": 0, "rays": false, '
-        .'"show_image": false}, "alt": "…"} with the other kinds\' fields empty. Scenes: "floor" (a body pushed or pulled, '
-        .'friction), "incline" (a body on a slope of "angle" degrees; forces "normal", "along_up", "along_down"), "hanging" '
-        .'(a body on a thread: T up, mg down), "lens", "mirror"; an electric circuit is kind "circuit". Write the force '
-        .'questions about these set-ups – a cart pulled with 20 N against 5 N of friction, a block on a 30° slope, a load on '
-        .'a rope – so each can be drawn; never write on the drawing the value of a force the student must find. A throw – at an '
-        .'angle, horizontally from a height, straight up – is kind "projectile": {"v0": 20, "angle": 30, "h0": 0, "g": 10, '
-        .'"at": 0, "values": false}, the problem\'s exact numbers (angle 0 for a horizontal throw; "at" a second to draw the '
-        .'velocity at, else 0; "values" writes v₀, α, h₀ on it, never what is asked). A graph of coordinate, speed or '
-        .'acceleration against time is kind "motion": {"graph": "v", "points": [{"t": 0, "y": 0}, {"t": 4, "y": 8}, '
-        .'{"t": 10, "y": 8}], "shade_from": 0, "shade_to": 0} – only its corner points, time rising; shade a stretch when '
-        .'the question asks the distance over it. Both are drawn for questions a student solves from them (the highest '
-        .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it). '
-        .'One figure is one throw or one graph: a question comparing two throws has no figure. Each question gives its own '
-        .'numbers in full, never "the body from the previous question" – variants and shuffling reorder them. A simple '
-        .'machine – a lever, pulleys, an inclined plane, a wheel and axle – or a spring is kind "machine": a lever {"type": "lever", "length": 1, "pivot": 0.4, "forces": [{"at": 0, '
-        .'"size": 30, "up": false, "box": false}, {"at": 1, "size": 20, "up": false, "box": false}], "unknown": "F2"} '
-        .'(metres from the left end, forces numbered F1… from the left, arms l1…; "box" for a load hanging on it); pulleys {"type": "pulley", "setup": "fixed" | "movable" | "tackle", '
-        .'"ropes": ropes holding the load (tackle), "load": the weight mg in N, "effort": the pull F in N}; an inclined plane '
-        .'{"type": "incline", "length": l in m, "height": h in m, "load": mg, "effort": F along it}; a wheel and axle '
-        .'{"type": "wheel", "radius": R of the wheel in m, "axle": r in m, "load": mg on the axle, "effort": F on the wheel} (the gain in force; forces on a body on a '
-        .'slope are kind "physics", scene "incline"; a pulley is always kind "machine", never scene "hanging"); a spring {"type": "spring", "k": N/m, '
-        .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds ("eta" the efficiency): the '
-        .'drawing writes "?" for it and works it out, so give the other numbers exactly as the problem does; "none" when '
-        .'nothing is found. Loads are in N; "mass": true when the problem gives the load as a mass: '
-        .'then "load" and each "box" size are that mass in kg, with its "g"; "efficiency" in % (100 ideal).';
+    /**
+     * The physics drawings, each in full: the cheap model skips a kind whose
+     * schema it has to work out, and draws one it has seen. A test is told
+     * only of the kinds its topic is offered (FigureIntent "kinds").
+     */
+    private const PHYSICS_EXAMPLES = [
+        'physics' => 'A body pulled along a floor, as the writer gives it: {"kind": "physics", "physics": {"scene": "floor", '
+            .'"angle": 0, "angle_label": "", "body_label": "m", "forces": [{"label": "F", "direction": "right", "size": 3}, '
+            .'{"label": "F_tr", "direction": "left", "size": 1.5}, {"label": "mg", "direction": "down", "size": 0}, '
+            .'{"label": "N", "direction": "up", "size": 0}], "lens": "none", "focal": 0, "distance": 0, "height": 0, "rays": false, '
+            .'"show_image": false}, "alt": "…"} with the other kinds\' fields empty. Scenes: "floor" (a body pushed or pulled, '
+            .'friction), "incline" (a body on a slope of "angle" degrees; forces "normal", "along_up", "along_down"), "hanging" '
+            .'(a body on a thread: T up, mg down), "lens", "mirror". Write the force questions about these set-ups – a cart '
+            .'pulled with 20 N against 5 N of friction, a block on a 30° slope, a load on a rope – so each can be drawn; never '
+            .'write on the drawing the value of a force the student must find.',
+        'circuit' => 'An electric circuit is kind "circuit".',
+        'projectile' => 'A throw – at an angle, horizontally from a height, straight up – is kind "projectile": {"v0": 20, '
+            .'"angle": 30, "h0": 0, "g": 10, "at": 0, "values": false}, the problem\'s exact numbers (angle 0 for a horizontal '
+            .'throw; "at" a second to draw the velocity at, else 0; "values" writes v₀, α, h₀ on it, never what is asked); '
+            .'for the highest point, the range, the flight time. One figure is one throw: a question comparing two has none.',
+        'motion' => 'A graph of coordinate, speed or acceleration against time is kind "motion": {"graph": "v", "points": '
+            .'[{"t": 0, "y": 0}, {"t": 4, "y": 8}, {"t": 10, "y": 8}], "shade_from": 0, "shade_to": 0} – only its corner '
+            .'points, time rising; shade a stretch when the question asks the distance over it; for a speed or acceleration '
+            .'read off the graph, a distance as the area under it.',
+        'machine' => 'A simple machine – a lever, pulleys, an inclined plane, a wheel and axle – or a spring is kind '
+            .'"machine": a lever {"type": "lever", "length": 1, "pivot": 0.4, "forces": [{"at": 0, "size": 30, "up": false, '
+            .'"box": false}, {"at": 1, "size": 20, "up": false, "box": false}], "unknown": "F2"} (metres from the left end, '
+            .'forces numbered F1… from the left, arms l1…; "box" for a load hanging on it); pulleys {"type": "pulley", '
+            .'"setup": "fixed" | "movable" | "tackle", "ropes": ropes holding the load (tackle), "load": the weight mg in N, '
+            .'"effort": the pull F in N}; an inclined plane {"type": "incline", "length": l in m, "height": h in m, "load": '
+            .'mg, "effort": F along it}; a wheel and axle {"type": "wheel", "radius": R of the wheel in m, "axle": r in m, '
+            .'"load": mg on the axle, "effort": F on the wheel} (the gain in force; forces on a body on a slope are kind '
+            .'"physics", scene "incline"; a pulley is always kind "machine", never scene "hanging"); a spring {"type": '
+            .'"spring", "k": N/m, "force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds '
+            .'("eta" the efficiency): the drawing writes "?" for it and works it out, so give the other numbers exactly as '
+            .'the problem does; "none" when nothing is found. Loads are in N; "mass": true when the problem gives the load '
+            .'as a mass: then "load" and each "box" size are that mass in kg, with its "g"; "efficiency" in % (100 ideal).',
+    ];
+
+    /** Said with any physics drawing. */
+    private const PHYSICS_RULE = 'Each question gives its own numbers in full, never "the body from the previous question" – '
+        .'variants and shuffling reorder them.';
+
+    /** The physics drawings a test is offered, in full, and the rule for all of them. */
+    private static function physicsExample(array $kinds): string
+    {
+        $parts = array_values(array_intersect_key(self::PHYSICS_EXAMPLES, array_flip($kinds)));
+
+        return implode(' ', [...$parts, self::PHYSICS_RULE]);
+    }
 
     /**
      * How many questions should show their figure, said plainly: a cheap
@@ -2503,7 +2525,7 @@ PROMPT;
             return "A FEW FIGURES FIT: this is {$topic}. Up to {$target} of the {$total} questions{$which} may show {$shows}; "
                 .'the rest are plain text. Never a chart or graph for a shaded part of a whole. The figure shows the givens, never the answer.';
         }
-        $after = $intent['kind'] === 'physics' ? ' '.self::PHYSICS_EXAMPLE : '';
+        $after = $intent['kind'] === 'physics' ? ' '.self::physicsExample($intent['kinds'] ?? self::TOPIC_KINDS['physics']) : '';
 
         return "FIGURES ARE EXPECTED: this is {$topic}. Like a real textbook test, about {$target} of the {$total} questions{$which} "
             ."show their figure: {$shows}, and the prompt refers to it{$example}. Not more than that: questions on definitions, facts, "

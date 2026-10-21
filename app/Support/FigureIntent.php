@@ -96,6 +96,54 @@ final class FigureIntent
      */
     public static function for(?string $subject, ?string $topic, ?string $instructions = null, mixed $grade = null, ?string $exam = null): array
     {
+        $intent = self::topical($subject, $topic, $instructions, $grade, $exam);
+        if ($intent['kind'] === 'physics') {
+            $intent['kinds'] = self::physicsKinds(self::fold(trim(($topic ?? '').' '.($instructions ?? ''))));
+        }
+
+        return $intent;
+    }
+
+    /**
+     * The physics drawings that fit a topic: a kinematics test gets the throw
+     * and the motion graphs, a machines test the lever and pulleys, and so
+     * on — the provider takes only so much schema at once. A topic naming
+     * none gets the everyday ones.
+     *
+     * @return list<string>
+     */
+    public static function physicsKinds(string $about): array
+    {
+        $kinds = [];
+        foreach (self::PHYSICS_TOPICS as $re => $add) {
+            if (preg_match($re, $about)) {
+                array_push($kinds, ...$add);
+            }
+        }
+
+        return array_values(array_unique($kinds ?: self::PHYSICS_EVERYDAY));
+    }
+
+    /** What a physics test with no named topic is offered. */
+    private const PHYSICS_EVERYDAY = ['physics', 'circuit', 'projectile', 'motion', 'machine'];
+
+    /** Folded stems of each physics topic, and the drawings it is offered. */
+    private const PHYSICS_TOPICS = [
+        '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\bsurtunme|\bagirliq|\bdinamika|\bсил[аыу]\b|ньютон|наклонн|трени|динамик|\bforce|\bnewton|\bfriction|\bdynamics/u' => ['physics'],
+        '/(*UCP)\bkinemati|\batil(an|mis|ir|dig)|\bucus|\btecil|\byerdeyism|\bhereket|\bsuret|\bserbest dusme|кинемат|брош|брос|пол[её]т|ускорен|перемещени|движени|скорост|свободн\w* паден|\bkinematic|\bprojectile|\bthrown|\bacceleration|\bvelocity|\bmotion|\bfree fall/u' => ['projectile', 'motion'],
+        '/(*UCP)\bling\b|\blingi|\bquvve qolu|\bblok|\bpolispast|\bmexanizm|\bcarx|\bmoment|\byay(in|i|a|da|lar)?\b|\bhuk\b|\belastik|рычаг|\bблок|полиспаст|механизм|ворот|пружин|\bгук|упруг|\blever|\bpulley|\bmachine|\bwheel and axle|\bspring|\bhooke|\belastic/u' => ['machine'],
+        '/(*UCP)\belektrik|\bdovre|\bcereyan|\bgerginlik|\bmuqavimet|\bom qanun|\bampermetr|\bvoltmetr|\bэлектр|\bцеп[иь]|\bток|напряжени|сопротивлен|\bом[аеу]?\b|\belectric|\bcircuit|\bcurrent|\bvoltage|\bresist/u' => ['circuit'],
+        '/(*UCP)\blinza|\bguzgu|\bisig|\bsinma|\bprizma|\boptik|\bлинз|зеркал|\bсвет|преломлени|призм|оптик|\blens|\bmirror|\blight\b|\brefract|\bprism|\boptic/u' => ['physics'],
+    ];
+
+    /**
+     * What kind of figures the test is about and the share of its questions
+     * that should show one, before a physics topic's own drawings are named.
+     *
+     * @return array{kind: string, share: float}
+     */
+    private static function topical(?string $subject, ?string $topic, ?string $instructions = null, mixed $grade = null, ?string $exam = null): array
+    {
         $about = self::fold(trim(($topic ?? '').' '.($instructions ?? '')));
         if (preg_match(self::REFUSED, $about)) {
             return self::NONE;
