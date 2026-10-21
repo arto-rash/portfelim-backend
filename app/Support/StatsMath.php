@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\ExamRequestInterpreter;
+
 /**
  * The numbers behind a statistics figure, the way the Azerbaijani grade-11
  * book works them out, mirroring frontend lib/figures/statsMath.ts so the
@@ -218,7 +220,7 @@ final class StatsMath
      */
     public static function asked(string $prompt): ?string
     {
-        $found = self::named(\App\Services\ExamRequestInterpreter::fold(strip_tags($prompt)));
+        $found = self::named(ExamRequestInterpreter::fold(strip_tags($prompt)));
         // "Kvartillərarası" names the quartiles too; the median sits inside a box question's other words.
         if (in_array('iqr', $found, true)) {
             $found = array_diff($found, ['q1', 'q3']);
@@ -340,7 +342,7 @@ final class StatsMath
      */
     public static function comparesDisplays(string $prompt): bool
     {
-        $t = \App\Services\ExamRequestInterpreter::fold(strip_tags($prompt));
+        $t = ExamRequestInterpreter::fold(strip_tags($prompt));
 
         return preg_match('/\\b(iki|uc|bir nece|two|three|два|две|три|несколько)\\s+(\\w+\\s+)?(histoqram|eyri|paylanma|qrafik|diaqram|histogram|curve|distribution|graph|chart|гистограмм|крив|распределен|график|диаграмм)|\\ba ve b (histoqram|eyri|paylanma|qrafik)|\\b(histoqram|eyri|paylanma|qrafik)\\w* a ve b\\b|\\bhistograms? a and b\\b|\\bcurves? a and b\\b/u', $t) === 1;
     }
@@ -412,7 +414,7 @@ final class StatsMath
         if (count($parts) >= 3) {
             $values = [];
             for ($i = 0; $i < count($parts); $i += 2) {
-                $names = self::named(\App\Services\ExamRequestInterpreter::fold($parts[$i]));
+                $names = self::named(ExamRequestInterpreter::fold($parts[$i]));
                 $v = count($names) === 1 ? self::valueOf($data, $names[0]) : null;
                 if ($v === null) {
                     $values = null;
@@ -438,7 +440,7 @@ final class StatsMath
             }
         }
 
-        $folded = \App\Services\ExamRequestInterpreter::fold($raw);
+        $folded = ExamRequestInterpreter::fold($raw);
 
         // Which way it leans.
         $claim = match (true) {
@@ -456,7 +458,7 @@ final class StatsMath
         // Measures with their numbers, clause by clause.
         $verdict = null;
         foreach (preg_split('/[;,]\\s+|\\s+(?:və|isə|amma|lakin|и|а|and|but)\\s+/u', $raw) ?: [] as $clause) {
-            $f = \App\Services\ExamRequestInterpreter::fold($clause);
+            $f = ExamRequestInterpreter::fold($clause);
             $names = self::named($f, true);
             if (in_array('iqr', $names, true)) {
                 $names = array_values(array_diff($names, ['q1', 'q3']));

@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\ExamRequestInterpreter;
+
 /**
  * The diagram library's catalogue (exported from the frontend's
  * lib/figures/diagrams.ts to resources/data/diagrams.json): the drawings,
@@ -83,7 +85,7 @@ final class Diagrams
                 foreach ($names as $name) {
                     // A name's most telling word, cut to its stem (at least 4 letters): "Sol mədəcik" → "medec";
                     // words like "main", "left", "outer" name nothing on their own.
-                    $ws = array_filter(preg_split('/[\s(),\-–]+/u', \App\Services\ExamRequestInterpreter::fold($name)), fn ($w) => mb_strlen($w) >= 5 && ! preg_match(self::GENERIC, $w));
+                    $ws = array_filter(preg_split('/[\s(),\-–]+/u', ExamRequestInterpreter::fold($name)), fn ($w) => mb_strlen($w) >= 5 && ! preg_match(self::GENERIC, $w));
                     usort($ws, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
                     if ($ws !== []) {
                         $w = $ws[0];

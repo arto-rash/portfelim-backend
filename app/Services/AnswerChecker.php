@@ -586,6 +586,8 @@ class AnswerChecker
         if (($throw = Kinematics::throwOf($figure, $prompt)) !== null && ($asked = Kinematics::asked($prompt)) !== null) {
             $q['figure'] = Kinematics::hideAnswer($figure, $asked);
             $value = Kinematics::value($throw, $asked);
+        } elseif (($read = Kinematics::graphValue($figure, $prompt)) !== null) {
+            $value = $read;
         } elseif (Kinematics::asksDistance($prompt) && ($d = Kinematics::shadedDistance($figure)) !== null) {
             $value = abs($d);
         }

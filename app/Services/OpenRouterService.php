@@ -2435,7 +2435,9 @@ PROMPT;
         .'acceleration against time is kind "motion": {"graph": "v", "points": [{"t": 0, "y": 0}, {"t": 4, "y": 8}, '
         .'{"t": 10, "y": 8}], "shade_from": 0, "shade_to": 0} – only its corner points, time rising; shade a stretch when '
         .'the question asks the distance over it. Both are drawn for questions a student solves from them (the highest '
-        .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it).';
+        .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it). '
+        .'One figure is one throw or one graph: a question comparing two throws has no figure. Each question gives its own '
+        .'numbers in full, never "the body from the previous question" – variants and shuffling reorder them.';
 
     /**
      * How many questions should show their figure, said plainly: a cheap

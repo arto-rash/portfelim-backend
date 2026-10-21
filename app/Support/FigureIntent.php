@@ -29,9 +29,9 @@ final class FigureIntent
         'graphs' => '/(*UCP)qrafik|\bfunksiya|\bparabola|\bhiperbola|\bkvadratik funksiya|\bxetti funksiya|\btorem.*(qrafik|toxunan)|\binteqral.*sahe'
             .'|график|функци|парабол|гипербол'
             .'|\bgraph|\bfunction|\bparabola|\bhyperbola|\bslope|\bplot/u',
-        'physics' => '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\belektrik dovre|\bdovre|\bmuqavimet|\blinza|\bguzgu|\bsurtunme|\bmexaniki hereket|\bsuret qrafik|\bomks|\bkondensator|\bseri birles|\bparalel birles|\bisig|\bsinma'
-            .'|\bсил[аыу]\b|ньютон|наклонн|электрическ(ая|ой) цеп|\bцеп[иь]|сопротивлен|\bлинз|зеркал|рычаг|трени|конденсатор'
-            .'|\bforce|\bnewton|\binclin|\bcircuit|\bresist|\blens|\bmirror|\blever|\bfriction|\bfree.body/u',
+        'physics' => '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\belektrik dovre|\bdovre|\bmuqavimet|\blinza|\bguzgu|\bsurtunme|\bmexaniki hereket|\bsuret qrafik|\bomks|\bkondensator|\bseri birles|\bparalel birles|\bisig|\bsinma|\bkinemati|\batil(an|mis|ir|dig)|\bucus|\btecil|\byerdeyism|\bhereket qrafik|\bserbest dusme'
+            .'|\bсил[аыу]\b|ньютон|наклонн|электрическ(ая|ой) цеп|\bцеп[иь]|сопротивлен|\bлинз|зеркал|рычаг|трени|конденсатор|кинемат|брош|брос|пол[её]т|ускорен|перемещени|свободн\w* паден'
+            .'|\bforce|\bnewton|\binclin|\bcircuit|\bresist|\blens|\bmirror|\blever|\bfriction|\bfree.body|\bkinematic|\bprojectile|\bthrown|\bacceleration|\bvelocity|\bdisplacement|\bfree fall/u',
         // Data and its measures, data displays, distributions: the stats figures.
         // "Median" alone is statistics; a triangle's median is geometry by "bucaq".
         'statistics' => '/(*UCP)\bstatistik|\bededi orta|\borta qiymet|\bmedian|\bmoda(si|ni|sini)?\b|\bkvartil|\bhistoqram|\bqutu.?qulp|\byarpaq.?govde|\bdairevi diaqram|\bsepelenme|\bpaylanma|\bstandart meyl|\bdispersiya|\btezlik|\bvariasiya sira|\bbinom|\bpuasson|\bstyudent|\bxi.?kvadrat|\bkritik qiymet|\beksponensial|\behtimal paylanma|\briyazi gozlenti|\bhendesi paylanma'
@@ -139,6 +139,10 @@ final class FigureIntent
             if ($n > $hits) {
                 [$best, $hits] = [$kind, $n];
             }
+        }
+        // Graphs in physics are motion graphs, drawn with the physics figures (kind "motion").
+        if ($area === 'physics' && $best === 'graphs') {
+            $best = 'physics';
         }
         if ($best !== null) {
             return ['kind' => $best, 'share' => self::SHARE[$best]];

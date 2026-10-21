@@ -592,6 +592,7 @@ final class MusicMath
             if ($n === null) {
                 return null;
             }
+
             // On a stave the spelling counts; a key or a fret is the same sound either way.
             return $exact ? $n === [$ps[0]['step'], $ps[0]['alter']]
                 : ((self::SEMITONE[$n[0]] + $n[1] + 12) % 12) === self::midi($ps[0]) % 12;

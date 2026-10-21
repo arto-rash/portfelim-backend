@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Services\ExamRequestInterpreter;
+
 /**
  * Venn diagrams (frontend lib/figures/venn.ts): the parts of two or three
  * sets, their names in words, and an answer written into them — read for
@@ -110,12 +112,12 @@ final class VennMath
         if (($figure['kind'] ?? null) !== 'venn') {
             return null;
         }
-        $f = \App\Services\ExamRequestInterpreter::fold(strip_tags($prompt));
+        $f = ExamRequestInterpreter::fold(strip_tags($prompt));
         $sets = $figure['sets'] ?? [];
         // The sets the question names, as region letters ("a", "b", "c").
         $named = [];
         foreach ($sets as $k => $name) {
-            $w = \App\Services\ExamRequestInterpreter::fold((string) $name);
+            $w = ExamRequestInterpreter::fold((string) $name);
             // A name by its first letters, so "futbol" finds "futbolu", "futbol oynayanlar".
             $stem = mb_substr($w, 0, max(3, mb_strlen($w) - 2));
             if ($w !== '' && mb_strlen($stem) >= 2 && preg_match('/(?<!\p{L})'.preg_quote($stem, '/').'/u', $f)) {

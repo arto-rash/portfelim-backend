@@ -22,12 +22,13 @@ final class Kinematics
     /** What a throw question asks, by the words the books use (az, ru, en). */
     private const ASKED = [
         'height' => '/maksimal\s+hündürl|ən\s+(?:böyük|yüksək)\s+(?:hündürl|nöqt)|qalxma\s+hündürl|qalx(?:a|dığı)\s+(?:ən|maksimal)|максимальн\w*\s+высот|наибольш\w*\s+высот|высот\w*\s+подъ[её]м|max(?:imum)?\s+height|highest\s+point/iu',
-        'range' => '/uçuş\s+(?:uzaqlığ|məsafə)|üfüqi\s+(?:məsafə|uzaqlıq)|nə\s+qədər\s+uzağa|дальност|по\s+горизонтали\s+пролет|\brange\b|horizontal\s+distance|how\s+far/iu',
+        'range' => '/uçuş\s+(?:uzaqlığ|məsafə)|üfüqi\s+(?:\S+\s+){0,3}(?:məsafə|uzaqlıq)|nə\s+qədər\s+uzağa|дальност|по\s+горизонтали\s+пролет|\brange\b|horizontal\s+distance|how\s+far/iu',
+        'landing_speed' => '/(?:yerə|torpağa)\s+düş(?:mə|düyü)\s+an\w*\s+(?:\S+\s+){0,2}sürət|скорост\w*\s+(?:\S+\s+){0,3}(?:в\s+момент\s+)?(?:падени|приземлени)|(?:speed|velocity)\s+(?:\S+\s+){0,3}(?:land|hits?\s+the\s+ground)/iu',
         'time' => '/uçuş\s+(?:müddət|vaxt)|havada\s+(?:nə\s+qədər|neçə)|neçə\s+saniyə(?:\s+\S+){0,3}\s+(?:yerə|torpağa)\s+düş|время\s+пол[её]т|сколько\s+времени|time\s+of\s+flight|how\s+long/iu',
     ];
 
     /** What the drawing calls each asked quantity: a label that replaces its written value. */
-    private const LABEL = ['height' => 'H', 'range' => 'L'];
+    private const LABEL = ['height' => 'H', 'range' => 'L', 'landing_speed' => 'v'];
 
     /**
      * A throw's numbers, kept in range as the drawing keeps them.
@@ -171,6 +172,105 @@ final class Kinematics
         $pts = self::points($figure);
 
         return self::area($pts, max(0, (float) $figure['shade'][0]), min(end($pts)[0], (float) $figure['shade'][1]));
+    }
+
+    /** What a question asks of a motion graph, by the words the books use. */
+    private const GRAPH_ASKED = [
+        'change' => '/sürət\w*\s+dəyiş|изменени\w*\s+скорост|change\s+(?:in|of)\s+(?:speed|velocity)/iu',
+        'acceleration' => '/təcil|ускорени|acceleration/iu',
+        'distance' => '/\byol\w*|məsafə|путь|пройденн|расстояни|distance/iu',
+        'displacement' => '/yerdəyişmə|перемещени|displacement/iu',
+        'speed' => '/sürət|скорост|speed|velocity/iu',
+    ];
+
+    /**
+     * The time span a question names: "ilk 4 saniyə", "0 s-dən 2 s-yə",
+     * "2–6 s", "first 4 s". Null when it names none.
+     *
+     * @return array{0: float, 1: float}|null
+     */
+    public static function span(string $prompt): ?array
+    {
+        $t = str_replace(['$', '\\text{', '\\mathrm{', '}', '{', ','], ['', '', '', '', '', '.'], $prompt);
+        $unit = '\s*(?:s\b|san\w*|с\b|сек\w*|seconds?)';
+        if (preg_match('/(?:ilk|İlk|первы\w+|first)\s+(\d+(?:\.\d+)?)'.$unit.'/iu', $t, $m)) {
+            return [0.0, (float) $m[1]];
+        }
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(?:'.$unit.')?\s*[–—-]\s*(\d+(?:\.\d+)?)'.$unit.'/iu', $t, $m)
+            || preg_match('/(\d+(?:\.\d+)?)'.$unit.'\S{0,6}\s+(?:\S+\s+){0,2}?(\d+(?:\.\d+)?)'.$unit.'/iu', $t, $m)) {
+            return (float) $m[2] > (float) $m[1] ? [(float) $m[1], (float) $m[2]] : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * The number a motion-graph question asks, read off its graph over the
+     * span it names: a speed off an s–t graph, an acceleration, distance or
+     * displacement off a v–t graph, a change of speed off an a–t graph (no
+     * span named: the whole graph). Null when the question asks none of
+     * these, or the answer is
+     * not one number (a speed over pieces of different slopes).
+     */
+    public static function graphValue(array $figure, string $prompt): ?float
+    {
+        if (($figure['kind'] ?? null) !== 'motion') {
+            return null;
+        }
+        $graph = in_array($figure['graph'] ?? null, ['s', 'a'], true) ? $figure['graph'] : 'v';
+        $pts = self::points($figure);
+        // No span named: the whole graph.
+        [$a, $b] = self::span($prompt) ?? [$pts[0][0], end($pts)[0]];
+        if ($a < $pts[0][0] - 1e-9 || $b > end($pts)[0] + 1e-9) {
+            return null;
+        }
+        $asked = null;
+        foreach (self::GRAPH_ASKED as $name => $re) {
+            if (preg_match($re, $prompt)) {
+                $asked = $name;
+                break;
+            }
+        }
+        // The slope over the span, when the span lies on one straight piece.
+        $slope = function () use ($pts, $a, $b): ?float {
+            foreach (array_column($pts, 0) as $t) {
+                if ($t > $a + 1e-9 && $t < $b - 1e-9) {
+                    return null;
+                }
+            }
+
+            return (self::valueAt($pts, $b) - self::valueAt($pts, $a)) / ($b - $a);
+        };
+
+        return match ([$graph, $asked]) {
+            ['s', 'speed'] => ($k = $slope()) !== null ? abs($k) : null,
+            ['v', 'acceleration'] => $slope(),
+            ['v', 'displacement'] => self::area($pts, $a, $b),
+            // The path: the area with the speed's sign ignored, so a body that turns back counts both ways.
+            ['v', 'distance'] => self::path($pts, $a, $b),
+            ['a', 'change'] => self::area($pts, $a, $b),
+            default => null,
+        };
+    }
+
+    /** The distance gone between two times on a v–t graph: the area of |v|. */
+    private static function path(array $pts, float $from, float $to): float
+    {
+        $cuts = [$from, ...array_values(array_filter(array_column($pts, 0), fn ($t) => $t > $from && $t < $to)), $to];
+        $sum = 0.0;
+        for ($i = 1; $i < count($cuts); $i++) {
+            [$t0, $t1] = [$cuts[$i - 1], $cuts[$i]];
+            [$v0, $v1] = [self::valueAt($pts, $t0), self::valueAt($pts, $t1)];
+            if ($v0 * $v1 >= 0) {
+                $sum += abs($v0 + $v1) / 2 * ($t1 - $t0);
+            } else {
+                // Through zero: two triangles.
+                $tz = $t0 + ($t1 - $t0) * abs($v0) / (abs($v0) + abs($v1));
+                $sum += abs($v0) / 2 * ($tz - $t0) + abs($v1) / 2 * ($t1 - $tz);
+            }
+        }
+
+        return $sum;
     }
 
     /** Whether a question asks the distance travelled (the shaded area). */

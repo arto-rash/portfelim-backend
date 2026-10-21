@@ -568,7 +568,7 @@ final class ChemMath
             return null;
         }
         $num = fn ($x) => (float) str_replace(',', '.', $x[1]);
-        $word = fn ($x) => \App\Services\ExamRequestInterpreter::fold(mb_strtolower($x[2]));
+        $word = fn ($x) => ExamRequestInterpreter::fold(mb_strtolower($x[2]));
         foreach ([0, 1] as $i) {
             $other = $m[1 - $i];
             $w = $word($m[$i]);
