@@ -5,7 +5,8 @@ namespace App\Support;
 /**
  * The numbers a simple-machine figure stands for, worked out the way the
  * frontend draws it (lib/figures/machine.ts): a lever balanced about its
- * pivot (F₁l₁ = F₂l₂), ideal pulleys (F = P / ropes), a spring (F = kx).
+ * pivot (F₁l₁ = F₂l₂), ideal pulleys (F = P / ropes), an inclined plane
+ * (F = P·h / l) — and a spring (F = kx), which the same figure draws.
  * The figure's `unknown` is what the student finds; AnswerChecker checks the
  * key against it and the answer reviewer is given the rest in words.
  */
@@ -15,7 +16,7 @@ final class Machines
 
     public const ROPES = [2, 6];
 
-    public const UNKNOWNS = ['F1', 'F2', 'F3', 'F4', 'l1', 'l2', 'l3', 'l4', 'effort', 'load', 'k', 'x', 'force'];
+    public const UNKNOWNS = ['F1', 'F2', 'F3', 'F4', 'l1', 'l2', 'l3', 'l4', 'effort', 'load', 'h', 'l', 'k', 'x', 'force'];
 
     /**
      * The machine's numbers with its unknown worked out, and that unknown's
@@ -40,6 +41,17 @@ final class Machines
             return ['machine' => 'pulley', 'setup' => $setup, 'ropes' => $ropes, 'load' => $load, 'effort' => $effort,
                 'value' => match ($unknown) {
                     'effort' => $effort, 'load' => $load, default => null
+                }];
+        }
+        if ($machine === 'incline') {
+            $length = (float) ($f['length'] ?? 2);
+            $height = min((float) ($f['height'] ?? 0.5), $length * 0.95);
+            $load = (float) ($f['load'] ?? 100);
+            $effort = $load * $height / $length;
+
+            return ['machine' => 'incline', 'length' => $length, 'height' => $height, 'load' => $load, 'effort' => $effort,
+                'value' => match ($unknown) {
+                    'effort' => $effort, 'load' => $load, 'h' => $height, 'l' => $length, default => null
                 }];
         }
         if ($machine === 'spring') {
@@ -95,7 +107,7 @@ final class Machines
     /** Whether the unknown is a length (an arm, a stretch), which an answer may give in centimetres. */
     public static function isLength(array $figure): bool
     {
-        return preg_match('/^(l[1-4]|x)$/', (string) ($figure['unknown'] ?? '')) === 1;
+        return preg_match('/^(l[1-4]?|x|h)$/', (string) ($figure['unknown'] ?? '')) === 1;
     }
 
     /**
@@ -111,6 +123,12 @@ final class Machines
 
         return match ($f['machine']) {
             'pulley' => [$u === 'load' ? [$f['effort'], false] : [$f['load'], false]],
+            'incline' => array_values(array_filter([
+                $u !== 'load' ? [$f['load'], false] : null,
+                in_array($u, ['load', 'h', 'l'], true) ? [$f['effort'], false] : null,
+                $u !== 'h' ? [$f['height'], true] : null,
+                $u !== 'l' ? [$f['length'], true] : null,
+            ])),
             'spring' => array_values(array_filter([
                 $u !== 'k' ? [$f['k'], false] : null,
                 $u !== 'force' ? [$f['force'], false] : null,
@@ -155,6 +173,7 @@ final class Machines
 
         return match ($f['machine']) {
             'pulley' => 'Ideal pulleys ('.$f['setup'].', '.$f['ropes'].' rope(s) holding the load): load P = '.$n($f['load']).' N, pull F = '.$n($f['effort']).' N.'.$asked,
+            'incline' => "An ideal inclined plane {$n($f['length'])} m long and {$n($f['height'])} m high: a load P = {$n($f['load'])} N pulled up along it by F = {$n($f['effort'])} N.".$asked,
             'spring' => "A spring with k = {$n($f['k'])} N/m stretched by F = {$n($f['force'])} N: x = {$n($f['x'])} m (".$n($f['x'] * 100).' cm).'.$asked,
             default => "A balanced lever {$n($f['length'])} m long, pivot {$n($f['pivot'])} m from the left end; forces from the left: "
                 .implode('; ', array_map(fn ($g, $i) => 'F'.($i + 1)." = {$n($g['size'])} N ".($g['up'] ? 'up' : 'down')." at {$n($g['at'])} m, arm l".($i + 1)." = {$n($g['arm'])} m", $f['forces'], array_keys($f['forces']))).'.'.$asked,

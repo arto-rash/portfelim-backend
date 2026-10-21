@@ -711,7 +711,8 @@ final class FigureSpec
 
     /**
      * A simple machine (frontend lib/figures/machine.ts): a lever with up to
-     * four forces, pulleys, or a spring, and what the student finds. A given
+     * four forces, pulleys, an inclined plane — or a spring — and what the
+     * student finds. A given
      * the drawing does not keep is turned into one it does: a pulley's pull
      * into its load, a spring's stretch into its k or force.
      *
@@ -736,6 +737,25 @@ final class FigureSpec
             $unknown = in_array($unknown, ['effort', 'load'], true) ? $unknown : null;
 
             return ['machine' => 'pulley', 'setup' => $setup] + ($ropes !== null ? ['ropes' => $ropes] : []) + ['load' => $load]
+                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+        }
+
+        if ($machine === 'incline') {
+            [$l, $h, $load, $effort] = [$pos($f['length'] ?? null), $pos($f['height'] ?? null), $pos($f['load'] ?? null), $pos($f['effort'] ?? null)];
+            $unknown = in_array($unknown, ['effort', 'load', 'h', 'l'], true) ? $unknown : null;
+            // What is found comes from the pull the problem gives: F·l = P·h.
+            if ($unknown === 'load' && $l && $h && $effort) {
+                $load = $effort * $l / $h;
+            } elseif ($unknown === 'h' && $l && $load && $effort) {
+                $h = $effort * $l / $load;
+            } elseif ($unknown === 'l' && $h && $load && $effort) {
+                $l = $load * $h / $effort;
+            }
+            if (! $l || ! $h || ! $load || $h >= $l || $l > 100) {
+                return null;
+            }
+
+            return ['machine' => 'incline', 'length' => round($l, 4), 'height' => round($h, 4), 'load' => round($load, 4)]
                 + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
         }
 

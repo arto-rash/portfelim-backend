@@ -71,6 +71,19 @@ class MachinesTest extends TestCase
         $this->assertSame('45 N', $checker->checkMachine($other, $note)['answer']);
     }
 
+    public function test_an_inclined_plane(): void
+    {
+        $up = FigureSpec::clean(['kind' => 'machine', 'machine' => 'incline', 'length' => 2, 'height' => 0.5, 'load' => 100, 'unknown' => 'effort']);
+        $this->assertEqualsWithDelta(25, Machines::value($up), 1e-9);
+        // The height to find comes from the pull the problem gives: 25 N up a 2 m slope lifts 100 N by 0.5 m.
+        $h = FigureSpec::clean(['kind' => 'machine', 'machine' => 'incline', 'length' => 2, 'height' => 1, 'load' => 100, 'effort' => 25, 'unknown' => 'h']);
+        $this->assertEqualsWithDelta(0.5, Machines::value($h), 1e-9);
+        $this->assertEquals($up, OpenRouterService::figureFrom(OpenRouterService::figureForModel($up)));
+        $q = ['type' => 'mcq', 'prompt' => 'Uzunluğu 2 m, hündürlüyü 0,5 m olan maili müstəvi ilə 100 N çəkisi olan yük qaldırılır. Lazım olan F qüvvəsini tapın.',
+            'options' => ['50 N', '25 N', '200 N', '400 N'], 'answer' => '50 N', 'figure' => $up];
+        $this->assertSame('25 N', app(AnswerChecker::class)->checkMachine($q, $note)['answer']);
+    }
+
     public function test_the_reviewer_is_told_the_machine(): void
     {
         $this->assertStringContainsString('F2 = 20', Machines::describe($this->lever()));
