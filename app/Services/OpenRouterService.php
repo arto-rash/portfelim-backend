@@ -2548,7 +2548,8 @@ PROMPT;
             .'"unknown": "deviation"}; an object before one or two thin lenses {"setup": "lenses", "lenses": [{"x": 0, '
             .'"f": 10}], "object_x": -30, "object_h": 4, "unknown": "image"} (cm along the axis, f negative for a '
             .'diverging lens; "image" is the last image\'s distance from the last lens, the answer). A plane mirror or '
-            .'one lens\'s rays alone are kind "physics", scene "lens" or "mirror".',
+            .'one lens\'s rays alone are kind "physics", scene "lens" or "mirror". White light split into colours by a prism '
+            .'(dispersion) is not drawn: such a question has no figure.',
     ];
 
     /** Said with any physics drawing. */
