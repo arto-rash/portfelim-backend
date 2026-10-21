@@ -512,10 +512,10 @@ class OpenRouterService
                 'properties' => [
                     'setup' => ['type' => 'string', 'enum' => ['none', 'float', 'hang', 'cylinder']],
                     'rho' => ['type' => 'number'], 'liquid' => ['type' => 'number'], 'volume' => ['type' => 'number'],
-                    'p1' => ['type' => 'number'], 'v1' => ['type' => 'number'],
+                    'p1' => ['type' => 'number'], 'p2' => ['type' => 'number'], 'v1' => ['type' => 'number'], 'v2' => ['type' => 'number'],
                     'unknown' => ['type' => 'string', 'enum' => ['none', ...Buoyancy::UNKNOWNS]], 'values' => ['type' => 'boolean'],
                 ],
-                'required' => ['setup', 'rho', 'liquid', 'volume', 'p1', 'v1', 'unknown', 'values'],
+                'required' => ['setup', 'rho', 'liquid', 'volume', 'p1', 'p2', 'v1', 'v2', 'unknown', 'values'],
             ],
             // A gas changing state (lib/figures/gas.ts): kPa, L, K.
             'gas' => [
@@ -2545,8 +2545,10 @@ PROMPT;
         $kinds = $topical;
         foreach (array_merge($spec['write_items'] ?? [], $spec['other_items'] ?? []) as $item) {
             $planned = is_array($item) ? ($item['figure'] ?? '') : '';
-            // An item planned with the topic's own figure gets the topic's drawings, not every one of that subject.
-            array_push($kinds, ...($planned === ($spec['figure_intent']['kind'] ?? null) && isset($spec['figure_intent']['kinds']) ? $topical : (self::TOPIC_KINDS[$planned] ?? [])));
+            // An item planned with the topic's own figure — or, in physics, a graph — gets the topic's drawings,
+            // not every one of that subject (nor a plain function graph for a gas's p–V).
+            $own = $planned === ($spec['figure_intent']['kind'] ?? null) || (($spec['figure_intent']['kind'] ?? null) === 'physics' && $planned === 'graphs');
+            array_push($kinds, ...($own && isset($spec['figure_intent']['kinds']) ? $topical : (self::TOPIC_KINDS[$planned] ?? [])));
         }
         foreach ($questions as $q) {
             foreach ([$q['figure'] ?? null, $q['figure_before'] ?? null, $q['answer_figure'] ?? null, ...(array) ($q['option_figures'] ?? []), ...(array) ($q['figures'] ?? [])] as $f) {
@@ -2670,8 +2672,9 @@ PROMPT;
         'buoyancy' => 'Archimedes\' force is kind "buoyancy": a body floating {"setup": "float", "rho": 600, "liquid": 1000, '
             .'"volume": 200, "unknown": "FA"} (kg/m³, cm³; it floats with ρ/ρ_liquid of it under the surface); a body on a '
             .'dynamometer in air and in a liquid {"setup": "hang", "p1": 5.4, "volume": 200, "liquid": 1000, "unknown": "P2"} '
-            .'(p1 the weight in air, N); a body lowered into a measuring cylinder {"setup": "cylinder", "v1": 100, "volume": 40, '
-            .'"unknown": "V"}; "unknown" is "FA", "rho", "V", "P1", "P2" or "part"; 0 for unused numbers.',
+            .'(p1 the weight in air, p2 in the liquid, N – the volume follows from them); a body lowered into a measuring '
+            .'cylinder {"setup": "cylinder", "v1": 100, "v2": 140, "unknown": "V"} (the levels before and after, cm³); '
+            .'"unknown" is "FA", "rho", "V", "P1", "P2" or "part"; 0 for unused numbers.',
         'gas' => 'A gas changing state is kind "gas": {"axes": "pV" | "VT" | "pT", "p": 100, "V": 2, "T": 300, "steps": '
             .'[{"process": "isobaric", "to": 6}], "unknown": "work"} – kPa, L, K; each step isothermal or isobaric to a new '
             .'V, isochoric to a new T; "unknown" is "p2", "V3", "T2"… (a state\'s number) or "work" (J).',
@@ -3791,7 +3794,7 @@ PROMPT;
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
             'buoyancy' => ['setup' => $kind === 'buoyancy' ? $figure['setup'] : 'none', 'unknown' => $kind === 'buoyancy' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'buoyancy' && ! empty($figure['show']['values'])]
-                + array_merge(array_fill_keys(['rho', 'liquid', 'volume', 'p1', 'v1'], 0), $kind === 'buoyancy' ? array_intersect_key($figure, array_flip(['rho', 'liquid', 'volume', 'p1', 'v1'])) : []),
+                + array_merge(array_fill_keys(['rho', 'liquid', 'volume', 'p1', 'p2', 'v1', 'v2'], 0), $kind === 'buoyancy' ? array_intersect_key($figure, array_flip(['rho', 'liquid', 'volume', 'p1', 'v1'])) : []),
             'gas' => [
                 'axes' => $kind === 'gas' ? $figure['axes'] : 'pV',
                 'p' => $kind === 'gas' ? $figure['start']['p'] : 0, 'V' => $kind === 'gas' ? $figure['start']['V'] : 0, 'T' => $kind === 'gas' ? $figure['start']['T'] : 0,
@@ -4218,7 +4221,7 @@ PROMPT;
                 'unknown' => ($figure['buoyancy']['unknown'] ?? 'none') === 'none' ? null : $figure['buoyancy']['unknown'],
                 'show' => ($figure['buoyancy']['values'] ?? false) === true ? ['values' => true] : [],
                 'alt' => $figure['alt'] ?? null,
-            ] + array_intersect_key($figure['buoyancy'], array_flip(['setup', 'rho', 'liquid', 'volume', 'p1', 'v1']))) : null,
+            ] + array_intersect_key($figure['buoyancy'], array_flip(['setup', 'rho', 'liquid', 'volume', 'p1', 'p2', 'v1', 'v2']))) : null,
             'gas' => is_array($figure['gas'] ?? null) ? FigureSpec::clean([
                 'kind' => 'gas',
                 'axes' => $figure['gas']['axes'] ?? null,

@@ -50,4 +50,14 @@ class Round5FiguresTest extends TestCase
         $this->assertSame(['gas'], FigureIntent::for('Fizika', 'İdeal qaz, izoproseslər', null, 10)['kinds']);
         $this->assertSame(['charges'], FigureIntent::for('Fizika', 'Kulon qanunu, elektrik sahəsi', null, 10)['kinds']);
     }
+
+    public function test_the_volume_as_problems_give_it(): void
+    {
+        $this->assertEquals(40, FigureSpec::clean(['kind' => 'buoyancy', 'setup' => 'cylinder', 'v1' => 100, 'v2' => 140, 'unknown' => 'V'])['volume']);
+        $this->assertEquals(200, FigureSpec::clean(['kind' => 'buoyancy', 'setup' => 'hang', 'p1' => 5.4, 'p2' => 3.4, 'liquid' => 1000])['volume']);
+        $intent = FigureIntent::for('Fizika', 'İdeal qaz qanunları, izoproseslərin qrafikləri', null, 10);
+        $kinds = (new \ReflectionMethod(OpenRouterService::class, 'figureKinds'))->invoke(null, ['figure_intent' => $intent, 'write_items' => [['figure' => 'graphs']]]);
+        $this->assertContains('gas', $kinds);
+        $this->assertNotContains('graph', $kinds);
+    }
 }

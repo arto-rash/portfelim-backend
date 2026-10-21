@@ -959,6 +959,16 @@ final class FigureSpec
                 $out[$k] = $n;
             }
         }
+        // The body's volume as a problem may give it instead: a cylinder's two levels, a dynamometer's two readings.
+        $v2 = self::number($f['v2'] ?? null);
+        $p2 = self::number($f['p2'] ?? null);
+        if (! isset($out['volume']) && $setup === 'cylinder' && $v2 !== null && isset($out['v1']) && $v2 > $out['v1']) {
+            $out['volume'] = $v2 - $out['v1'];
+        }
+        if (! isset($out['volume']) && $setup === 'hang' && $p2 !== null && isset($out['p1']) && $p2 < $out['p1']) {
+            $g = (float) ($f['g'] ?? 10) === 9.8 ? 9.8 : 10.0;
+            $out['volume'] = round(($out['p1'] - $p2) / (($out['liquid'] ?? 1000) * $g) * 1e6, 4);
+        }
         if ($setup === null || ! isset($out['volume'])) {
             return null;
         }
