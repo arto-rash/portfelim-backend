@@ -30,6 +30,8 @@
         .brand { float: right; height: 30px; margin-left: 12px; }
         .clear { clear: both; }
         .title { font-size: 20px; font-weight: bold; }
+        /* Told apart on paper at a glance: the variant boxed, top right. */
+        .variant { float: right; border: 2px solid #222; border-radius: 6px; padding: 3px 10px; margin-left: 12px; font-size: 16px; font-weight: bold; }
         .meta { color: #555; font-size: 11px; margin-top: 4px; }
         .fields { margin-top: 10px; font-size: 11px; color: #333; }
         .fields span { display: inline-block; margin-right: 24px; }
@@ -65,7 +67,8 @@
 
     <div class="header">
         <img class="brand" src="{{ \App\Support\BrandAssets::markInkDataUri() }}" alt="">
-        <div class="title">{{ $set->title }}@if ($variants > 1) · {{ $t['variant'] }} {{ $set->variant_number }}@endif</div>
+        @if ($variants > 1)<div class="variant">{{ $t['variant'] }} {{ $set->variant_number }}</div>@endif
+        <div class="title">{{ $set->title }}</div>
         <div class="meta">{{ $t['total_points'] }}: {{ $totalPoints }}</div>
         <div class="fields">
             <span>{{ $t['name'] }}: ______________________________</span>
