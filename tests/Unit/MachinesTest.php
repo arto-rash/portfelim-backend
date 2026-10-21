@@ -124,6 +124,21 @@ class MachinesTest extends TestCase
         $this->assertSame('ru', Machines::inLanguage($f, 'ru')['lang']);
     }
 
+    public function test_the_models_masses_and_slips(): void
+    {
+        // The model writes a 20 kg hanging load as 20 and points the pull up: a 200 N load, F2 down, 50 N.
+        $model = OpenRouterService::figureForModel(null);
+        $model['kind'] = 'machine';
+        $model['machine'] = ['type' => 'lever', 'length' => 1, 'pivot' => 0.2, 'mass' => true, 'g' => 10, 'unknown' => 'F2', 'values' => false,
+            'forces' => [['at' => 0, 'size' => 20, 'up' => false, 'box' => true], ['at' => 1, 'size' => 1, 'up' => true, 'box' => false]]] + $model['machine'];
+        $f = OpenRouterService::figureFrom($model);
+        $this->assertEquals(200, $f['forces'][0]['size']);
+        $this->assertArrayNotHasKey('up', $f['forces'][1]);
+        $this->assertEqualsWithDelta(50, Machines::value($f), 1e-9);
+        // And back: the model sees the mass it wrote.
+        $this->assertEquals(20, OpenRouterService::figureForModel($f)['machine']['forces'][0]['size']);
+    }
+
     public function test_the_reviewer_is_told_the_machine(): void
     {
         $this->assertStringContainsString('F2 = 20', Machines::describe($this->lever()));

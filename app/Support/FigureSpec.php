@@ -835,9 +835,21 @@ final class FigureSpec
         }
         usort($forces, fn ($a, $b) => $a['at'] <=> $b['at']);
         $unknown = $unknown !== null && preg_match('/^[Fl]([1-4])$/', $unknown, $m) && (int) $m[1] <= count($forces) ? $unknown : null;
-
-        return ['machine' => 'lever', 'length' => $length, 'pivot' => $pivot, 'forces' => $forces]
+        $lever = ['machine' => 'lever', 'length' => $length, 'pivot' => $pivot, 'forces' => $forces]
             + ($unknown !== null ? ['unknown' => $unknown] : []) + $style;
+        // A force to find pointing the way that cannot balance the lever (the model's slip) is turned round.
+        if ($unknown !== null && $unknown[0] === 'F' && Machines::facts($lever)['value'] === null) {
+            $i = (int) substr($unknown, 1) - 1;
+            if (empty($forces[$i]['box'])) {
+                $turned = $lever;
+                $turned['forces'][$i] = ['at' => $forces[$i]['at'], 'size' => $forces[$i]['size']] + (empty($forces[$i]['up']) ? ['up' => true] : []);
+                if (Machines::facts($turned)['value'] !== null) {
+                    return $turned;
+                }
+            }
+        }
+
+        return $lever;
     }
 
     /**

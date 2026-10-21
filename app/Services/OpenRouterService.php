@@ -396,7 +396,7 @@ class OpenRouterService
                 'properties' => [
                     'type' => ['type' => 'string', 'enum' => ['none', 'lever', 'pulley', 'incline', 'wheel', 'spring']],
                     'length' => ['type' => 'number'], 'pivot' => ['type' => 'number'], 'height' => ['type' => 'number'],
-                    'radius' => ['type' => 'number'], 'axle' => ['type' => 'number'], 'efficiency' => ['type' => 'number'], 'mass' => ['type' => 'boolean'],
+                    'radius' => ['type' => 'number'], 'axle' => ['type' => 'number'], 'efficiency' => ['type' => 'number'], 'mass' => ['type' => 'boolean'], 'g' => ['type' => 'number', 'enum' => [10, 9.8]],
                     'forces' => ['type' => 'array', 'items' => [
                         'type' => 'object', 'additionalProperties' => false,
                         'properties' => ['at' => ['type' => 'number'], 'size' => ['type' => 'number'], 'up' => ['type' => 'boolean'], 'box' => ['type' => 'boolean']],
@@ -409,7 +409,7 @@ class OpenRouterService
                     'unknown' => ['type' => 'string', 'enum' => ['none', ...Machines::UNKNOWNS]],
                     'values' => ['type' => 'boolean'],
                 ],
-                'required' => ['type', 'length', 'pivot', 'height', 'radius', 'axle', 'efficiency', 'mass', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
+                'required' => ['type', 'length', 'pivot', 'height', 'radius', 'axle', 'efficiency', 'mass', 'g', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
             ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
@@ -2470,8 +2470,8 @@ PROMPT;
         .'slope are kind "physics", scene "incline"; a pulley is always kind "machine", never scene "hanging"); a spring {"type": "spring", "k": N/m, '
         .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds ("eta" the efficiency): the '
         .'drawing writes "?" for it and works it out, so give the other numbers exactly as the problem does; "none" when '
-        .'nothing is found. Loads are always in N (mass × g); "mass": true when the problem gives the load as a mass in '
-        .'kg, so the drawing writes it so; "efficiency" in % (100 ideal).';
+        .'nothing is found. Loads are in N; "mass": true when the problem gives the load as a mass: '
+        .'then "load" and each "box" size are that mass in kg, with its "g"; "efficiency" in % (100 ideal).';
 
     /**
      * How many questions should show their figure, said plainly: a cheap
@@ -3599,6 +3599,27 @@ PROMPT;
     }
 
     /**
+     * The model's machine with its loads in N: with "mass" it gives them in
+     * kg as the problem does (the load, a lever's hanging loads), turned into
+     * weights with its g.
+     *
+     * @return array<string, mixed>
+     */
+    private static function machineInNewtons(array $m): array
+    {
+        if (($m['mass'] ?? false) !== true) {
+            return $m;
+        }
+        $g = ($m['g'] ?? 10) == 9.8 ? 9.8 : 10;
+        if (is_numeric($m['load'] ?? null)) {
+            $m['load'] = $m['load'] * $g;
+        }
+        $m['forces'] = array_map(fn ($f) => is_array($f) && ! empty($f['box']) && is_numeric($f['size'] ?? null) ? ['size' => $f['size'] * $g] + $f : $f, (array) ($m['forces'] ?? []));
+
+        return $m;
+    }
+
+    /**
      * A stored machine figure in the model's shape (FIGURE_SCHEMA "machine"),
      * its derived givens written out (a pulley's pull, a spring's stretch);
      * another kind fills it with its "unused" values.
@@ -3608,6 +3629,8 @@ PROMPT;
     private static function machineForModel(?array $f): array
     {
         $facts = $f !== null ? Machines::facts($f) : null;
+        // With "mass" the model reads and writes loads in kg, as the problem gives them.
+        $kg = ! empty($f['mass']) ? Machines::g($f) : 1;
 
         return [
             'type' => $f['machine'] ?? 'none',
@@ -3618,10 +3641,11 @@ PROMPT;
             'axle' => $f['axle'] ?? 0,
             'efficiency' => $f['efficiency'] ?? 100,
             'mass' => ! empty($f['mass']),
-            'forces' => array_map(fn ($g) => ['at' => $g['at'], 'size' => $g['size'], 'up' => ! empty($g['up']), 'box' => ! empty($g['box'])], $f['forces'] ?? []),
+            'g' => ($f['g'] ?? 10) == 9.8 ? 9.8 : 10,
+            'forces' => array_map(fn ($g) => ['at' => $g['at'], 'size' => ! empty($g['box']) ? round($g['size'] / $kg, 4) : $g['size'], 'up' => ! empty($g['up']), 'box' => ! empty($g['box'])], $f['forces'] ?? []),
             'setup' => $f['setup'] ?? 'fixed',
             'ropes' => $f['ropes'] ?? 0,
-            'load' => $f['load'] ?? 0,
+            'load' => isset($f['load']) ? round($f['load'] / $kg, 4) : 0,
             'effort' => in_array($facts['machine'] ?? null, ['pulley', 'incline', 'wheel'], true) ? round($facts['effort'], 4) : 0,
             'k' => $f['k'] ?? 0,
             'force' => $f['force'] ?? 0,
@@ -3843,7 +3867,7 @@ PROMPT;
                 'shade' => [$figure['motion']['shade_from'] ?? 0, $figure['motion']['shade_to'] ?? 0],
                 'alt' => $figure['alt'] ?? null,
             ]) : null,
-            'machine' => is_array($figure['machine'] ?? null) ? FigureSpec::clean([
+            'machine' => is_array($figure['machine'] ?? null) ? FigureSpec::clean(self::machineInNewtons($figure['machine']) + [
                 'kind' => 'machine',
                 'machine' => $figure['machine']['type'] ?? null,
                 'unknown' => ($figure['machine']['unknown'] ?? 'none') === 'none' ? null : $figure['machine']['unknown'],
@@ -3851,7 +3875,7 @@ PROMPT;
                 // 100 is how the model says "ideal".
                 'efficiency' => ($figure['machine']['efficiency'] ?? 100) < 100 ? $figure['machine']['efficiency'] : null,
                 'alt' => $figure['alt'] ?? null,
-            ] + array_intersect_key($figure['machine'], array_flip(['radius', 'axle', 'mass', 'length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
+            ] + array_intersect_key(self::machineInNewtons($figure['machine']), array_flip(['radius', 'axle', 'mass', 'g', 'length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),
