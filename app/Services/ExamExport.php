@@ -156,8 +156,12 @@ class ExamExport
             $section->addImage($mark, ['height' => 26, 'alignment' => Jc::END]);
         }
 
+        // Told apart on paper at a glance: the variant on its own line, top right.
         $variants = $set->group_id ? QuestionSet::where('group_id', $set->group_id)->count() : 1;
-        $section->addText($set->title.($variants > 1 ? ' · '.$t['variant'].' '.$set->variant_number : ''), ['size' => 18, 'bold' => true]);
+        if ($variants > 1) {
+            $section->addText($t['variant'].' '.$set->variant_number, ['size' => 16, 'bold' => true], ['alignment' => Jc::END]);
+        }
+        $section->addText($set->title, ['size' => 18, 'bold' => true]);
         $section->addText(
             $withAnswers ? $t['answer_key'] : $t['total_points'].': '.$totalPoints,
             ['size' => 10, 'color' => '555555'],

@@ -72,7 +72,13 @@ class QuestionSetController extends Controller
     {
         $set = $request->user()->questionSets()->with('questions')->findOrFail($id);
 
-        return response()->json($set);
+        // Its variants, so the test page can switch between them (this one included).
+        $variants = $set->group_id
+            ? $request->user()->questionSets()->where('group_id', $set->group_id)->orderBy('variant_number')
+                ->get(['id', 'variant_number', 'status', 'error_message'])
+            : collect();
+
+        return response()->json([...$set->toArray(), 'siblings' => $variants->count() > 1 ? $variants : []]);
     }
 
     /**
