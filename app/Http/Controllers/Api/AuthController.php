@@ -109,6 +109,7 @@ class AuthController extends Controller
         $data = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
+            'remember' => ['sometimes', 'boolean'],
         ]);
 
         $user = User::where('email', $data['email'])->first();
@@ -127,7 +128,7 @@ class AuthController extends Controller
         $restored = $this->cancelPendingDeletion($user);
         $this->refuseIfDeactivated($user);
 
-        $token = $user->createToken('api')->plainTextToken;
+        $token = $this->signInToken($user, $request->boolean('remember', true));
 
         return response()->json([
             'user' => $user->withOrgMembership(),
@@ -154,6 +155,7 @@ class AuthController extends Controller
         $data = $request->validate([
             'credential' => ['required', 'string'],
             'ref' => ['nullable', 'string', 'max:12'],
+            'remember' => ['sometimes', 'boolean'],
         ]);
 
         $claims = $verifier->verify($data['credential']);
@@ -180,7 +182,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => $user->withOrgMembership(),
-            'token' => $user->createToken('api')->plainTextToken,
+            'token' => $this->signInToken($user, $request->boolean('remember', true)),
             // The status code already says this, but a client reading through a
             // fetch wrapper does not see it — and this is what decides whether
             // someone lands in onboarding or on their dashboard.
@@ -294,5 +296,18 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['message' => 'Logged out.']);
+    }
+
+    /** How long a sign-in lasts without "Məni xatırla": a school day on a shared computer. */
+    private const SESSION_HOURS = 12;
+
+    /**
+     * A sign-in token: kept until sign-out when the teacher asks to be
+     * remembered, otherwise expiring after a school day (the browser also
+     * forgets it when it closes).
+     */
+    private function signInToken(User $user, bool $remember): string
+    {
+        return $user->createToken('api', ['*'], $remember ? null : now()->addHours(self::SESSION_HOURS))->plainTextToken;
     }
 }
