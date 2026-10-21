@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\BareMath;
 use App\Support\ChemMath;
+use App\Support\Kinematics;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
 use App\Support\StatsMath;
@@ -85,6 +86,14 @@ class AnswerChecker
             // A count read off a Venn figure's numbers.
             if (($q['figure']['kind'] ?? null) === 'venn') {
                 $questions[$i] = $q = $this->checkVennCount($q, $note);
+                if ($note !== null) {
+                    $stats['fixed']++;
+                    $explain[$i] = $note;
+                }
+            }
+            // A throw's height, range or flight time, or a v–t graph's shaded distance, against the figure's own numbers.
+            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion'], true)) {
+                $questions[$i] = $q = $this->checkKinematics($q, $note);
                 if ($note !== null) {
                     $stats['fixed']++;
                     $explain[$i] = $note;
@@ -552,6 +561,58 @@ class AnswerChecker
             $q['meta']['stats_wrong'] = true;
             Log::info('answer check: matrix key wrong, no single option right', ['prompt' => mb_substr((string) $q['prompt'], 0, 80)]);
         }
+
+        return $q;
+    }
+
+    /**
+     * A kinematics question checked against its figure: a throw's highest
+     * point, range or flight time (when the drawing is the problem's throw),
+     * or the distance a v–t graph's shaded area stands for. The figure stops
+     * writing the asked value on itself; a key that disagrees moves to the
+     * option that agrees, a blank gets the number, and with no right option
+     * the question is marked to be replaced. $note is set when changed.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkKinematics(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        $prompt = (string) ($q['prompt'] ?? '');
+        $figure = $q['figure'] ?? [];
+        $value = null;
+        if (($throw = Kinematics::throwOf($figure, $prompt)) !== null && ($asked = Kinematics::asked($prompt)) !== null) {
+            $q['figure'] = Kinematics::hideAnswer($figure, $asked);
+            $value = Kinematics::value($throw, $asked);
+        } elseif (Kinematics::asksDistance($prompt) && ($d = Kinematics::shadedDistance($figure)) !== null) {
+            $value = abs($d);
+        }
+        if ($value === null || ! in_array($type, ['mcq', 'fill_blank'], true) || ($written = StatsMath::numberIn((string) ($q['answer'] ?? ''))) === null) {
+            return $q;
+        }
+        $fmt = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        $same = fn (float $n) => abs($n - $value) <= max(0.051, abs($value) * 0.015);
+        if ($same($written)) {
+            $q['meta']['verified'] = 'calc';
+
+            return $q;
+        }
+        $right = $type === 'mcq' ? array_values(array_filter((array) ($q['options'] ?? []), fn ($o) => ($n = StatsMath::numberIn((string) $o)) !== null && $same($n))) : [];
+        if (count($right) === 1) {
+            $q['answer'] = $right[0];
+            $q = self::settled($q, 'calc');
+            $note = "The motion's own numbers give {$fmt}.";
+        } elseif ($type === 'fill_blank') {
+            $q['answer'] = $fmt;
+            $q['meta']['accept'] = [$fmt];
+            $q = self::settled($q, 'calc');
+            $note = "The motion's own numbers give {$fmt}.";
+        } else {
+            $q['meta']['stats_wrong'] = true;
+        }
+        Log::info('answer check: kinematics', ['value' => $fmt, 'fixed' => $note !== null, 'prompt' => mb_substr($prompt, 0, 120)]);
 
         return $q;
     }
@@ -1081,13 +1142,15 @@ class AnswerChecker
         $stats = ($q['figure']['kind'] ?? null) === 'stats' ? StatsMath::facts($q['figure']) : null;
         // A music figure is put into words too: its notes, their names, the key.
         $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
-        if ((! empty($q['figure']) && $stats === null && $music === null) || ! empty($q['option_figures'])) {
+        // A throw or a motion graph too: its givens and what follows from them.
+        $motion = Kinematics::describe($q['figure'] ?? []);
+        if ((! empty($q['figure']) && $stats === null && $music === null && $motion === null) || ! empty($q['option_figures'])) {
             return null;
         }
         $base = array_filter([
             'question' => (string) $q['prompt'],
             'passage' => isset($q['passage']) && $q['passage'] !== '' ? mb_substr((string) $q['passage'], 0, 4000) : null,
-            'figure' => $stats !== null ? StatsMath::describe($q['figure']) : $music,
+            'figure' => $stats !== null ? StatsMath::describe($q['figure']) : ($music ?? $motion),
             'figure_facts' => $stats,
         ]);
         $options = array_values(is_array($q['options'] ?? null) ? $q['options'] : []);

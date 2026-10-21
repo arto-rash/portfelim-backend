@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -149,6 +149,8 @@ final class FigureSpec
             'solubility' => self::solubility($figure),
             'activity' => self::activity($figure),
             'ph' => self::ph($figure),
+            'projectile' => self::projectile($figure),
+            'motion' => self::motion($figure),
         };
         if ($clean === null) {
             return null;
@@ -670,6 +672,84 @@ final class FigureSpec
     }
 
     /**
+     * A throw (frontend lib/figures/projectile.ts): speed, angle and height as
+     * the problem gives them, g 10 or 9.8, an optional moment to show the
+     * velocity at, what is drawn, and names that replace a written value.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function projectile(array $f): ?array
+    {
+        $v0 = self::number($f['v0'] ?? null);
+        $angle = self::number($f['angle'] ?? null);
+        if ($v0 === null || $angle === null || $v0 < Kinematics::V0[0] || $v0 > Kinematics::V0[1] || $angle < Kinematics::ANGLE[0] || $angle > Kinematics::ANGLE[1]) {
+            return null;
+        }
+        $h0 = self::number($f['h0'] ?? null);
+        $at = self::number($f['at'] ?? null);
+        $show = [];
+        foreach (['path', 'apex', 'range', 'grid', 'values', 'components'] as $k) {
+            if (is_bool($f['show'][$k] ?? null)) {
+                $show[$k] = $f['show'][$k];
+            }
+        }
+        $labels = [];
+        foreach (['v0', 'angle', 'h0', 'H', 'L', 'v'] as $k) {
+            if (($t = self::text($f['labels'][$k] ?? null, 12)) !== null) {
+                $labels[$k] = $t;
+            }
+        }
+
+        return ['v0' => $v0, 'angle' => $angle]
+            + ($h0 !== null && $h0 > 0 ? ['h0' => min(Kinematics::H0[1], $h0)] : [])
+            + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : [])
+            + ($at !== null && $at >= 0 ? ['at' => $at] : [])
+            + ($show !== [] ? ['show' => $show] : [])
+            + ($labels !== [] ? ['labels' => $labels] : []);
+    }
+
+    /**
+     * A motion graph (frontend lib/figures/motion.ts): s, v or a against time
+     * through 2–8 points with time rising, and on a v–t graph a stretch whose
+     * area (the distance) is shaded.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function motion(array $f): ?array
+    {
+        $points = [];
+        foreach (self::list($f['points'] ?? []) as $p) {
+            $t = self::number(is_array($p) ? ($p[0] ?? null) : null);
+            $y = self::number(is_array($p) ? ($p[1] ?? null) : null);
+            if ($t === null || $y === null || $t < 0 || $t > 1000 || abs($y) > 1000 || ($points !== [] && $t <= end($points)[0])) {
+                continue;
+            }
+            $points[] = [$t, $y];
+            if (count($points) === Kinematics::MAX_POINTS) {
+                break;
+            }
+        }
+        if (count($points) < 2) {
+            return null;
+        }
+        $graph = in_array($f['graph'] ?? null, ['s', 'v', 'a'], true) ? $f['graph'] : 'v';
+        $shade = null;
+        if ($graph === 'v' && is_array($f['shade'] ?? null)) {
+            $a = self::number($f['shade'][0] ?? null);
+            $b = self::number($f['shade'][1] ?? null);
+            $shade = $a !== null && $b !== null && $b > $a ? [$a, $b] : null;
+        }
+        $show = [];
+        foreach (['grid', 'values'] as $k) {
+            if (is_bool($f['show'][$k] ?? null)) {
+                $show[$k] = $f['show'][$k];
+            }
+        }
+
+        return ['graph' => $graph, 'points' => $points] + ($shade !== null ? ['shade' => $shade] : []) + ($show !== [] ? ['show' => $show] : []);
+    }
+
+    /**
      * A Venn diagram (frontend lib/figures/venn.ts): two or three named sets,
      * long ovals or circles; words or numbers in the parts, shaded parts, an
      * optional named box around everything.
@@ -1089,6 +1169,7 @@ final class FigureSpec
         $int = fn ($v, int $lo, int $hi) => is_numeric($v) ? max($lo, min($hi, (int) round((float) $v))) : null;
         $pitch = function ($p) {
             $n = MusicMath::normalize($p);
+
             // Within a piano's reach.
             return $n !== null && MusicMath::midi(MusicMath::parse($n)) >= 21 && MusicMath::midi(MusicMath::parse($n)) <= 108 ? $n : null;
         };

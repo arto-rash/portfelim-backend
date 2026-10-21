@@ -7,16 +7,16 @@ use App\Models\Question;
 use App\Support\AzWords;
 use App\Support\BareMath;
 use App\Support\CodeMarkup;
-use App\Support\ExamMarkup;
-use App\Support\FigureIntent;
 use App\Support\Diagrams;
 use App\Support\Elements;
+use App\Support\ExamMarkup;
+use App\Support\FigureIntent;
 use App\Support\FigureSpec;
-use App\Support\MusicMath;
-use App\Support\VennMath;
 use App\Support\InlinePictures;
 use App\Support\MapUnits;
+use App\Support\MusicMath;
 use App\Support\PhysicsScene;
+use App\Support\VennMath;
 use Illuminate\Http\Client\Batch;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -176,7 +176,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -366,6 +366,29 @@ class OpenRouterService
                 ],
                 'required' => ['shape', 'parts', 'shaded', 'wholes'],
             ],
+            // A throw (lib/figures/projectile.ts) as the problem gives it; "at" > 0 draws the velocity at that second.
+            'projectile' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'v0' => ['type' => 'number'], 'angle' => ['type' => 'number'], 'h0' => ['type' => 'number'],
+                    'g' => ['type' => 'number', 'enum' => [10, 9.8]], 'at' => ['type' => 'number'], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['v0', 'angle', 'h0', 'g', 'at', 'values'],
+            ],
+            // A motion graph (lib/figures/motion.ts): s, v or a against t through corner points; a v–t stretch shaded.
+            'motion' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'graph' => ['type' => 'string', 'enum' => ['none', 's', 'v', 'a']],
+                    'points' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['t' => ['type' => 'number'], 'y' => ['type' => 'number']],
+                        'required' => ['t', 'y'],
+                    ]],
+                    'shade_from' => ['type' => 'number'], 'shade_to' => ['type' => 'number'],
+                ],
+                'required' => ['graph', 'points', 'shade_from', 'shade_to'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -481,7 +504,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2276,7 +2299,7 @@ PROMPT;
         'geometry' => ['a geometry topic', 'the shape with its given sides, angles and named points (kind "shape", or "construction" for heights, medians, circles and other built points)'],
         'solids' => ['a topic about solids', 'the solid with its given dimensions (kind "solid")'],
         'graphs' => ['a topic about functions and graphs', 'the function\'s graph (kind "graph") where the student reads or interprets it'],
-        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit")'],
+        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit"), the throw (kind "projectile") or the motion graph – s–t, v–t, a–t (kind "motion")'],
         'map' => ['a geography topic', 'the map (kind "map")'],
         'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
@@ -2308,6 +2331,8 @@ PROMPT;
         'periodic' => ['science'],
         'atom' => ['science'],
         'molecule' => ['science'],
+        'projectile' => ['projectile'],
+        'motion' => ['motion'],
         'image' => [],
     ];
 
@@ -2316,7 +2341,7 @@ PROMPT;
         'geometry' => ['shape', 'construction'],
         'solids' => ['solid'],
         'graphs' => ['graph', 'chart'],
-        'physics' => ['physics', 'circuit'],
+        'physics' => ['physics', 'circuit', 'projectile', 'motion'],
         'map' => ['map'],
         'statistics' => ['stats', 'chart'],
         'fractions' => ['fraction'],
@@ -2403,7 +2428,14 @@ PROMPT;
         .'friction), "incline" (a body on a slope of "angle" degrees; forces "normal", "along_up", "along_down"), "hanging" '
         .'(a body on a thread: T up, mg down), "lens", "mirror"; an electric circuit is kind "circuit". Write the force '
         .'questions about these set-ups – a cart pulled with 20 N against 5 N of friction, a block on a 30° slope, a load on '
-        .'a rope – so each can be drawn; never write on the drawing the value of a force the student must find.';
+        .'a rope – so each can be drawn; never write on the drawing the value of a force the student must find. A throw – at an '
+        .'angle, horizontally from a height, straight up – is kind "projectile": {"v0": 20, "angle": 30, "h0": 0, "g": 10, '
+        .'"at": 0, "values": false}, the problem\'s exact numbers (angle 0 for a horizontal throw; "at" a second to draw the '
+        .'velocity at, else 0; "values" writes v₀, α, h₀ on it, never what is asked). A graph of coordinate, speed or '
+        .'acceleration against time is kind "motion": {"graph": "v", "points": [{"t": 0, "y": 0}, {"t": 4, "y": 8}, '
+        .'{"t": 10, "y": 8}], "shade_from": 0, "shade_to": 0} – only its corner points, time rising; shade a stretch when '
+        .'the question asks the distance over it. Both are drawn for questions a student solves from them (the highest '
+        .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it).';
 
     /**
      * How many questions should show their figure, said plainly: a cheap
@@ -2475,7 +2507,9 @@ PROMPT;
                         .'its points, sides, angles, values – and nothing that gives the answer away: never label or mark '
                         .'what the student must find. Do not rewrite the question. When the question cannot be drawn '
                         .'faithfully, return kind "none".'."\n\n".self::FIGURE_RULE
-                        .self::scienceRule(['subject' => match ($intent['kind'] ?? '') { 'biology' => 'Biologiya', 'chemistry' => 'Kimya', default => '' }])],
+                        .self::scienceRule(['subject' => match ($intent['kind'] ?? '') {
+                            'biology' => 'Biologiya', 'chemistry' => 'Kimya', default => ''
+                        }])],
                     ['role' => 'user', 'content' => 'Question: '.strip_tags((string) $q['prompt']).$options
                         .($answer !== '' ? "\n\nAnswer (for you only – it must not appear on the figure): ".$answer : '')
                         // A figure drawn again because it lacked what the question points at (GenerateExamJob::withMarks).
@@ -3428,7 +3462,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3490,6 +3524,20 @@ PROMPT;
                 'parts' => $kind === 'fraction' ? (int) $figure['parts'] : 0,
                 'shaded' => $kind === 'fraction' ? (int) $figure['shaded'] : 0,
                 'wholes' => $kind === 'fraction' ? (int) ($figure['wholes'] ?? 1) : 0,
+            ],
+            'projectile' => [
+                'v0' => $kind === 'projectile' ? $figure['v0'] : 0,
+                'angle' => $kind === 'projectile' ? $figure['angle'] : 0,
+                'h0' => $kind === 'projectile' ? ($figure['h0'] ?? 0) : 0,
+                'g' => $kind === 'projectile' && ($figure['g'] ?? 10) == 9.8 ? 9.8 : 10,
+                'at' => $kind === 'projectile' ? ($figure['at'] ?? 0) : 0,
+                'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
+            ],
+            'motion' => [
+                'graph' => $kind === 'motion' ? $figure['graph'] : 'none',
+                'points' => $kind === 'motion' ? array_map(fn ($p) => ['t' => $p[0], 'y' => $p[1]], $figure['points']) : [],
+                'shade_from' => $kind === 'motion' ? ($figure['shade'][0] ?? 0) : 0,
+                'shade_to' => $kind === 'motion' ? ($figure['shade'][1] ?? 0) : 0,
             ],
             'functions' => $kind === 'graph' ? array_map(fn ($f) => ['expr' => $f['expr'], 'label' => $f['label'] ?? ''], $figure['functions'] ?? []) : [],
             'points' => $kind === 'graph' ? array_map(fn ($p) => ['x' => $p['x'], 'y' => $p['y'], 'label' => $p['label'] ?? ''], $figure['points'] ?? []) : [],
@@ -3705,6 +3753,25 @@ PROMPT;
                 'wholes' => $figure['fraction']['wholes'] ?? null,
                 'alt' => $figure['alt'] ?? null,
             ]),
+            'projectile' => is_array($figure['projectile'] ?? null) ? FigureSpec::clean([
+                'kind' => 'projectile',
+                'v0' => $figure['projectile']['v0'] ?? null,
+                'angle' => $figure['projectile']['angle'] ?? null,
+                'h0' => $figure['projectile']['h0'] ?? null,
+                'g' => $figure['projectile']['g'] ?? null,
+                // 0 is how the model says "no moment".
+                'at' => ($figure['projectile']['at'] ?? 0) > 0 ? $figure['projectile']['at'] : null,
+                'show' => ['values' => ($figure['projectile']['values'] ?? false) === true],
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'motion' => is_array($figure['motion'] ?? null) ? FigureSpec::clean([
+                'kind' => 'motion',
+                'graph' => $figure['motion']['graph'] ?? null,
+                'points' => array_map(fn ($p) => is_array($p) ? [$p['t'] ?? null, $p['y'] ?? null] : null, (array) ($figure['motion']['points'] ?? [])),
+                // From and to equal: nothing shaded.
+                'shade' => [$figure['motion']['shade_from'] ?? 0, $figure['motion']['shade_to'] ?? 0],
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),
