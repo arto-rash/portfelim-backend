@@ -67,4 +67,12 @@ class Round5FiguresTest extends TestCase
         $this->assertSame('T2', $g['unknown']);
         $this->assertEqualsWithDelta(900, Gas::value($g), 1e-9);
     }
+
+    public function test_charges_written_in_coulombs(): void
+    {
+        $c = FigureSpec::clean(['kind' => 'charges', 'setup' => 'points', 'charges' => [['x' => 0, 'y' => 0, 'q' => 2.0e-6], ['x' => 10, 'y' => 0, 'q' => -3.0e-6]], 'unknown' => 'F']);
+        $this->assertEqualsWithDelta(2000, $c['charges'][0]['q'], 1e-6);
+        // 9·10⁹ · 6·10⁻¹² / 0.01 = 5.4 N.
+        $this->assertEqualsWithDelta(5.4, Charges::value($c), 1e-9);
+    }
 }

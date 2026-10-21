@@ -1018,6 +1018,10 @@ final class FigureSpec
      */
     private static function charges(array $f): ?array
     {
+        // Charges are in nC; one written in coulombs (2.0e-6, as models write a 2 μC charge) is turned into them.
+        $nc = fn ($v) => is_numeric($v) && $v != 0 && abs((float) $v) < 1e-3 ? (float) $v * 1e9 : $v;
+        $f['charge'] = $nc($f['charge'] ?? null);
+        $f['charges'] = array_map(fn ($c) => is_array($c) ? ['q' => $nc($c['q'] ?? null)] + $c : $c, self::list($f['charges'] ?? []));
         $unknown = in_array($f['unknown'] ?? null, Charges::UNKNOWNS, true) ? $f['unknown'] : null;
         $style = self::flags($f, ['values', 'lines']) + self::unitLang($f);
         if (($f['setup'] ?? null) === 'plates') {
