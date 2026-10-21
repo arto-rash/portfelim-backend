@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -159,6 +159,9 @@ final class FigureSpec
             'ohm' => self::ohm($figure),
             'energy' => self::energy($figure),
             'magnet' => self::magnet($figure),
+            'buoyancy' => self::buoyancy($figure),
+            'gas' => self::gas($figure),
+            'charges' => self::charges($figure),
         };
         if ($clean === null) {
             return null;
@@ -941,6 +944,93 @@ final class FigureSpec
             + (in_array($f['unknown'] ?? null, $allowed, true) ? ['unknown' => $f['unknown']] : []) + self::unitLang($f);
     }
 
+    /**
+     * Archimedes' force (frontend lib/figures/buoyancy.ts): floating, on a
+     * dynamometer, in a measuring cylinder; densities kg/m³, volumes cm³.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function buoyancy(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['float', 'hang', 'cylinder'], true) ? $f['setup'] : null;
+        $out = [];
+        foreach (['rho', 'liquid', 'volume', 'p1', 'v1'] as $k) {
+            if (($n = self::number($f[$k] ?? null)) !== null && $n > 0) {
+                $out[$k] = $n;
+            }
+        }
+        if ($setup === null || ! isset($out['volume'])) {
+            return null;
+        }
+        $unknown = in_array($f['unknown'] ?? null, Buoyancy::UNKNOWNS, true) ? $f['unknown'] : null;
+
+        return ['setup' => $setup] + $out + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : []) + ($unknown ? ['unknown' => $unknown] : [])
+            + self::names($f, Buoyancy::UNKNOWNS) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /**
+     * A gas changing state (frontend lib/figures/gas.ts): a first state and
+     * up to three isothermal, isobaric or isochoric steps.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function gas(array $f): ?array
+    {
+        $start = [];
+        foreach (['p', 'V', 'T'] as $k) {
+            if (($n = self::number($f['start'][$k] ?? null)) === null || $n <= 0) {
+                return null;
+            }
+            $start[$k] = $n;
+        }
+        $steps = [];
+        foreach (array_slice(self::list($f['steps'] ?? []), 0, 3) as $s) {
+            $to = self::number(is_array($s) ? ($s['to'] ?? null) : null);
+            if ($to !== null && $to > 0 && in_array($s['process'] ?? null, ['isothermal', 'isobaric', 'isochoric'], true)) {
+                $steps[] = ['process' => $s['process'], 'to' => $to];
+            }
+        }
+        if ($steps === []) {
+            return null;
+        }
+        $unknown = is_string($f['unknown'] ?? null) && ($f['unknown'] === 'work' || (preg_match('/^[pVT]([1-4])$/', $f['unknown'], $m) && (int) $m[1] <= count($steps) + 1)) ? $f['unknown'] : null;
+
+        return ['axes' => in_array($f['axes'] ?? null, ['VT', 'pT'], true) ? $f['axes'] : 'pV', 'start' => $start, 'steps' => $steps]
+            + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values', 'grid']) + self::unitLang($f);
+    }
+
+    /**
+     * Electric charges (frontend lib/figures/charges.ts): 1–3 point charges
+     * (nC, cm), or a uniform field between plates (V, cm, nC).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function charges(array $f): ?array
+    {
+        $unknown = in_array($f['unknown'] ?? null, Charges::UNKNOWNS, true) ? $f['unknown'] : null;
+        $style = self::flags($f, ['values', 'lines']) + self::unitLang($f);
+        if (($f['setup'] ?? null) === 'plates') {
+            [$u, $d, $q] = [self::number($f['voltage'] ?? null), self::number($f['gap'] ?? null), self::number($f['charge'] ?? null)];
+            if ($u === null || $u <= 0 || $d === null || $d <= 0) {
+                return null;
+            }
+
+            return ['setup' => 'plates', 'voltage' => $u, 'gap' => $d, 'charge' => $q ?: 2] + (in_array($unknown, ['E', 'F'], true) ? ['unknown' => $unknown] : []) + $style;
+        }
+        $charges = [];
+        foreach (array_slice(self::list($f['charges'] ?? []), 0, 3) as $c) {
+            [$x, $y, $q] = [self::number($c['x'] ?? null), self::number($c['y'] ?? null), self::number($c['q'] ?? null)];
+            if ($x !== null && $y !== null && $q !== null && $q != 0) {
+                $charges[] = ['x' => $x, 'y' => $y, 'q' => $q];
+            }
+        }
+        if ($charges === []) {
+            return null;
+        }
+
+        return ['setup' => 'points', 'charges' => $charges] + (in_array($unknown, ['F', 'r'], true) && count($charges) > 1 ? ['unknown' => $unknown] : []) + $style;
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -948,7 +1038,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'];
 
     /**
      * A physics figure with its units spelt in a test's language

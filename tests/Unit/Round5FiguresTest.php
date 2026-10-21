@@ -1,0 +1,53 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Services\AnswerChecker;
+use App\Services\OpenRouterService;
+use App\Support\Buoyancy;
+use App\Support\Charges;
+use App\Support\FigureIntent;
+use App\Support\FigureSpec;
+use App\Support\Gas;
+use Tests\TestCase;
+
+class Round5FiguresTest extends TestCase
+{
+    public function test_archimedes(): void
+    {
+        $f = FigureSpec::clean(['kind' => 'buoyancy', 'setup' => 'float', 'rho' => 600, 'liquid' => 1000, 'volume' => 200, 'unknown' => 'FA']);
+        $this->assertEqualsWithDelta(1.2, Buoyancy::value($f), 1e-9);
+        $h = FigureSpec::clean(['kind' => 'buoyancy', 'setup' => 'hang', 'p1' => 5.4, 'liquid' => 1000, 'volume' => 200, 'unknown' => 'P2']);
+        $this->assertEqualsWithDelta(3.4, Buoyancy::value($h), 1e-9);
+        $this->assertEqualsWithDelta(2700, Buoyancy::value(['unknown' => 'rho'] + $h), 1e-6);
+        $this->assertEquals($h, OpenRouterService::figureFrom(OpenRouterService::figureForModel($h)));
+        $q = ['type' => 'mcq', 'prompt' => 'Havada çəkisi 5,4 N olan, həcmi 200 sm³ olan cisim suya (1000 kq/m³) tam batırılır. Dinamometr nə göstərər?', 'options' => ['2 N', '3,4 N', '5,4 N'], 'answer' => '2 N', 'figure' => $h];
+        $this->assertSame('3,4 N', app(AnswerChecker::class)->checkLight($q, $note)['answer']);
+    }
+
+    public function test_gas_laws(): void
+    {
+        $g = FigureSpec::clean(['kind' => 'gas', 'axes' => 'pV', 'start' => ['p' => 100, 'V' => 2, 'T' => 300], 'steps' => [['process' => 'isobaric', 'to' => 6]], 'unknown' => 'work']);
+        $this->assertEqualsWithDelta(400, Gas::value($g), 1e-9);
+        $this->assertEqualsWithDelta(900, Gas::value(['unknown' => 'T2'] + $g), 1e-9);
+        $this->assertEquals($g, OpenRouterService::figureFrom(OpenRouterService::figureForModel($g)));
+        $q = ['type' => 'fill_blank', 'prompt' => 'Qaz 100 kPa sabit təzyiqdə 2 l-dən 6 l-ə qədər genişlənir (T₁ = 300 K). Qazın gördüyü işi tapın (C).', 'answer' => '600', 'figure' => $g];
+        $this->assertSame('400', app(AnswerChecker::class)->checkLight($q, $note)['answer']);
+    }
+
+    public function test_coulomb_and_plates(): void
+    {
+        $c = FigureSpec::clean(['kind' => 'charges', 'setup' => 'points', 'charges' => [['x' => 0, 'y' => 0, 'q' => 2], ['x' => 3, 'y' => 0, 'q' => -2]], 'unknown' => 'F']);
+        $this->assertEqualsWithDelta(4e-5, Charges::value($c), 1e-15);
+        $p = FigureSpec::clean(['kind' => 'charges', 'setup' => 'plates', 'voltage' => 200, 'gap' => 2, 'charge' => 4, 'unknown' => 'E']);
+        $this->assertEqualsWithDelta(10000, Charges::value($p), 1e-9);
+        $this->assertEquals($c, OpenRouterService::figureFrom(OpenRouterService::figureForModel($c)));
+    }
+
+    public function test_topics(): void
+    {
+        $this->assertContains('buoyancy', FigureIntent::for('Fizika', 'Arximed qüvvəsi, cisimlərin üzmə şərti', null, 7)['kinds']);
+        $this->assertSame(['gas'], FigureIntent::for('Fizika', 'İdeal qaz, izoproseslər', null, 10)['kinds']);
+        $this->assertSame(['charges'], FigureIntent::for('Fizika', 'Kulon qanunu, elektrik sahəsi', null, 10)['kinds']);
+    }
+}

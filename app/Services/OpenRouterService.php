@@ -6,12 +6,15 @@ use App\Models\Document;
 use App\Models\Question;
 use App\Support\AzWords;
 use App\Support\BareMath;
+use App\Support\Buoyancy;
+use App\Support\Charges;
 use App\Support\CodeMarkup;
 use App\Support\Diagrams;
 use App\Support\Elements;
 use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
+use App\Support\Gas;
 use App\Support\InlinePictures;
 use App\Support\Machines;
 use App\Support\Magnets;
@@ -182,7 +185,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -503,6 +506,47 @@ class OpenRouterService
                 ],
                 'required' => ['setup', 'flip', 'compass', 'unknown'],
             ],
+            // Archimedes' force (lib/figures/buoyancy.ts): densities kg/m³, volumes cm³, forces N.
+            'buoyancy' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'float', 'hang', 'cylinder']],
+                    'rho' => ['type' => 'number'], 'liquid' => ['type' => 'number'], 'volume' => ['type' => 'number'],
+                    'p1' => ['type' => 'number'], 'v1' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Buoyancy::UNKNOWNS]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'rho', 'liquid', 'volume', 'p1', 'v1', 'unknown', 'values'],
+            ],
+            // A gas changing state (lib/figures/gas.ts): kPa, L, K.
+            'gas' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'axes' => ['type' => 'string', 'enum' => ['pV', 'VT', 'pT']],
+                    'p' => ['type' => 'number'], 'V' => ['type' => 'number'], 'T' => ['type' => 'number'],
+                    'steps' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['process' => ['type' => 'string', 'enum' => ['isothermal', 'isobaric', 'isochoric']], 'to' => ['type' => 'number']],
+                        'required' => ['process', 'to'],
+                    ]],
+                    'unknown' => ['type' => 'string'],
+                ],
+                'required' => ['axes', 'p', 'V', 'T', 'steps', 'unknown'],
+            ],
+            // Electric charges (lib/figures/charges.ts): nC, cm; plates in V and cm.
+            'charges' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'points', 'plates']],
+                    'charges' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['x' => ['type' => 'number'], 'y' => ['type' => 'number'], 'q' => ['type' => 'number']],
+                        'required' => ['x', 'y', 'q'],
+                    ]],
+                    'voltage' => ['type' => 'number'], 'gap' => ['type' => 'number'], 'charge' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Charges::UNKNOWNS]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'charges', 'voltage', 'gap', 'charge', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -618,7 +662,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2455,6 +2499,9 @@ PROMPT;
         'ohm' => ['ohm'],
         'energy' => ['energy'],
         'magnet' => ['magnet'],
+        'buoyancy' => ['buoyancy'],
+        'gas' => ['gas'],
+        'charges' => ['charges'],
         'image' => [],
     ];
 
@@ -2620,6 +2667,18 @@ PROMPT;
             .'a coil {"setup": "coil", "flip": false} (current up its near turns: its left end is N); "compass" adds needles; '
             .'"unknown" leaves out "pole", "field" (the lines\' arrows) or "current" for the student. The wire is seen end-on: '
             .'its question says the current flows out of or into the page; one about a wire lying along the page has no figure.',
+        'buoyancy' => 'Archimedes\' force is kind "buoyancy": a body floating {"setup": "float", "rho": 600, "liquid": 1000, '
+            .'"volume": 200, "unknown": "FA"} (kg/m³, cm³; it floats with ρ/ρ_liquid of it under the surface); a body on a '
+            .'dynamometer in air and in a liquid {"setup": "hang", "p1": 5.4, "volume": 200, "liquid": 1000, "unknown": "P2"} '
+            .'(p1 the weight in air, N); a body lowered into a measuring cylinder {"setup": "cylinder", "v1": 100, "volume": 40, '
+            .'"unknown": "V"}; "unknown" is "FA", "rho", "V", "P1", "P2" or "part"; 0 for unused numbers.',
+        'gas' => 'A gas changing state is kind "gas": {"axes": "pV" | "VT" | "pT", "p": 100, "V": 2, "T": 300, "steps": '
+            .'[{"process": "isobaric", "to": 6}], "unknown": "work"} – kPa, L, K; each step isothermal or isobaric to a new '
+            .'V, isochoric to a new T; "unknown" is "p2", "V3", "T2"… (a state\'s number) or "work" (J).',
+        'charges' => 'Electric charges are kind "charges": point charges {"setup": "points", "charges": [{"x": 0, "y": 0, "q": '
+            .'2}, {"x": 3, "y": 0, "q": -2}], "unknown": "F"} (q in nC, places in cm; the field lines are drawn; "F" the '
+            .'Coulomb force between the first two, "r" their distance); a uniform field between plates {"setup": "plates", '
+            .'"voltage": 200, "gap": 2, "charge": 4, "unknown": "E"} (V, cm, nC; "E" or "F").',
     ];
 
     /** Said with any physics drawing. */
@@ -3659,7 +3718,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3731,6 +3790,21 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'buoyancy' => ['setup' => $kind === 'buoyancy' ? $figure['setup'] : 'none', 'unknown' => $kind === 'buoyancy' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'buoyancy' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['rho', 'liquid', 'volume', 'p1', 'v1'], 0), $kind === 'buoyancy' ? array_intersect_key($figure, array_flip(['rho', 'liquid', 'volume', 'p1', 'v1'])) : []),
+            'gas' => [
+                'axes' => $kind === 'gas' ? $figure['axes'] : 'pV',
+                'p' => $kind === 'gas' ? $figure['start']['p'] : 0, 'V' => $kind === 'gas' ? $figure['start']['V'] : 0, 'T' => $kind === 'gas' ? $figure['start']['T'] : 0,
+                'steps' => $kind === 'gas' ? $figure['steps'] : [],
+                'unknown' => $kind === 'gas' ? ($figure['unknown'] ?? 'none') : 'none',
+            ],
+            'charges' => [
+                'setup' => $kind === 'charges' ? $figure['setup'] : 'none',
+                'charges' => $kind === 'charges' ? ($figure['charges'] ?? []) : [],
+                'voltage' => $kind === 'charges' ? ($figure['voltage'] ?? 0) : 0, 'gap' => $kind === 'charges' ? ($figure['gap'] ?? 0) : 0, 'charge' => $kind === 'charges' ? ($figure['charge'] ?? 0) : 0,
+                'unknown' => $kind === 'charges' ? ($figure['unknown'] ?? 'none') : 'none',
+                'values' => $kind === 'charges' && ! empty($figure['show']['values']),
+            ],
             'pressure' => ['setup' => $kind === 'pressure' ? $figure['setup'] : 'none', 'unknown' => $kind === 'pressure' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'pressure' && ! empty($figure['show']['values'])]
                 // The numbers as stored; the one asked is 0, as the model gives it.
                 + array_merge(array_fill_keys(['rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2'], 0), $kind === 'pressure' ? array_diff_key(array_intersect_key($figure, array_flip(['rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2'])), array_flip([$figure['unknown'] ?? ''])) : []),
@@ -4139,6 +4213,26 @@ PROMPT;
                 'unknown' => $figure['magnet']['unknown'] ?? null,
                 'alt' => $figure['alt'] ?? null,
             ]) : null,
+            'buoyancy' => is_array($figure['buoyancy'] ?? null) ? FigureSpec::clean([
+                'kind' => 'buoyancy',
+                'unknown' => ($figure['buoyancy']['unknown'] ?? 'none') === 'none' ? null : $figure['buoyancy']['unknown'],
+                'show' => ($figure['buoyancy']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['buoyancy'], array_flip(['setup', 'rho', 'liquid', 'volume', 'p1', 'v1']))) : null,
+            'gas' => is_array($figure['gas'] ?? null) ? FigureSpec::clean([
+                'kind' => 'gas',
+                'axes' => $figure['gas']['axes'] ?? null,
+                'start' => ['p' => $figure['gas']['p'] ?? null, 'V' => $figure['gas']['V'] ?? null, 'T' => $figure['gas']['T'] ?? null],
+                'steps' => $figure['gas']['steps'] ?? [],
+                'unknown' => $figure['gas']['unknown'] ?? null,
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'charges' => is_array($figure['charges'] ?? null) ? FigureSpec::clean([
+                'kind' => 'charges',
+                'unknown' => ($figure['charges']['unknown'] ?? 'none') === 'none' ? null : $figure['charges']['unknown'],
+                'show' => ($figure['charges']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['charges'], array_flip(['setup', 'charges', 'voltage', 'gap', 'charge']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

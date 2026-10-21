@@ -3,8 +3,11 @@
 namespace App\Services;
 
 use App\Support\BareMath;
+use App\Support\Buoyancy;
+use App\Support\Charges;
 use App\Support\ChemMath;
 use App\Support\Energy;
+use App\Support\Gas;
 use App\Support\HeatCurve;
 use App\Support\Kinematics;
 use App\Support\Machines;
@@ -100,10 +103,10 @@ class AnswerChecker
                 }
             }
             // A throw's height, range or flight time, or a v–t graph's shaded distance, against the figure's own numbers.
-            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine', 'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy'], true)) {
+            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine', 'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges'], true)) {
                 $questions[$i] = $q = match ($q['figure']['kind']) {
                     'machine' => $this->checkMachine($q, $note),
-                    'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy' => $this->checkLight($q, $note),
+                    'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges' => $this->checkLight($q, $note),
                     default => $this->checkKinematics($q, $note),
                 };
                 if ($note !== null) {
@@ -667,10 +670,25 @@ class AnswerChecker
             case 'heating':
                 $value = HeatCurve::asked($figure, $prompt);
                 break;
+            case 'charges':
+                $value = Charges::value($figure);
+                $c = (array) ($figure['charges'] ?? []);
+                // Charges given as numbers (their size, sign aside), and their distance unless asked; plates' U and d.
+                $givens = ($figure['setup'] ?? '') === 'plates'
+                    ? [[(float) ($figure['voltage'] ?? 0), 'n'], [(float) ($figure['gap'] ?? 0), 'n']]
+                    : array_merge(array_map(fn ($q) => [abs((float) $q['q']), 'n'], array_slice($c, 0, 2)), ($figure['unknown'] ?? '') !== 'r' ? [[(float) Charges::facts($figure)['r'], 'n']] : []);
+                if (! self::gives($prompt, $givens)) {
+                    return $q;
+                }
+                break;
             case 'pressure':
             case 'ohm':
             case 'energy':
+            case 'buoyancy':
+            case 'gas':
                 [$value, $givens, $isLength] = match ($figure['kind']) {
+                    'buoyancy' => [Buoyancy::value($figure), Buoyancy::givens($figure), false],
+                    'gas' => [Gas::value($figure), Gas::givens($figure), false],
                     'pressure' => [Pressure::value($figure), Pressure::givens($figure), Pressure::isLength($figure)],
                     'ohm' => [Ohm::value($figure), Ohm::givens($figure), false],
                     default => [Energy::value($figure), Energy::givens($figure), str_starts_with((string) ($figure['unknown'] ?? ''), 'h')],
@@ -1285,7 +1303,7 @@ class AnswerChecker
         // A music figure is put into words too: its notes, their names, the key.
         $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
         // A throw or a motion graph too: its givens and what follows from them.
-        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []) ?? Waves::describe($q['figure'] ?? []) ?? Optics::describe($q['figure'] ?? []) ?? HeatCurve::describe($q['figure'] ?? []) ?? Pressure::describe($q['figure'] ?? []) ?? Ohm::describe($q['figure'] ?? []) ?? Energy::describe($q['figure'] ?? []) ?? Magnets::describe($q['figure'] ?? []);
+        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []) ?? Waves::describe($q['figure'] ?? []) ?? Optics::describe($q['figure'] ?? []) ?? HeatCurve::describe($q['figure'] ?? []) ?? Pressure::describe($q['figure'] ?? []) ?? Ohm::describe($q['figure'] ?? []) ?? Energy::describe($q['figure'] ?? []) ?? Magnets::describe($q['figure'] ?? []) ?? Buoyancy::describe($q['figure'] ?? []) ?? Gas::describe($q['figure'] ?? []) ?? Charges::describe($q['figure'] ?? []);
         if ((! empty($q['figure']) && $stats === null && $music === null && $motion === null) || ! empty($q['option_figures'])) {
             return null;
         }
