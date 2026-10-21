@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -152,6 +152,9 @@ final class FigureSpec
             'projectile' => self::projectile($figure),
             'motion' => self::motion($figure),
             'machine' => self::machine($figure),
+            'wave' => self::wave($figure),
+            'heating' => self::heating($figure),
+            'optics' => self::optics($figure),
         };
         if ($clean === null) {
             return null;
@@ -710,6 +713,137 @@ final class FigureSpec
             + self::unitLang($f);
     }
 
+    /** Names a teacher gave the drawn quantities, by their keys. */
+    private static function names(array $f, array $keys): array
+    {
+        $out = [];
+        foreach ((array) ($f['labels'] ?? []) as $k => $v) {
+            if (in_array($k, $keys, true) && ($t = self::text($v, 12)) !== null) {
+                $out[$k] = $t;
+            }
+        }
+
+        return $out !== [] ? ['labels' => $out] : [];
+    }
+
+    /** The show flags a figure keeps, of those it knows. */
+    private static function flags(array $f, array $keys): array
+    {
+        $show = [];
+        foreach ($keys as $k) {
+            if (is_bool($f['show'][$k] ?? null)) {
+                $show[$k] = $f['show'][$k];
+            }
+        }
+
+        return $show !== [] ? ['show' => $show] : [];
+    }
+
+    /**
+     * A wave (frontend lib/figures/wave.ts): transverse against distance or
+     * time, or longitudinal; λ and A in m, T in s, and what the student finds.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function wave(array $f): ?array
+    {
+        $pos = fn ($v) => ($n = self::number($v)) !== null && $n > 0 ? $n : null;
+        $length = $pos($f['length'] ?? null);
+        $period = $pos($f['period'] ?? null);
+        $amplitude = $pos($f['amplitude'] ?? null);
+        $wave = ($f['wave'] ?? null) === 'longitudinal' ? 'longitudinal' : 'transverse';
+        $axis = $wave === 'transverse' && ($f['axis'] ?? null) === 't' ? 't' : null;
+        if (($axis === 't' ? $period : $length) === null) {
+            return null;
+        }
+        $cycles = is_numeric($f['cycles'] ?? null) ? (int) max(1, min(4, round((float) $f['cycles']))) : null;
+        $unknown = in_array($f['unknown'] ?? null, Waves::UNKNOWNS, true) ? $f['unknown'] : null;
+
+        return ['wave' => $wave] + ($axis ? ['axis' => $axis] : []) + ($length ? ['length' => $length] : []) + ($period ? ['period' => $period] : [])
+            + ($amplitude ? ['amplitude' => $amplitude] : []) + ($cycles ? ['cycles' => $cycles] : []) + ($unknown ? ['unknown' => $unknown] : [])
+            + (is_bool($f['cm'] ?? null) ? ['cm' => $f['cm']] : []) + self::names($f, Waves::UNKNOWNS) + self::flags($f, ['values', 'grid', 'dims']) + self::unitLang($f);
+    }
+
+    /**
+     * A heating or cooling curve (frontend lib/figures/heating.ts): 2–8
+     * points (time in min, temperature in °C), time rising.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function heating(array $f): ?array
+    {
+        $points = [];
+        foreach (self::list($f['points'] ?? []) as $p) {
+            $t = self::number(is_array($p) ? ($p[0] ?? null) : null);
+            $y = self::number(is_array($p) ? ($p[1] ?? null) : null);
+            if ($t === null || $y === null || $t < 0 || $y < -273 || ($points !== [] && $t <= end($points)[0])) {
+                continue;
+            }
+            $points[] = [$t, $y];
+            if (count($points) === 8) {
+                break;
+            }
+        }
+        if (count($points) < 2) {
+            return null;
+        }
+
+        return ['points' => $points] + (($f['letters'] ?? false) === true ? ['letters' => true] : []) + self::flags($f, ['values', 'grid']) + self::unitLang($f);
+    }
+
+    /**
+     * Light bending (frontend lib/figures/optics.ts): a ray between two
+     * media, through a prism, or an object before one or two thin lenses.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function optics(array $f): ?array
+    {
+        $index = fn ($v) => ($n = self::number($v)) !== null && $n >= 1 && $n <= 3 ? $n : null;
+        $angle = fn ($v) => ($n = self::number($v)) !== null && $n >= 0 && $n < 90 ? $n : null;
+        $setup = in_array($f['setup'] ?? null, ['refraction', 'prism', 'lenses'], true) ? $f['setup'] : null;
+        $unknown = in_array($f['unknown'] ?? null, Optics::UNKNOWNS, true) ? $f['unknown'] : null;
+        $style = self::names($f, ['alpha', 'beta', 'gamma', 'critical', 'n1', 'n2', 'i', 'deviation', 'apex', 'f1', 'f2']) + self::flags($f, ['values', 'reflected']) + self::unitLang($f);
+        if ($setup === 'refraction') {
+            [$n1, $n2] = [$index($f['n1'] ?? 1) ?? 1, $index($f['n2'] ?? null)];
+            if ($n2 === null) {
+                return null;
+            }
+            $unknown = in_array($unknown, ['beta', 'critical'], true) && ($unknown !== 'critical' || $n1 > $n2) ? $unknown : null;
+
+            return ['setup' => 'refraction', 'n1' => $n1, 'n2' => $n2, 'angle' => $angle($f['angle'] ?? null) ?? 40] + ($unknown ? ['unknown' => $unknown] : []) + $style;
+        }
+        if ($setup === 'prism') {
+            $apex = self::number($f['apex'] ?? null);
+            $n = $index($f['n'] ?? null);
+            if ($apex === null || $apex < 10 || $apex > 90 || $n === null) {
+                return null;
+            }
+
+            return ['setup' => 'prism', 'apex' => $apex, 'n' => $n, 'angle' => $angle($f['angle'] ?? null) ?? 40] + ($unknown === 'deviation' ? ['unknown' => 'deviation'] : []) + $style;
+        }
+        if ($setup !== 'lenses') {
+            return null;
+        }
+        $lenses = [];
+        foreach (array_slice(self::list($f['lenses'] ?? []), 0, 2) as $l) {
+            $x = self::number(is_array($l) ? ($l['x'] ?? null) : null);
+            $focal = self::number(is_array($l) ? ($l['f'] ?? null) : null);
+            if ($x !== null && $focal !== null && abs($focal) >= 0.1) {
+                $lenses[] = ['x' => $x, 'f' => $focal];
+            }
+        }
+        usort($lenses, fn ($a, $b) => $a['x'] <=> $b['x']);
+        $ox = self::number($f['object']['x'] ?? null);
+        $oh = self::number($f['object']['h'] ?? null);
+        if ($lenses === [] || $ox === null || $ox >= $lenses[0]['x']) {
+            return null;
+        }
+
+        return ['setup' => 'lenses', 'lenses' => $lenses, 'object' => ['x' => $ox, 'h' => $oh !== null && $oh > 0 ? $oh : 4]]
+            + ($unknown === 'image' ? ['unknown' => 'image'] : []) + $style;
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -717,7 +851,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics'];
 
     /**
      * A physics figure with its units spelt in a test's language

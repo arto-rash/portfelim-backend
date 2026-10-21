@@ -4,12 +4,15 @@ namespace App\Services;
 
 use App\Support\BareMath;
 use App\Support\ChemMath;
+use App\Support\HeatCurve;
 use App\Support\Kinematics;
 use App\Support\Machines;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
+use App\Support\Optics;
 use App\Support\StatsMath;
 use App\Support\VennMath;
+use App\Support\Waves;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -93,8 +96,12 @@ class AnswerChecker
                 }
             }
             // A throw's height, range or flight time, or a v–t graph's shaded distance, against the figure's own numbers.
-            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine'], true)) {
-                $questions[$i] = $q = ($q['figure']['kind'] === 'machine' ? $this->checkMachine($q, $note) : $this->checkKinematics($q, $note));
+            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine', 'wave', 'optics', 'heating'], true)) {
+                $questions[$i] = $q = match ($q['figure']['kind']) {
+                    'machine' => $this->checkMachine($q, $note),
+                    'wave', 'optics', 'heating' => $this->checkLight($q, $note),
+                    default => $this->checkKinematics($q, $note),
+                };
                 if ($note !== null) {
                     $stats['fixed']++;
                     $explain[$i] = $note;
@@ -616,6 +623,77 @@ class AnswerChecker
         }
 
         return $this->keyAgainst($q, $value, Machines::isLength($figure), "The machine's own numbers give", 'machine', $note, Machines::isMass($figure) ? Machines::g($figure) : null);
+    }
+
+    /**
+     * A wave, light or heating-curve question checked against its figure:
+     * the wave's λ, A, T, f or v; a refraction or critical angle, a prism's
+     * deviation, the image a lens makes; the temperature or duration of the
+     * change of state a question names. Only when the problem's numbers are
+     * the drawing's. As checkKinematics otherwise.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkLight(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $figure = $q['figure'] ?? [];
+        $prompt = (string) ($q['prompt'] ?? '');
+        $value = null;
+        $isLength = false;
+        switch ($figure['kind'] ?? null) {
+            case 'wave':
+                $value = Waves::value($figure);
+                $isLength = Waves::isLength($figure);
+                if (! self::gives($prompt, Waves::givens($figure))) {
+                    return $q;
+                }
+                break;
+            case 'optics':
+                $value = Optics::value($figure);
+                if (! self::gives($prompt, array_map(fn ($v) => [$v, 'n'], Optics::givens($figure)))) {
+                    return $q;
+                }
+                // A virtual image's distance is often written without its sign.
+                if ($value !== null && $value < 0 && ($written = StatsMath::numberIn((string) ($q['answer'] ?? ''))) !== null && $written > 0) {
+                    $value = abs($value);
+                }
+                break;
+            case 'heating':
+                $value = HeatCurve::asked($figure, $prompt);
+                break;
+        }
+        if ($value === null) {
+            return $q;
+        }
+
+        return $this->keyAgainst($q, $value, $isLength, "The drawing's own numbers give", (string) $figure['kind'], $note);
+    }
+
+    /**
+     * Whether a problem's text gives every number: a length in m or cm, any
+     * other as it is.
+     *
+     * @param  list<array{0: float, 1: string}>  $givens
+     */
+    private static function gives(string $prompt, array $givens): bool
+    {
+        $numbers = array_map(fn ($n) => (float) str_replace(',', '.', $n), preg_match_all('/\d+(?:[.,]\d+)?/', $prompt, $m) ? $m[0] : []);
+        foreach ($givens as [$v, $kind]) {
+            $forms = $kind === 'len' ? [$v, $v * 100] : [$v];
+            $found = false;
+            foreach ($numbers as $n) {
+                foreach ($forms as $w) {
+                    $found = $found || abs($n - $w) < 1e-6;
+                }
+            }
+            if (! $found) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -1191,7 +1269,7 @@ class AnswerChecker
         // A music figure is put into words too: its notes, their names, the key.
         $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
         // A throw or a motion graph too: its givens and what follows from them.
-        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []);
+        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []) ?? Waves::describe($q['figure'] ?? []) ?? Optics::describe($q['figure'] ?? []) ?? HeatCurve::describe($q['figure'] ?? []);
         if ((! empty($q['figure']) && $stats === null && $music === null && $motion === null) || ! empty($q['option_figures'])) {
             return null;
         }

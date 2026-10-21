@@ -16,8 +16,10 @@ use App\Support\InlinePictures;
 use App\Support\Machines;
 use App\Support\MapUnits;
 use App\Support\MusicMath;
+use App\Support\Optics;
 use App\Support\PhysicsScene;
 use App\Support\VennMath;
+use App\Support\Waves;
 use Illuminate\Http\Client\Batch;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -177,7 +179,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -411,6 +413,49 @@ class OpenRouterService
                 ],
                 'required' => ['type', 'length', 'pivot', 'height', 'radius', 'axle', 'efficiency', 'mass', 'g', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
             ],
+            // A wave (lib/figures/wave.ts): λ, A in m, T in s; "unknown" what the student finds.
+            'wave' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'type' => ['type' => 'string', 'enum' => ['none', 'transverse', 'longitudinal']],
+                    'axis' => ['type' => 'string', 'enum' => ['x', 't']],
+                    'length' => ['type' => 'number'], 'period' => ['type' => 'number'], 'amplitude' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Waves::UNKNOWNS]],
+                    'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['type', 'axis', 'length', 'period', 'amplitude', 'unknown', 'values'],
+            ],
+            // A heating or cooling curve (lib/figures/heating.ts): time in min, temperature in °C.
+            'heating' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'points' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['t' => ['type' => 'number'], 'temp' => ['type' => 'number']],
+                        'required' => ['t', 'temp'],
+                    ]],
+                    'letters' => ['type' => 'boolean'],
+                ],
+                'required' => ['points', 'letters'],
+            ],
+            // Light bending (lib/figures/optics.ts): two media, a prism, or one or two thin lenses (cm).
+            'optics' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'refraction', 'prism', 'lenses']],
+                    'n1' => ['type' => 'number'], 'n2' => ['type' => 'number'], 'angle' => ['type' => 'number'],
+                    'apex' => ['type' => 'number'], 'n' => ['type' => 'number'],
+                    'lenses' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['x' => ['type' => 'number'], 'f' => ['type' => 'number']],
+                        'required' => ['x', 'f'],
+                    ]],
+                    'object_x' => ['type' => 'number'], 'object_h' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Optics::UNKNOWNS]],
+                    'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'n1', 'n2', 'angle', 'apex', 'n', 'lenses', 'object_x', 'object_h', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -526,7 +571,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2356,6 +2401,9 @@ PROMPT;
         'projectile' => ['projectile'],
         'motion' => ['motion'],
         'machine' => ['machine'],
+        'wave' => ['wave'],
+        'heating' => ['heating'],
+        'optics' => ['optics'],
         'image' => [],
     ];
 
@@ -2413,6 +2461,11 @@ PROMPT;
 
         // Too many kinds at once: the topic's own and the small ones, so the request still goes through.
         if (strlen((string) json_encode(self::figureSchema($kinds))) > self::FIGURE_SCHEMA_BUDGET) {
+            $kinds = array_values(array_unique([...$topical, ...self::ANY_KINDS]));
+        }
+        // A topic that touches everything (a year's review in physics): its last-named drawings go until it fits.
+        while (count($topical) > 1 && strlen((string) json_encode(self::figureSchema($kinds))) > self::FIGURE_SCHEMA_BUDGET) {
+            array_pop($topical);
             $kinds = array_values(array_unique([...$topical, ...self::ANY_KINDS]));
         }
 
@@ -2481,6 +2534,21 @@ PROMPT;
             .'("eta" the efficiency): the drawing writes "?" for it and works it out, so give the other numbers exactly as '
             .'the problem does; "none" when nothing is found. Loads are in N; "mass": true when the problem gives the load '
             .'as a mass: then "load" and each "box" size are that mass in kg, with its "g"; "efficiency" in % (100 ideal).',
+        'wave' => 'A wave is kind "wave": {"type": "transverse" | "longitudinal", "axis": "x" (against distance) | "t" '
+            .'(against time), "length": λ in m, "period": T in s (0 when not given), "amplitude": A in m, "unknown": what '
+            .'the student finds – "lambda", "A", "T", "f" (frequency), "v" (speed) – or "none"}; the drawing writes "?" for '
+            .'it, so give the other numbers exactly as the problem does.',
+        'heating' => 'A heating or cooling curve is kind "heating": {"points": [{"t": 0, "temp": -20}, {"t": 4, "temp": 0}, '
+            .'{"t": 10, "temp": 0}, {"t": 16, "temp": 100}], "letters": true} – time in minutes, temperature in °C, only '
+            .'its corners; a flat piece is a change of state (melting, boiling; condensing, freezing while cooling) at '
+            .'the substance\'s real temperature; "letters" names the corners A, B, C… for "which part is the melting".',
+        'optics' => 'Light bending is kind "optics": a ray between two media {"setup": "refraction", "n1": 1, "n2": 1.5, '
+            .'"angle": 30} (the angle of incidence; "unknown": "beta" the refraction angle, or "critical" when going into '
+            .'the less dense medium); a ray through a prism {"setup": "prism", "apex": 60, "n": 1.5, "angle": 40, '
+            .'"unknown": "deviation"}; an object before one or two thin lenses {"setup": "lenses", "lenses": [{"x": 0, '
+            .'"f": 10}], "object_x": -30, "object_h": 4, "unknown": "image"} (cm along the axis, f negative for a '
+            .'diverging lens; "image" is the last image\'s distance from the last lens, the answer). A plane mirror or '
+            .'one lens\'s rays alone are kind "physics", scene "lens" or "mirror".',
     ];
 
     /** Said with any physics drawing. */
@@ -3520,7 +3588,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3592,6 +3660,32 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'wave' => [
+                'type' => $kind === 'wave' ? $figure['wave'] : 'none',
+                'axis' => $kind === 'wave' ? ($figure['axis'] ?? 'x') : 'x',
+                'length' => $kind === 'wave' ? ($figure['length'] ?? 0) : 0,
+                'period' => $kind === 'wave' ? ($figure['period'] ?? 0) : 0,
+                'amplitude' => $kind === 'wave' ? ($figure['amplitude'] ?? 0) : 0,
+                'unknown' => $kind === 'wave' ? ($figure['unknown'] ?? 'none') : 'none',
+                'values' => $kind === 'wave' && ! empty($figure['show']['values']),
+            ],
+            'heating' => [
+                'points' => $kind === 'heating' ? array_map(fn ($p) => ['t' => $p[0], 'temp' => $p[1]], $figure['points']) : [],
+                'letters' => $kind === 'heating' && ! empty($figure['letters']),
+            ],
+            'optics' => [
+                'setup' => $kind === 'optics' ? $figure['setup'] : 'none',
+                'n1' => $kind === 'optics' ? ($figure['n1'] ?? 0) : 0,
+                'n2' => $kind === 'optics' ? ($figure['n2'] ?? 0) : 0,
+                'angle' => $kind === 'optics' ? ($figure['angle'] ?? 0) : 0,
+                'apex' => $kind === 'optics' ? ($figure['apex'] ?? 0) : 0,
+                'n' => $kind === 'optics' ? ($figure['n'] ?? 0) : 0,
+                'lenses' => $kind === 'optics' ? ($figure['lenses'] ?? []) : [],
+                'object_x' => $kind === 'optics' ? ($figure['object']['x'] ?? 0) : 0,
+                'object_h' => $kind === 'optics' ? ($figure['object']['h'] ?? 0) : 0,
+                'unknown' => $kind === 'optics' ? ($figure['unknown'] ?? 'none') : 'none',
+                'values' => $kind === 'optics' && ! empty($figure['show']['values']),
+            ],
             'motion' => [
                 'graph' => $kind === 'motion' ? $figure['graph'] : 'none',
                 'points' => $kind === 'motion' ? array_map(fn ($p) => ['t' => $p[0], 'y' => $p[1]], $figure['points']) : [],
@@ -3898,6 +3992,30 @@ PROMPT;
                 'efficiency' => ($figure['machine']['efficiency'] ?? 100) < 100 ? $figure['machine']['efficiency'] : null,
                 'alt' => $figure['alt'] ?? null,
             ] + array_intersect_key(self::machineInNewtons($figure['machine']), array_flip(['radius', 'axle', 'mass', 'g', 'length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
+            'wave' => is_array($figure['wave'] ?? null) ? FigureSpec::clean([
+                'kind' => 'wave',
+                'wave' => $figure['wave']['type'] ?? null,
+                'axis' => $figure['wave']['axis'] ?? null,
+                'length' => $figure['wave']['length'] ?? null,
+                'period' => $figure['wave']['period'] ?? null,
+                'amplitude' => $figure['wave']['amplitude'] ?? null,
+                'unknown' => ($figure['wave']['unknown'] ?? 'none') === 'none' ? null : $figure['wave']['unknown'],
+                'show' => ($figure['wave']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'heating' => is_array($figure['heating'] ?? null) ? FigureSpec::clean([
+                'kind' => 'heating',
+                'points' => array_map(fn ($p) => is_array($p) ? [$p['t'] ?? null, $p['temp'] ?? null] : null, (array) ($figure['heating']['points'] ?? [])),
+                'letters' => ($figure['heating']['letters'] ?? false) === true,
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'optics' => is_array($figure['optics'] ?? null) ? FigureSpec::clean([
+                'kind' => 'optics',
+                'object' => ['x' => $figure['optics']['object_x'] ?? null, 'h' => $figure['optics']['object_h'] ?? null],
+                'unknown' => ($figure['optics']['unknown'] ?? 'none') === 'none' ? null : $figure['optics']['unknown'],
+                'show' => ($figure['optics']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['optics'], array_flip(['setup', 'n1', 'n2', 'angle', 'apex', 'n', 'lenses']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

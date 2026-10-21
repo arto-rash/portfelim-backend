@@ -133,7 +133,9 @@ final class FigureIntent
         '/(*UCP)\bkinemati|\batil(an|mis|ir|dig)|\bucus|\btecil|\byerdeyism|\bhereket|\bsuret|\bserbest dusme|кинемат|брош|брос|пол[её]т|ускорен|перемещени|движени|скорост|свободн\w* паден|\bkinematic|\bprojectile|\bthrown|\bacceleration|\bvelocity|\bmotion|\bfree fall/u' => ['projectile', 'motion'],
         '/(*UCP)\bling\b|\blingi|\bquvve qolu|\bblok|\bpolispast|\bmexanizm|\bcarx|\bmoment|\byay(in|i|a|da|lar)?\b|\bhuk\b|\belastik|рычаг|\bблок|полиспаст|механизм|ворот|пружин|\bгук|упруг|\blever|\bpulley|\bmachine|\bwheel and axle|\bspring|\bhooke|\belastic/u' => ['machine'],
         '/(*UCP)\belektrik|\bdovre|\bcereyan|\bgerginlik|\bmuqavimet|\bom qanun|\bampermetr|\bvoltmetr|\bэлектр|\bцеп[иь]|\bток|напряжени|сопротивлен|\bом[аеу]?\b|\belectric|\bcircuit|\bcurrent|\bvoltage|\bresist/u' => ['circuit'],
-        '/(*UCP)\blinza|\bguzgu|\bisig|\bsinma|\bprizma|\boptik|\bлинз|зеркал|\bсвет|преломлени|призм|оптик|\blens|\bmirror|\blight\b|\brefract|\bprism|\boptic/u' => ['physics'],
+        '/(*UCP)\blinza|\bguzgu|\bisig|\bsinma|\bprizma|\boptik|\btam daxili|\bлинз|зеркал|\bсвет|преломлени|призм|оптик|полное внутреннее|\blens|\bmirror|\blight\b|\brefract|\bprism|\boptic|\btotal internal/u' => ['physics', 'optics'],
+        '/(*UCP)\bdalga|\breqs|\btezlik|\bamplitud|\bperiod|\bses\b|\bволн|колебани|частот|амплитуд|\bпериод|\bзвук|\bwave|\boscillat|\bfrequenc|\bamplitude|\bsound/u' => ['wave'],
+        '/(*UCP)\bistilik|\bqizma|\bsoyuma|\berime|\bqaynama|\bbuxarlanma|\bkondensasiya|\bkristallas|\bberkime|\baqreqat|\btemperatur|нагреван|охлажден|плавлени|кипени|кристаллизац|конденсац|агрегатн|температур|\bheating|\bcooling|\bmelting|\bboiling|\bfreezing|\bcondensation|\bstates of matter|\btemperature/u' => ['heating'],
     ];
 
     /**
