@@ -68,6 +68,7 @@ class VariantLabelTest extends TestCase
             $html = view($view, $data)->render();
             $this->assertMatchesRegularExpression('/<div class="variant">Variant 2<\/div>/', $html, $view);
             $this->assertStringContainsString('<div class="title">Faizlər', $html);
+            $this->assertLessThan(strpos($html, 'class="variant"'), strpos($html, 'class="title"'), 'the variant comes under the title');
         }
         $this->assertStringNotContainsString('class="variant"', view('pdf.test', ['set' => $alone, 'withAnswers' => false])->render());
 
@@ -80,6 +81,6 @@ class VariantLabelTest extends TestCase
         $zip->close();
         @unlink($tmp);
         $this->assertStringContainsString('Variant 2', $xml);
-        $this->assertLessThan(strpos($xml, 'Faizlər'), strpos($xml, 'Variant 2'), 'the variant comes first, above the title');
+        $this->assertGreaterThan(strpos($xml, 'Faizlər'), strpos($xml, 'Variant 2'), 'the variant comes under the title');
     }
 }
