@@ -60,4 +60,11 @@ class Round5FiguresTest extends TestCase
         $this->assertContains('gas', $kinds);
         $this->assertNotContains('graph', $kinds);
     }
+
+    public function test_a_gas_without_the_numbers_its_graph_needs_not(): void
+    {
+        $g = FigureSpec::clean(['kind' => 'gas', 'axes' => 'VT', 'start' => ['p' => 0, 'V' => 2, 'T' => 300], 'steps' => [['process' => 'isobaric', 'to' => 6]], 'unknown' => 'T']);
+        $this->assertSame('T2', $g['unknown']);
+        $this->assertEqualsWithDelta(900, Gas::value($g), 1e-9);
+    }
 }

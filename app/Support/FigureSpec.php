@@ -986,12 +986,11 @@ final class FigureSpec
      */
     private static function gas(array $f): ?array
     {
+        // A number the graph does not need (p on V–T, T on an isotherm) may be left out: the book's 100 kPa, 300 K, 2 L.
         $start = [];
-        foreach (['p', 'V', 'T'] as $k) {
-            if (($n = self::number($f['start'][$k] ?? null)) === null || $n <= 0) {
-                return null;
-            }
-            $start[$k] = $n;
+        foreach (['p' => 100, 'V' => 2, 'T' => 300] as $k => $book) {
+            $n = self::number($f['start'][$k] ?? null);
+            $start[$k] = $n !== null && $n > 0 ? $n : $book;
         }
         $steps = [];
         foreach (array_slice(self::list($f['steps'] ?? []), 0, 3) as $s) {
@@ -1003,7 +1002,9 @@ final class FigureSpec
         if ($steps === []) {
             return null;
         }
-        $unknown = is_string($f['unknown'] ?? null) && ($f['unknown'] === 'work' || (preg_match('/^[pVT]([1-4])$/', $f['unknown'], $m) && (int) $m[1] <= count($steps) + 1)) ? $f['unknown'] : null;
+        // A bare "T" (or p, V) is the last state's.
+        $u = is_string($f['unknown'] ?? null) && preg_match('/^[pVT]$/', $f['unknown']) ? $f['unknown'].(count($steps) + 1) : ($f['unknown'] ?? null);
+        $unknown = is_string($u) && ($u === 'work' || (preg_match('/^[pVT]([1-4])$/', $u, $m) && (int) $m[1] <= count($steps) + 1)) ? $u : null;
 
         return ['axes' => in_array($f['axes'] ?? null, ['VT', 'pT'], true) ? $f['axes'] : 'pV', 'start' => $start, 'steps' => $steps]
             + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values', 'grid']) + self::unitLang($f);
