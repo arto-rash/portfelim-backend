@@ -82,4 +82,14 @@ class Round5FiguresTest extends TestCase
         $this->assertNotNull($p);
         $this->assertFalse($p['show']['values']);
     }
+
+    public function test_a_gas_step_to_a_temperature(): void
+    {
+        $model = OpenRouterService::figureForModel(null);
+        $model['kind'] = 'gas';
+        $model['gas'] = ['axes' => 'VT', 'p' => 100, 'V' => 2, 'T' => 300, 'unknown' => 'V2', 'steps' => [['process' => 'isobaric', 'p' => 0, 'V' => 0, 'T' => 600]]];
+        $g = OpenRouterService::figureFrom($model);
+        $this->assertEquals(4, $g['steps'][0]['to']);
+        $this->assertEqualsWithDelta(4, Gas::value($g), 1e-9);
+    }
 }

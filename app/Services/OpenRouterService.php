@@ -525,8 +525,8 @@ class OpenRouterService
                     'p' => ['type' => 'number'], 'V' => ['type' => 'number'], 'T' => ['type' => 'number'],
                     'steps' => ['type' => 'array', 'items' => [
                         'type' => 'object', 'additionalProperties' => false,
-                        'properties' => ['process' => ['type' => 'string', 'enum' => ['isothermal', 'isobaric', 'isochoric']], 'to' => ['type' => 'number']],
-                        'required' => ['process', 'to'],
+                        'properties' => ['process' => ['type' => 'string', 'enum' => ['isothermal', 'isobaric', 'isochoric']], 'p' => ['type' => 'number'], 'V' => ['type' => 'number'], 'T' => ['type' => 'number']],
+                        'required' => ['process', 'p', 'V', 'T'],
                     ]],
                     'unknown' => ['type' => 'string'],
                 ],
@@ -2676,8 +2676,9 @@ PROMPT;
             .'cylinder {"setup": "cylinder", "v1": 100, "v2": 140, "unknown": "V"} (the levels before and after, cm³); '
             .'"unknown" is "FA", "rho", "V", "P1", "P2" or "part"; 0 for unused numbers.',
         'gas' => 'A gas changing state is kind "gas": {"axes": "pV" | "VT" | "pT", "p": 100, "V": 2, "T": 300, "steps": '
-            .'[{"process": "isobaric", "to": 6}], "unknown": "work"} – kPa, L, K; each step isothermal or isobaric to a new '
-            .'V, isochoric to a new T; "unknown" is "p2", "V3", "T2"… (a state\'s number) or "work" (J).',
+            .'[{"process": "isobaric", "p": 0, "V": 6, "T": 0}], "unknown": "work"} – kPa, L, K; each step gives the one '
+            .'number the problem states for the next state (its p, V or T), 0 for the others; "unknown" is "p2", "V3", '
+            .'"T2"… (a state\'s number) or "work" (J).',
         'charges' => 'Electric charges are kind "charges": point charges {"setup": "points", "charges": [{"x": 0, "y": 0, "q": '
             .'2}, {"x": 3, "y": 0, "q": -2}], "unknown": "F"} (q in nC, places in cm; the field lines are drawn; "F" the '
             .'Coulomb force between the first two, "r" their distance); a uniform field between plates {"setup": "plates", '
@@ -3798,7 +3799,8 @@ PROMPT;
             'gas' => [
                 'axes' => $kind === 'gas' ? $figure['axes'] : 'pV',
                 'p' => $kind === 'gas' ? $figure['start']['p'] : 0, 'V' => $kind === 'gas' ? $figure['start']['V'] : 0, 'T' => $kind === 'gas' ? $figure['start']['T'] : 0,
-                'steps' => $kind === 'gas' ? $figure['steps'] : [],
+                // Each step's target in its own quantity: V for isothermal and isobaric, T for isochoric.
+                'steps' => $kind === 'gas' ? array_map(fn ($st) => ['process' => $st['process'], 'p' => 0, 'V' => $st['process'] === 'isochoric' ? 0 : $st['to'], 'T' => $st['process'] === 'isochoric' ? $st['to'] : 0], $figure['steps']) : [],
                 'unknown' => $kind === 'gas' ? ($figure['unknown'] ?? 'none') : 'none',
             ],
             'charges' => [
@@ -3883,6 +3885,40 @@ PROMPT;
             ],
             'alt' => (string) ($figure['alt'] ?? ''),
         ];
+    }
+
+    /**
+     * The model's gas steps as the figure keeps them: each to a new V
+     * (isothermal, isobaric) or T (isochoric), from whichever of p, V, T the
+     * model gave — "to 600 K" on an isobaric step is a temperature, not a
+     * volume of 600 L.
+     *
+     * @return list<array{process: string, to: float}>
+     */
+    private static function gasSteps(array $g): array
+    {
+        $s = ['p' => (float) ($g['p'] ?? 0) ?: 100, 'V' => (float) ($g['V'] ?? 0) ?: 2, 'T' => (float) ($g['T'] ?? 0) ?: 300];
+        $out = [];
+        foreach (array_slice((array) ($g['steps'] ?? []), 0, 3) as $st) {
+            $pr = $st['process'] ?? 'isobaric';
+            [$p, $v, $t] = [(float) ($st['p'] ?? 0), (float) ($st['V'] ?? 0), (float) ($st['T'] ?? 0)];
+            $to = match ($pr) {
+                'isothermal' => $v > 0 ? $v : ($p > 0 ? $s['p'] * $s['V'] / $p : 0),
+                'isobaric' => $v > 0 ? $v : ($t > 0 ? $s['V'] * $t / $s['T'] : 0),
+                default => $t > 0 ? $t : ($p > 0 ? $s['T'] * $p / $s['p'] : 0),
+            };
+            if ($to <= 0) {
+                continue;
+            }
+            $out[] = ['process' => $pr, 'to' => round($to, 6)];
+            $s = match ($pr) {
+                'isothermal' => ['p' => $s['p'] * $s['V'] / $to, 'V' => $to, 'T' => $s['T']],
+                'isobaric' => ['p' => $s['p'], 'V' => $to, 'T' => $s['T'] * $to / $s['V']],
+                default => ['p' => $s['p'] * $to / $s['T'], 'V' => $s['V'], 'T' => $to],
+            };
+        }
+
+        return $out;
     }
 
     /**
@@ -4226,7 +4262,7 @@ PROMPT;
                 'kind' => 'gas',
                 'axes' => $figure['gas']['axes'] ?? null,
                 'start' => ['p' => $figure['gas']['p'] ?? null, 'V' => $figure['gas']['V'] ?? null, 'T' => $figure['gas']['T'] ?? null],
-                'steps' => $figure['gas']['steps'] ?? [],
+                'steps' => self::gasSteps($figure['gas']),
                 'unknown' => $figure['gas']['unknown'] ?? null,
                 'alt' => $figure['alt'] ?? null,
             ]) : null,
