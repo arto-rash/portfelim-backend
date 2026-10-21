@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -166,6 +166,8 @@ final class FigureSpec
             'nucleus' => self::nucleus($figure),
             'collision' => self::collision($figure),
             'circular' => self::circular($figure),
+            'instrument' => self::instrument($figure),
+            'atommodel' => self::atommodel($figure),
         };
         if ($clean === null) {
             return null;
@@ -1167,6 +1169,57 @@ final class FigureSpec
         return $out + ($unknown ? ['unknown' => $unknown] : []) + $flags + self::unitLang($f);
     }
 
+    /**
+     * A measuring instrument (frontend lib/figures/instrument.ts): its scale
+     * and what it shows.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function instrument(array $f): ?array
+    {
+        $kind = in_array($f['instrument'] ?? null, Instruments::KINDS, true) ? $f['instrument'] : null;
+        $value = self::number($f['value'] ?? null);
+        if ($kind === null || $value === null) {
+            return null;
+        }
+        $out = ['instrument' => $kind, 'value' => $value];
+        foreach (['min', 'max', 'step', 'minor', 'start'] as $k) {
+            if (($n = self::number($f[$k] ?? null)) !== null && ($k === 'min' || $k === 'start' || $n > 0)) {
+                $out[$k] = $n;
+            }
+        }
+        // A scale that does not hold the reading is the default one.
+        if (isset($out['min'], $out['max']) && ($out['max'] <= $out['min'] || $value < $out['min'] || $value > $out['max'])) {
+            unset($out['min'], $out['max'], $out['step'], $out['minor']);
+        }
+
+        return $out + (in_array($f['unknown'] ?? null, ['reading', 'division'], true) ? ['unknown' => $f['unknown']] : []) + self::unitLang($f);
+    }
+
+    /**
+     * A model of the atom (frontend lib/figures/atommodel.ts): Thomson's,
+     * Rutherford's, Bohr's with an electron's jump.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function atommodel(array $f): ?array
+    {
+        $model = in_array($f['model'] ?? null, ['thomson', 'rutherford', 'bohr'], true) ? $f['model'] : null;
+        if ($model === null) {
+            return null;
+        }
+        $out = ['model' => $model];
+        if ($model === 'bohr') {
+            foreach (['from', 'to', 'orbits'] as $k) {
+                if (is_numeric($f[$k] ?? null) && (int) $f[$k] >= 1 && (int) $f[$k] <= 5) {
+                    $out[$k] = (int) $f[$k];
+                }
+            }
+        }
+
+        return $out + self::unitLang($f);
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -1526,7 +1579,9 @@ final class FigureSpec
             + ($mass >= $z && $mass <= 300 ? ['massNumber' => $mass] : [])
             + ($view !== null ? ['view' => $view] : [])
             + ($show !== [] ? ['show' => $show] : [])
-            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+            + (in_array($f['lang'] ?? null, ['ru', 'en'], true) ? ['lang' => $f['lang']] : [])
+            // Drawn from the Fizika section: it opens there again.
+            + (($f['physics'] ?? false) === true ? ['physics' => true] : []);
     }
 
     /**

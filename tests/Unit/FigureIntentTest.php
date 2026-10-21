@@ -41,7 +41,7 @@ class FigureIntentTest extends TestCase
 
     public function test_subject_defaults_when_no_term_matches(): void
     {
-        $this->assertSame(['kind' => 'physics', 'share' => 0.25, 'kinds' => ['nucleus']], FigureIntent::for('Fizika', 'Atomun quruluşu'));
+        $this->assertSame(['kind' => 'physics', 'share' => 0.25, 'kinds' => ['nucleus', 'atommodel', 'atom']], FigureIntent::for('Fizika', 'Atomun quruluşu'));
         $this->assertSame(['physics', 'circuit', 'projectile', 'motion', 'machine'], FigureIntent::for('Fizika', 'Ölçü vahidləri')['kinds']);
         $this->assertSame(['kind' => 'map', 'share' => 0.2], FigureIntent::for('Coğrafiya', 'Əhali'));
     }

@@ -16,6 +16,7 @@ use App\Support\FigureIntent;
 use App\Support\FigureSpec;
 use App\Support\Gas;
 use App\Support\InlinePictures;
+use App\Support\Instruments;
 use App\Support\Machines;
 use App\Support\Magnets;
 use App\Support\MapUnits;
@@ -185,7 +186,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -587,6 +588,26 @@ class OpenRouterService
                 ],
                 'required' => ['radius', 'speed', 'period', 'unknown', 'values'],
             ],
+            // A measuring instrument (lib/figures/instrument.ts): its scale and what it shows.
+            'instrument' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'instrument' => ['type' => 'string', 'enum' => ['none', ...Instruments::KINDS]],
+                    'min' => ['type' => 'number'], 'max' => ['type' => 'number'], 'step' => ['type' => 'number'], 'minor' => ['type' => 'integer'],
+                    'value' => ['type' => 'number'], 'start' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'reading', 'division']],
+                ],
+                'required' => ['instrument', 'min', 'max', 'step', 'minor', 'value', 'start', 'unknown'],
+            ],
+            // A model of the atom (lib/figures/atommodel.ts).
+            'atommodel' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'model' => ['type' => 'string', 'enum' => ['none', 'thomson', 'rutherford', 'bohr']],
+                    'from' => ['type' => 'integer'], 'to' => ['type' => 'integer'],
+                ],
+                'required' => ['model', 'from', 'to'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -702,7 +723,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2546,6 +2567,8 @@ PROMPT;
         'nucleus' => ['nucleus'],
         'collision' => ['collision'],
         'circular' => ['circular'],
+        'instrument' => ['instrument'],
+        'atommodel' => ['atommodel'],
         'image' => [],
     ];
 
@@ -2740,6 +2763,14 @@ PROMPT;
             .'"u1", "u2" or "p").',
         'circular' => 'A body going round a circle is kind "circular": {"radius": 2, "speed": 4, "period": 0, "unknown": "a"} '
             .'(m, m/s, s; the speed or the period, the other 0; "unknown" "v", "a", "T", "f", "omega" or "R").',
+        'instrument' => 'A measuring instrument is kind "instrument": {"instrument": "cylinder" | "dynamometer" | "thermometer" | '
+            .'"ammeter" | "voltmeter" | "ruler" | "stopwatch", "value": 65, "unknown": "reading"} – "value" what it shows '
+            .'(a ruler: where the object ends, "start" where it begins); "unknown" "reading" (what it shows) or "division" '
+            .'(the scale division); min, max, step (numbered every) and minor (divisions between) for its own scale, all 0 '
+            .'for the usual one. Questions like "Cihaz nə göstərir?", "Bölgü qiyməti nədir?".',
+        'atommodel' => 'A model of the atom is kind "atommodel": {"model": "thomson" | "rutherford" | "bohr", "from": 3, "to": 2} '
+            .'(Bohr\'s: an electron jumping from orbit n = from to n = to, 0 for none); for questions on the models\' story. '
+            .'An atom\'s shells with its electrons, or its nucleus\'s protons and neutrons, is kind "atom".',
     ];
 
     /** Said with any physics drawing. */
@@ -3779,7 +3810,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3851,6 +3882,9 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'instrument' => ['instrument' => $kind === 'instrument' ? $figure['instrument'] : 'none', 'unknown' => $kind === 'instrument' ? ($figure['unknown'] ?? 'none') : 'none']
+                + array_merge(array_fill_keys(['min', 'max', 'step', 'minor', 'value', 'start'], 0), $kind === 'instrument' ? array_intersect_key($figure, array_flip(['min', 'max', 'step', 'minor', 'value', 'start'])) : []),
+            'atommodel' => ['model' => $kind === 'atommodel' ? $figure['model'] : 'none', 'from' => $kind === 'atommodel' ? ($figure['from'] ?? 0) : 0, 'to' => $kind === 'atommodel' ? ($figure['to'] ?? 0) : 0],
             'oscillation' => ['setup' => $kind === 'oscillation' ? $figure['setup'] : 'none', 'period' => 0, 'unknown' => $kind === 'oscillation' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'oscillation' && ! empty($figure['show']['values'])]
                 + array_merge(array_fill_keys(['length', 'mass', 'k', 'amplitude'], 0), $kind === 'oscillation' ? array_intersect_key($figure, array_flip(['length', 'mass', 'k', 'amplitude'])) : []),
             'nucleus' => [
@@ -4373,6 +4407,18 @@ PROMPT;
                 'show' => ($figure['circular']['values'] ?? false) === true ? ['values' => true] : [],
                 'alt' => $figure['alt'] ?? null,
             ] + array_intersect_key($figure['circular'], array_flip(['radius', 'speed', 'period']))) : null,
+            'instrument' => is_array($figure['instrument'] ?? null) ? FigureSpec::clean([
+                'kind' => 'instrument',
+                // 0 is how the model says "the instrument's usual scale".
+                'min' => ($figure['instrument']['max'] ?? 0) > 0 ? ($figure['instrument']['min'] ?? null) : null,
+                'max' => ($figure['instrument']['max'] ?? 0) > 0 ? $figure['instrument']['max'] : null,
+                'step' => ($figure['instrument']['max'] ?? 0) > 0 ? ($figure['instrument']['step'] ?? null) : null,
+                'minor' => ($figure['instrument']['max'] ?? 0) > 0 ? ($figure['instrument']['minor'] ?? null) : null,
+                'start' => ($figure['instrument']['start'] ?? 0) ?: null,
+                'unknown' => ($figure['instrument']['unknown'] ?? 'none') === 'none' ? null : $figure['instrument']['unknown'],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['instrument'], array_flip(['instrument', 'value']))) : null,
+            'atommodel' => is_array($figure['atommodel'] ?? null) ? FigureSpec::clean(['kind' => 'atommodel', 'alt' => $figure['alt'] ?? null] + array_intersect_key($figure['atommodel'], array_flip(['model', 'from', 'to']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

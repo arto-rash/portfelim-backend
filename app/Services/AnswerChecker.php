@@ -9,6 +9,7 @@ use App\Support\ChemMath;
 use App\Support\Energy;
 use App\Support\Gas;
 use App\Support\HeatCurve;
+use App\Support\Instruments;
 use App\Support\Kinematics;
 use App\Support\Machines;
 use App\Support\Magnets;
@@ -104,10 +105,10 @@ class AnswerChecker
                 }
             }
             // A throw's height, range or flight time, or a v–t graph's shaded distance, against the figure's own numbers.
-            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine', 'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'], true)) {
+            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine', 'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument'], true)) {
                 $questions[$i] = $q = match ($q['figure']['kind']) {
                     'machine' => $this->checkMachine($q, $note),
-                    'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular' => $this->checkLight($q, $note),
+                    'wave', 'optics', 'heating', 'pressure', 'ohm', 'energy', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument' => $this->checkLight($q, $note),
                     default => $this->checkKinematics($q, $note),
                 };
                 if ($note !== null) {
@@ -680,6 +681,10 @@ class AnswerChecker
                 if (! self::gives($prompt, array_map(fn ($v) => [(float) $v, 'n'], $facts['givens']))) {
                     return $q;
                 }
+                break;
+            case 'instrument':
+                // The reading is the drawing itself: no givens to match.
+                $value = Instruments::value($figure);
                 break;
             case 'charges':
                 $value = Charges::value($figure);
@@ -1314,7 +1319,7 @@ class AnswerChecker
         // A music figure is put into words too: its notes, their names, the key.
         $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
         // A throw or a motion graph too: its givens and what follows from them.
-        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []) ?? Waves::describe($q['figure'] ?? []) ?? Optics::describe($q['figure'] ?? []) ?? HeatCurve::describe($q['figure'] ?? []) ?? Pressure::describe($q['figure'] ?? []) ?? Ohm::describe($q['figure'] ?? []) ?? Energy::describe($q['figure'] ?? []) ?? Magnets::describe($q['figure'] ?? []) ?? Buoyancy::describe($q['figure'] ?? []) ?? Gas::describe($q['figure'] ?? []) ?? Charges::describe($q['figure'] ?? []) ?? MotionAndAtoms::describe($q['figure'] ?? []);
+        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []) ?? Waves::describe($q['figure'] ?? []) ?? Optics::describe($q['figure'] ?? []) ?? HeatCurve::describe($q['figure'] ?? []) ?? Pressure::describe($q['figure'] ?? []) ?? Ohm::describe($q['figure'] ?? []) ?? Energy::describe($q['figure'] ?? []) ?? Magnets::describe($q['figure'] ?? []) ?? Buoyancy::describe($q['figure'] ?? []) ?? Gas::describe($q['figure'] ?? []) ?? Charges::describe($q['figure'] ?? []) ?? MotionAndAtoms::describe($q['figure'] ?? []) ?? Instruments::describe($q['figure'] ?? []);
         if ((! empty($q['figure']) && $stats === null && $music === null && $motion === null) || ! empty($q['option_figures'])) {
             return null;
         }
