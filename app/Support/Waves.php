@@ -56,6 +56,38 @@ final class Waves
         ]));
     }
 
+    /**
+     * A wave that writes its values when the question asks the student to
+     * read them off: the values go (the grid still gives them), and the one
+     * asked, when it is clear, is written "?".
+     */
+    public static function withoutAnswers(array $figure, string $prompt): array
+    {
+        if (($figure['kind'] ?? null) !== 'wave' || empty($figure['show']['values'])) {
+            return $figure;
+        }
+        $w = self::facts($figure);
+        $byTime = ($figure['axis'] ?? 'x') === 't';
+        $numbers = array_map(fn ($n) => (float) str_replace(',', '.', $n), preg_match_all('/\d+(?:[.,]\d+)?/', $prompt, $m) ? $m[0] : []);
+        $given = fn (?float $v) => $v === null || array_filter($numbers, fn ($n) => abs($n - $v) < 1e-6 || abs($n - $v * 100) < 1e-6) !== [];
+        // What the drawing writes on itself, and whether the question states it.
+        $drawn = array_filter([
+            'lambda' => $byTime ? null : $w['length'],
+            'A' => ($figure['wave'] ?? '') === 'longitudinal' ? null : $w['amplitude'],
+            'T' => $w['period'],
+        ], fn ($v) => $v !== null);
+        $missing = array_keys(array_filter($drawn, fn ($v) => ! $given($v)));
+        if ($missing === []) {
+            return $figure;
+        }
+        $figure['show']['values'] = false;
+        if (empty($figure['unknown']) && count($missing) === 1) {
+            $figure['unknown'] = $missing[0];
+        }
+
+        return $figure;
+    }
+
     public static function describe(array $figure): ?string
     {
         if (($figure['kind'] ?? null) !== 'wave') {

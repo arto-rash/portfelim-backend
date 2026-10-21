@@ -10,6 +10,7 @@ use App\Support\FigureImages;
 use App\Support\FigureSpec;
 use App\Support\InlinePictures;
 use App\Support\Machines;
+use App\Support\Waves;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -183,6 +184,9 @@ class RefineExamJob implements ShouldQueue
                 }
                 if (($figure['kind'] ?? null) === 'machine') {
                     $figure = Machines::withAskedUnknown($figure, (string) $q['prompt']);
+                }
+                if (($figure['kind'] ?? null) === 'wave') {
+                    $figure = Waves::withoutAnswers($figure, (string) $q['prompt']);
                 }
                 if ($figure !== null) {
                     $figure = FigureSpec::withUnitsIn($figure, (string) $language);

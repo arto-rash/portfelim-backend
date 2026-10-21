@@ -14,6 +14,7 @@ use App\Support\FigureIntent;
 use App\Support\FigureMarks;
 use App\Support\FigureSpec;
 use App\Support\Machines;
+use App\Support\Waves;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -468,6 +469,10 @@ class GenerateExamJob implements ShouldQueue
             // A machine with nothing marked to find gets "?" on the number the question leaves out.
             if (($q['figure']['kind'] ?? null) === 'machine') {
                 $q['figure'] = Machines::withAskedUnknown($q['figure'], (string) $q['prompt']);
+            }
+            // A wave whose values the question asks to read off stops writing them.
+            if (($q['figure']['kind'] ?? null) === 'wave') {
+                $q['figure'] = Waves::withoutAnswers($q['figure'], (string) $q['prompt']);
             }
             // Physics units are spelt in the test's language (kq, sm; кг, м/с).
             if (! empty($q['figure'])) {

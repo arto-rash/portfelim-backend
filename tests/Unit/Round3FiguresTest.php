@@ -70,4 +70,15 @@ class Round3FiguresTest extends TestCase
         $this->assertLessThanOrEqual(7000, strlen(json_encode($schema)));
         $this->assertContains('physics', $kinds);
     }
+
+    public function test_a_wave_asked_to_be_read_off_stops_writing_its_values(): void
+    {
+        $w = FigureSpec::clean(['kind' => 'wave', 'wave' => 'transverse', 'length' => 8, 'period' => 4, 'amplitude' => 0.5, 'show' => ['values' => true]]);
+        $this->assertFalse(Waves::withoutAnswers($w, 'Şəkildəki dalğanın amplitudunu, periodunu və dalğa uzunluğunu təyin edin.')['show']['values']);
+        // Only λ left out: it is what is asked.
+        $one = Waves::withoutAnswers($w, 'Periodu 4 s, amplitudu 0,5 m olan dalğanın uzunluğunu tapın.');
+        $this->assertSame('lambda', $one['unknown']);
+        // Everything given: the values stay.
+        $this->assertTrue(Waves::withoutAnswers($w, 'λ = 8 m, T = 4 s, A = 0,5 m. Sürəti tapın.')['show']['values']);
+    }
 }
