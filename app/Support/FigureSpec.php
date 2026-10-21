@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -162,6 +162,10 @@ final class FigureSpec
             'buoyancy' => self::buoyancy($figure),
             'gas' => self::gas($figure),
             'charges' => self::charges($figure),
+            'oscillation' => self::oscillation($figure),
+            'nucleus' => self::nucleus($figure),
+            'collision' => self::collision($figure),
+            'circular' => self::circular($figure),
         };
         if ($clean === null) {
             return null;
@@ -1048,6 +1052,115 @@ final class FigureSpec
         return ['setup' => 'points', 'charges' => $charges] + (in_array($unknown, ['F', 'r'], true) && count($charges) > 1 ? ['unknown' => $unknown] : []) + $style;
     }
 
+    /** Positive numbers kept by key, the rest left out. @return array<string, float> */
+    private static function positives(array $f, array $keys): array
+    {
+        $out = [];
+        foreach ($keys as $k) {
+            if (($n = self::number($f[$k] ?? null)) !== null && $n > 0) {
+                $out[$k] = $n;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * An oscillator (frontend lib/figures/oscillation.ts): a pendulum or a
+     * mass on a spring, with its x–t graph.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function oscillation(array $f): ?array
+    {
+        $setup = ($f['setup'] ?? null) === 'spring' ? 'spring' : 'pendulum';
+        $out = self::positives($f, ['length', 'mass', 'k', 'amplitude']);
+        // A period the problem gives in place of the length (or the mass) asked for: worked back.
+        $period = self::number($f['period'] ?? null);
+        $g = (float) ($f['g'] ?? 10) === 9.8 ? 9.8 : 10.0;
+        if ($period !== null && $period > 0) {
+            if ($setup === 'pendulum' && ! isset($out['length'])) {
+                $out['length'] = round($g * ($period / (2 * M_PI)) ** 2, 6);
+            } elseif ($setup === 'spring' && ! isset($out['mass']) && isset($out['k'])) {
+                $out['mass'] = round($out['k'] * ($period / (2 * M_PI)) ** 2, 6);
+            } elseif ($setup === 'spring' && ! isset($out['k']) && isset($out['mass'])) {
+                $out['k'] = round($out['mass'] / ($period / (2 * M_PI)) ** 2, 6);
+            }
+        }
+        $unknown = in_array($f['unknown'] ?? null, ['T', 'f', 'l', 'm', 'k', 'A'], true) ? $f['unknown'] : null;
+
+        return ['setup' => $setup] + $out + ($g === 9.8 ? ['g' => 9.8] : []) + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values', 'graph']) + self::unitLang($f);
+    }
+
+    /**
+     * The atom and its nucleus (frontend lib/figures/nucleus.ts): energy
+     * levels and transitions, a half-life curve, an α/β decay chain.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function nucleus(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['levels', 'decay', 'chain'], true) ? $f['setup'] : null;
+        $unknown = is_string($f['unknown'] ?? null) && in_array($f['unknown'], ['E', 'N', 'T', 'Z', 'A'], true) ? $f['unknown'] : null;
+        $style = ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values']) + self::unitLang($f);
+        if ($setup === 'levels') {
+            $levels = array_values(array_filter(array_map(fn ($v) => self::number($v), array_slice(self::list($f['levels'] ?? []), 0, 6)), fn ($v) => $v !== null && $v < 0));
+            $tr = [];
+            foreach (array_slice(self::list($f['transitions'] ?? []), 0, 4) as $t) {
+                if (is_array($t) && is_numeric($t['from'] ?? null) && is_numeric($t['to'] ?? null) && (int) $t['from'] !== (int) $t['to']) {
+                    $tr[] = ['from' => (int) $t['from'], 'to' => (int) $t['to']];
+                }
+            }
+
+            return ['setup' => 'levels'] + (count($levels) >= 2 ? ['levels' => $levels] : []) + ($tr !== [] ? ['transitions' => $tr] : []) + $style;
+        }
+        if ($setup === 'decay') {
+            $out = self::positives($f, ['n0', 'half', 'at']);
+
+            return isset($out['half']) ? ['setup' => 'decay'] + $out + (in_array($f['unit'] ?? null, ['s', 'min', 'h', 'd', 'y'], true) ? ['unit' => $f['unit']] : []) + $style : null;
+        }
+        if ($setup !== 'chain') {
+            return null;
+        }
+        $steps = array_values(array_filter(array_slice(self::list($f['steps'] ?? []), 0, 5), fn ($s) => in_array($s, ['alpha', 'beta'], true)));
+        [$z, $a] = [self::number($f['z'] ?? null), self::number($f['a'] ?? null)];
+
+        return $z && $a && $steps !== [] ? ['setup' => 'chain', 'z' => (int) $z, 'a' => (int) $a, 'steps' => $steps] + $style : null;
+    }
+
+    /**
+     * Two bodies colliding along a line (frontend lib/figures/collision.ts).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function collision(array $f): ?array
+    {
+        $m = array_map(fn ($v) => self::number($v), array_slice(self::list($f['masses'] ?? []), 0, 2));
+        $v = array_map(fn ($x) => self::number($x) ?? 0, array_slice(self::list($f['before'] ?? []), 0, 2));
+        if (count($m) < 2 || in_array(null, $m, true) || min($m) <= 0 || count($v) < 2) {
+            return null;
+        }
+        $unknown = in_array($f['unknown'] ?? null, ['u', 'u1', 'u2', 'p'], true) ? $f['unknown'] : null;
+
+        return ['masses' => $m, 'before' => $v] + (($f['stick'] ?? false) === true ? ['stick' => true] : []) + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /**
+     * A body going round a circle (frontend lib/figures/circular.ts).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function circular(array $f): ?array
+    {
+        $out = self::positives($f, ['radius', 'speed', 'period']);
+        if (! isset($out['radius'])) {
+            return null;
+        }
+        $unknown = in_array($f['unknown'] ?? null, ['v', 'a', 'T', 'f', 'omega', 'R'], true) ? $f['unknown'] : null;
+
+        return $out + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -1055,7 +1168,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'];
 
     /**
      * A physics figure with its units spelt in a test's language

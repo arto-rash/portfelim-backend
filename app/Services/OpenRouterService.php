@@ -185,7 +185,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -547,6 +547,46 @@ class OpenRouterService
                 ],
                 'required' => ['setup', 'charges', 'voltage', 'gap', 'charge', 'unknown', 'values'],
             ],
+            // An oscillator (lib/figures/oscillation.ts): m, kg, N/m; a period given instead of what is asked.
+            'oscillation' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'pendulum', 'spring']],
+                    'length' => ['type' => 'number'], 'mass' => ['type' => 'number'], 'k' => ['type' => 'number'], 'amplitude' => ['type' => 'number'], 'period' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'T', 'f', 'l', 'm', 'k', 'A']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'length', 'mass', 'k', 'amplitude', 'period', 'unknown', 'values'],
+            ],
+            // The atom and its nucleus (lib/figures/nucleus.ts).
+            'nucleus' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'levels', 'decay', 'chain']],
+                    'from' => ['type' => 'integer'], 'to' => ['type' => 'integer'],
+                    'n0' => ['type' => 'number'], 'half' => ['type' => 'number'], 'at' => ['type' => 'number'], 'unit' => ['type' => 'string', 'enum' => ['s', 'min', 'h', 'd', 'y']],
+                    'z' => ['type' => 'integer'], 'a' => ['type' => 'integer'], 'steps' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['alpha', 'beta']]],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'E', 'N', 'T', 'Z', 'A']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'from', 'to', 'n0', 'half', 'at', 'unit', 'z', 'a', 'steps', 'unknown', 'values'],
+            ],
+            // A collision (lib/figures/collision.ts): kg, m/s (+ to the right).
+            'collision' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'm1' => ['type' => 'number'], 'm2' => ['type' => 'number'], 'v1' => ['type' => 'number'], 'v2' => ['type' => 'number'],
+                    'stick' => ['type' => 'boolean'], 'unknown' => ['type' => 'string', 'enum' => ['none', 'u', 'u1', 'u2', 'p']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['m1', 'm2', 'v1', 'v2', 'stick', 'unknown', 'values'],
+            ],
+            // Circular motion (lib/figures/circular.ts): m, m/s, s.
+            'circular' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'radius' => ['type' => 'number'], 'speed' => ['type' => 'number'], 'period' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'v', 'a', 'T', 'f', 'omega', 'R']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['radius', 'speed', 'period', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -662,7 +702,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2502,6 +2542,10 @@ PROMPT;
         'buoyancy' => ['buoyancy'],
         'gas' => ['gas'],
         'charges' => ['charges'],
+        'oscillation' => ['oscillation'],
+        'nucleus' => ['nucleus'],
+        'collision' => ['collision'],
+        'circular' => ['circular'],
         'image' => [],
     ];
 
@@ -2683,6 +2727,19 @@ PROMPT;
             .'2}, {"x": 3, "y": 0, "q": -2}], "unknown": "F"} (q in nC, places in cm; the field lines are drawn; "F" the '
             .'Coulomb force between the first two, "r" their distance); a uniform field between plates {"setup": "plates", '
             .'"voltage": 200, "gap": 2, "charge": 4, "unknown": "E"} (V, cm, nC; "E" or "F").',
+        'oscillation' => 'An oscillator is kind "oscillation": a pendulum {"setup": "pendulum", "length": 1, "amplitude": 0.05, '
+            .'"unknown": "T"} or a mass on a spring {"setup": "spring", "mass": 0.4, "k": 40, "unknown": "T"} (m, kg, N/m), '
+            .'drawn with its x–t graph; "unknown" is "T", "f", "l", "m", "k" or "A"; when the problem gives the period and '
+            .'asks the length (mass, k), give it as "period" (s) with the asked one 0.',
+        'nucleus' => 'The atom and its nucleus are kind "nucleus": hydrogen\'s energy levels and a transition {"setup": "levels", '
+            .'"from": 3, "to": 2, "unknown": "E"}; a half-life curve {"setup": "decay", "n0": 1000, "half": 2, "unit": "d", '
+            .'"at": 6, "unknown": "N"}; a decay chain {"setup": "chain", "z": 92, "a": 238, "steps": ["alpha", "beta"], '
+            .'"unknown": "Z"} (the last nucleus\'s Z or A).',
+        'collision' => 'Two bodies colliding along a line are kind "collision": {"m1": 2, "v1": 3, "m2": 1, "v2": 0, "stick": true, '
+            .'"unknown": "u"} (kg, m/s, + to the right; "stick" when they move on together, else elastic; "unknown" "u", '
+            .'"u1", "u2" or "p").',
+        'circular' => 'A body going round a circle is kind "circular": {"radius": 2, "speed": 4, "period": 0, "unknown": "a"} '
+            .'(m, m/s, s; the speed or the period, the other 0; "unknown" "v", "a", "T", "f", "omega" or "R").',
     ];
 
     /** Said with any physics drawing. */
@@ -3722,7 +3779,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3794,6 +3851,22 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'oscillation' => ['setup' => $kind === 'oscillation' ? $figure['setup'] : 'none', 'period' => 0, 'unknown' => $kind === 'oscillation' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'oscillation' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['length', 'mass', 'k', 'amplitude'], 0), $kind === 'oscillation' ? array_intersect_key($figure, array_flip(['length', 'mass', 'k', 'amplitude'])) : []),
+            'nucleus' => [
+                'setup' => $kind === 'nucleus' ? $figure['setup'] : 'none',
+                'from' => $kind === 'nucleus' ? ($figure['transitions'][0]['from'] ?? 0) : 0, 'to' => $kind === 'nucleus' ? ($figure['transitions'][0]['to'] ?? 0) : 0,
+                'n0' => $kind === 'nucleus' ? ($figure['n0'] ?? 0) : 0, 'half' => $kind === 'nucleus' ? ($figure['half'] ?? 0) : 0, 'at' => $kind === 'nucleus' ? ($figure['at'] ?? 0) : 0, 'unit' => $kind === 'nucleus' ? ($figure['unit'] ?? 's') : 's',
+                'z' => $kind === 'nucleus' ? ($figure['z'] ?? 0) : 0, 'a' => $kind === 'nucleus' ? ($figure['a'] ?? 0) : 0, 'steps' => $kind === 'nucleus' ? ($figure['steps'] ?? []) : [],
+                'unknown' => $kind === 'nucleus' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'nucleus' && ! empty($figure['show']['values']),
+            ],
+            'collision' => [
+                'm1' => $kind === 'collision' ? $figure['masses'][0] : 0, 'm2' => $kind === 'collision' ? $figure['masses'][1] : 0,
+                'v1' => $kind === 'collision' ? $figure['before'][0] : 0, 'v2' => $kind === 'collision' ? $figure['before'][1] : 0,
+                'stick' => $kind === 'collision' && ! empty($figure['stick']), 'unknown' => $kind === 'collision' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'collision' && ! empty($figure['show']['values']),
+            ],
+            'circular' => ['unknown' => $kind === 'circular' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'circular' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['radius', 'speed', 'period'], 0), $kind === 'circular' ? array_intersect_key($figure, array_flip(['radius', 'speed', 'period'])) : []),
             'buoyancy' => ['setup' => $kind === 'buoyancy' ? $figure['setup'] : 'none', 'unknown' => $kind === 'buoyancy' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'buoyancy' && ! empty($figure['show']['values'])]
                 + array_merge(array_fill_keys(['rho', 'liquid', 'volume', 'p1', 'p2', 'v1', 'v2'], 0), $kind === 'buoyancy' ? array_intersect_key($figure, array_flip(['rho', 'liquid', 'volume', 'p1', 'v1'])) : []),
             'gas' => [
@@ -4272,6 +4345,34 @@ PROMPT;
                 'show' => ($figure['charges']['values'] ?? false) === true ? ['values' => true] : [],
                 'alt' => $figure['alt'] ?? null,
             ] + array_intersect_key($figure['charges'], array_flip(['setup', 'charges', 'voltage', 'gap', 'charge']))) : null,
+            'oscillation' => is_array($figure['oscillation'] ?? null) ? FigureSpec::clean([
+                'kind' => 'oscillation',
+                'unknown' => ($figure['oscillation']['unknown'] ?? 'none') === 'none' ? null : $figure['oscillation']['unknown'],
+                'show' => ($figure['oscillation']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['oscillation'], array_flip(['setup', 'length', 'mass', 'k', 'amplitude', 'period']))) : null,
+            'nucleus' => is_array($figure['nucleus'] ?? null) ? FigureSpec::clean([
+                'kind' => 'nucleus',
+                'transitions' => ($figure['nucleus']['from'] ?? 0) > 0 ? [['from' => $figure['nucleus']['from'], 'to' => $figure['nucleus']['to'] ?? 0]] : [],
+                'unknown' => ($figure['nucleus']['unknown'] ?? 'none') === 'none' ? null : $figure['nucleus']['unknown'],
+                'show' => ($figure['nucleus']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['nucleus'], array_flip(['setup', 'n0', 'half', 'at', 'unit', 'z', 'a', 'steps']))) : null,
+            'collision' => is_array($figure['collision'] ?? null) ? FigureSpec::clean([
+                'kind' => 'collision',
+                'masses' => [$figure['collision']['m1'] ?? null, $figure['collision']['m2'] ?? null],
+                'before' => [$figure['collision']['v1'] ?? 0, $figure['collision']['v2'] ?? 0],
+                'stick' => ($figure['collision']['stick'] ?? false) === true,
+                'unknown' => ($figure['collision']['unknown'] ?? 'none') === 'none' ? null : $figure['collision']['unknown'],
+                'show' => ($figure['collision']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'circular' => is_array($figure['circular'] ?? null) ? FigureSpec::clean([
+                'kind' => 'circular',
+                'unknown' => ($figure['circular']['unknown'] ?? 'none') === 'none' ? null : $figure['circular']['unknown'],
+                'show' => ($figure['circular']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['circular'], array_flip(['radius', 'speed', 'period']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),
