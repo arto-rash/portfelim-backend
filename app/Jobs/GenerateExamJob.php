@@ -465,9 +465,13 @@ class GenerateExamJob implements ShouldQueue
             if (Machines::misdrawnPulley($q['figure'] ?? null, (string) $q['prompt'])) {
                 $q['figure'] = Machines::pulleyFor((string) $q['prompt']);
             }
-            // A machine's units are spelt in the test's language (kq, sm; кг, см).
+            // A machine with nothing marked to find gets "?" on the number the question leaves out.
             if (($q['figure']['kind'] ?? null) === 'machine') {
-                $q['figure'] = Machines::inLanguage(Machines::withAskedUnknown($q['figure'], (string) $q['prompt']), (string) $set->language);
+                $q['figure'] = Machines::withAskedUnknown($q['figure'], (string) $q['prompt']);
+            }
+            // Physics units are spelt in the test's language (kq, sm; кг, м/с).
+            if (! empty($q['figure'])) {
+                $q['figure'] = FigureSpec::withUnitsIn($q['figure'], (string) $set->language);
             }
             // The wrong kind of drawing for the question (a chart for a shaded shape;
             // in a topic that is not drawn, a kind the question never mentions) goes.

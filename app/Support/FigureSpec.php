@@ -706,7 +706,37 @@ final class FigureSpec
             + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : [])
             + ($at !== null && $at >= 0 ? ['at' => $at] : [])
             + ($show !== [] ? ['show' => $show] : [])
-            + ($labels !== [] ? ['labels' => $labels] : []);
+            + ($labels !== [] ? ['labels' => $labels] : [])
+            + self::unitLang($f);
+    }
+
+    /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
+    private static function unitLang(array $f): array
+    {
+        return in_array($f['lang'] ?? null, ['az', 'ru', 'en'], true) ? ['lang' => $f['lang']] : [];
+    }
+
+    /** The physics figures that write units themselves. */
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion'];
+
+    /**
+     * A physics figure with its units spelt in a test's language
+     * ("Azerbaijani", "ru"…), unless it already has one; other figures as
+     * they are.
+     *
+     * @param  array<string, mixed>  $figure
+     * @return array<string, mixed>
+     */
+    public static function withUnitsIn(array $figure, string $language): array
+    {
+        $lang = match (true) {
+            (bool) preg_match('/^(az|azerbaijani|azərbaycan)/i', $language) => 'az',
+            (bool) preg_match('/^(ru|russian|рус)/iu', $language) => 'ru',
+            (bool) preg_match('/^(en|english)/i', $language) => 'en',
+            default => null,
+        };
+
+        return $lang !== null && empty($figure['lang']) && in_array($figure['kind'] ?? null, self::UNIT_KINDS, true) ? $figure + ['lang' => $lang] : $figure;
     }
 
     /**
@@ -742,7 +772,7 @@ final class FigureSpec
             + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : [])
             + (is_bool($f['cm'] ?? null) ? ['cm' => $f['cm']] : [])
             + ($labels !== [] ? ['labels' => $labels] : [])
-            + (in_array($f['lang'] ?? null, ['az', 'ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+            + self::unitLang($f);
         $eta = $pos($f['efficiency'] ?? null);
         $eta = $eta !== null && $eta < 100 ? max(Machines::EFFICIENCY[0], $eta) : null;
         $effort = $pos($f['effort'] ?? null);
@@ -890,7 +920,7 @@ final class FigureSpec
             }
         }
 
-        return ['graph' => $graph, 'points' => $points] + ($shade !== null ? ['shade' => $shade] : []) + ($show !== [] ? ['show' => $show] : []);
+        return ['graph' => $graph, 'points' => $points] + ($shade !== null ? ['shade' => $shade] : []) + ($show !== [] ? ['show' => $show] : []) + self::unitLang($f);
     }
 
     /**

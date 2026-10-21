@@ -120,8 +120,12 @@ class MachinesTest extends TestCase
         $f = FigureSpec::clean(['kind' => 'machine', 'machine' => 'pulley', 'setup' => 'fixed', 'load' => 200, 'labels' => ['load' => 'P', 'bogus' => 'x'], 'cm' => true, 'show' => ['dims' => false]]);
         $this->assertSame(['load' => 'P'], $f['labels']);
         $this->assertTrue($f['cm']);
-        $this->assertSame('az', Machines::inLanguage($f, 'Azerbaijani')['lang']);
-        $this->assertSame('ru', Machines::inLanguage($f, 'ru')['lang']);
+        $this->assertSame('az', FigureSpec::withUnitsIn($f, 'Azerbaijani')['lang']);
+        $this->assertSame('ru', FigureSpec::withUnitsIn($f, 'ru')['lang']);
+        // A throw and a motion graph too; a map's language is its own business.
+        $this->assertSame('ru', FigureSpec::withUnitsIn(FigureSpec::clean(['kind' => 'projectile', 'v0' => 20, 'angle' => 30]), 'Russian')['lang']);
+        $this->assertSame('ru', FigureSpec::clean(['kind' => 'motion', 'graph' => 'v', 'points' => [[0, 0], [4, 8]], 'lang' => 'ru'])['lang']);
+        $this->assertArrayNotHasKey('lang', FigureSpec::withUnitsIn(['kind' => 'venn', 'sets' => ['A', 'B']], 'ru'));
     }
 
     public function test_the_models_masses_and_slips(): void

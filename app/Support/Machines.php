@@ -278,19 +278,6 @@ final class Machines
         return $figure;
     }
 
-    /** The figure with its units spelt in a test's language ("Azerbaijani", "ru"…), unless it already has one. */
-    public static function inLanguage(array $figure, string $language): array
-    {
-        $lang = match (true) {
-            (bool) preg_match('/^(az|azerbaijani|azərbaycan)/i', $language) => 'az',
-            (bool) preg_match('/^(ru|russian|рус)/iu', $language) => 'ru',
-            (bool) preg_match('/^(en|english)/i', $language) => 'en',
-            default => null,
-        };
-
-        return $lang !== null && empty($figure['lang']) ? $figure + ['lang' => $lang] : $figure;
-    }
-
     /** A pulley named in a question, by the words the books use (az, ru, en). */
     private const PULLEY = '/\bblok|polispast|\bблок|полиспаст|pulley|tackle/iu';
 
