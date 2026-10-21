@@ -1026,8 +1026,10 @@ final class FigureSpec
         $style = self::flags($f, ['values', 'lines']) + self::unitLang($f);
         if (($f['setup'] ?? null) === 'plates') {
             [$u, $d, $q] = [self::number($f['voltage'] ?? null), self::number($f['gap'] ?? null), self::number($f['charge'] ?? null)];
+            // A question about the field alone gives no numbers: drawn with names only.
             if ($u === null || $u <= 0 || $d === null || $d <= 0) {
-                return null;
+                [$u, $d, $unknown] = [100, 2, null];
+                $style = ['show' => ['values' => false]] + $style;
             }
 
             return ['setup' => 'plates', 'voltage' => $u, 'gap' => $d, 'charge' => $q ?: 2] + (in_array($unknown, ['E', 'F'], true) ? ['unknown' => $unknown] : []) + $style;

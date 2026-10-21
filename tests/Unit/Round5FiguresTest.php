@@ -75,4 +75,11 @@ class Round5FiguresTest extends TestCase
         // 9·10⁹ · 6·10⁻¹² / 0.01 = 5.4 N.
         $this->assertEqualsWithDelta(5.4, Charges::value($c), 1e-9);
     }
+
+    public function test_plates_without_numbers_are_drawn_named(): void
+    {
+        $p = FigureSpec::clean(['kind' => 'charges', 'setup' => 'plates', 'voltage' => 0, 'gap' => 2, 'show' => ['values' => true]]);
+        $this->assertNotNull($p);
+        $this->assertFalse($p['show']['values']);
+    }
 }
