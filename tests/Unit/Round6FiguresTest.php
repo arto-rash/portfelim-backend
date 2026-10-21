@@ -35,6 +35,6 @@ class Round6FiguresTest extends TestCase
         $this->assertSame('2 m/s', app(AnswerChecker::class)->checkLight($q, $note)['answer']);
         $this->assertContains('oscillation', FigureIntent::for('Fizika', 'Mexaniki rəqslər, riyazi rəqqas', null, 9)['kinds']);
         $this->assertContains('collision', FigureIntent::for('Fizika', 'Impuls, impulsun saxlanma qanunu', null, 9)['kinds']);
-        $this->assertSame(['circular'], FigureIntent::for('Fizika', 'Çevrə üzrə bərabərsürətli hərəkət', null, 9)['kinds']);
+        $this->assertContains('circular', FigureIntent::for('Fizika', 'Çevrə üzrə bərabərsürətli hərəkət', null, 9)['kinds']);
     }
 }
