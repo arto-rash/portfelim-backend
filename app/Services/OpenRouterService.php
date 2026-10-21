@@ -13,6 +13,7 @@ use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
 use App\Support\InlinePictures;
+use App\Support\Machines;
 use App\Support\MapUnits;
 use App\Support\MusicMath;
 use App\Support\PhysicsScene;
@@ -176,7 +177,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -389,6 +390,26 @@ class OpenRouterService
                 ],
                 'required' => ['graph', 'points', 'shade_from', 'shade_to'],
             ],
+            // A simple machine (lib/figures/machine.ts): a lever, pulleys or a spring, and what the student finds.
+            'machine' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'type' => ['type' => 'string', 'enum' => ['none', 'lever', 'pulley', 'spring']],
+                    'length' => ['type' => 'number'], 'pivot' => ['type' => 'number'],
+                    'forces' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'additionalProperties' => false,
+                        'properties' => ['at' => ['type' => 'number'], 'size' => ['type' => 'number'], 'up' => ['type' => 'boolean']],
+                        'required' => ['at', 'size', 'up'],
+                    ]],
+                    'setup' => ['type' => 'string', 'enum' => ['fixed', 'movable', 'tackle']],
+                    'ropes' => ['type' => 'integer'], 'load' => ['type' => 'number'], 'effort' => ['type' => 'number'],
+                    'k' => ['type' => 'number'], 'force' => ['type' => 'number'], 'x' => ['type' => 'number'],
+                    'view' => ['type' => 'string', 'enum' => ['hang', 'graph']],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Machines::UNKNOWNS]],
+                    'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['type', 'length', 'pivot', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -504,7 +525,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2299,7 +2320,7 @@ PROMPT;
         'geometry' => ['a geometry topic', 'the shape with its given sides, angles and named points (kind "shape", or "construction" for heights, medians, circles and other built points)'],
         'solids' => ['a topic about solids', 'the solid with its given dimensions (kind "solid")'],
         'graphs' => ['a topic about functions and graphs', 'the function\'s graph (kind "graph") where the student reads or interprets it'],
-        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit"), the throw (kind "projectile") or the motion graph – s–t, v–t, a–t (kind "motion")'],
+        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit"), the throw (kind "projectile"), the motion graph – s–t, v–t, a–t (kind "motion") or the lever, pulleys or spring (kind "machine")'],
         'map' => ['a geography topic', 'the map (kind "map")'],
         'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
@@ -2333,6 +2354,7 @@ PROMPT;
         'molecule' => ['science'],
         'projectile' => ['projectile'],
         'motion' => ['motion'],
+        'machine' => ['machine'],
         'image' => [],
     ];
 
@@ -2341,7 +2363,7 @@ PROMPT;
         'geometry' => ['shape', 'construction'],
         'solids' => ['solid'],
         'graphs' => ['graph', 'chart'],
-        'physics' => ['physics', 'circuit', 'projectile', 'motion'],
+        'physics' => ['physics', 'circuit', 'projectile', 'motion', 'machine'],
         'map' => ['map'],
         'statistics' => ['stats', 'chart'],
         'fractions' => ['fraction'],
@@ -2437,7 +2459,13 @@ PROMPT;
         .'the question asks the distance over it. Both are drawn for questions a student solves from them (the highest '
         .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it). '
         .'One figure is one throw or one graph: a question comparing two throws has no figure. Each question gives its own '
-        .'numbers in full, never "the body from the previous question" – variants and shuffling reorder them.';
+        .'numbers in full, never "the body from the previous question" – variants and shuffling reorder them. A lever, '
+        .'pulleys or a spring is kind "machine": a lever {"type": "lever", "length": 1, "pivot": 0.4, "forces": [{"at": 0, '
+        .'"size": 30, "up": false}, {"at": 1, "size": 20, "up": false}], "unknown": "F2"} (metres from the left end, '
+        .'forces numbered F1… from the left, arms l1…); pulleys {"type": "pulley", "setup": "fixed" | "movable" | "tackle", '
+        .'"ropes": ropes holding the load (tackle), "load": P in N, "effort": F in N}; a spring {"type": "spring", "k": N/m, '
+        .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds: the drawing writes "?" '
+        .'for it and works it out, so give the other numbers exactly as the problem does; "none" when nothing is found.';
 
     /**
      * How many questions should show their figure, said plainly: a cheap
@@ -3464,7 +3492,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3535,6 +3563,7 @@ PROMPT;
                 'at' => $kind === 'projectile' ? ($figure['at'] ?? 0) : 0,
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
+            'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
             'motion' => [
                 'graph' => $kind === 'motion' ? $figure['graph'] : 'none',
                 'points' => $kind === 'motion' ? array_map(fn ($p) => ['t' => $p[0], 'y' => $p[1]], $figure['points']) : [],
@@ -3560,6 +3589,35 @@ PROMPT;
                 'show' => array_merge(array_fill_keys(['height', 'diagonal', 'radius', 'chord'], false), $kind === 'shape' ? array_intersect_key($figure['show'] ?? [], array_flip(['height', 'diagonal', 'radius', 'chord'])) : []),
             ],
             'alt' => (string) ($figure['alt'] ?? ''),
+        ];
+    }
+
+    /**
+     * A stored machine figure in the model's shape (FIGURE_SCHEMA "machine"),
+     * its derived givens written out (a pulley's pull, a spring's stretch);
+     * another kind fills it with its "unused" values.
+     *
+     * @return array<string, mixed>
+     */
+    private static function machineForModel(?array $f): array
+    {
+        $facts = $f !== null ? Machines::facts($f) : null;
+
+        return [
+            'type' => $f['machine'] ?? 'none',
+            'length' => $f['length'] ?? 0,
+            'pivot' => $f['pivot'] ?? 0,
+            'forces' => array_map(fn ($g) => ['at' => $g['at'], 'size' => $g['size'], 'up' => ! empty($g['up'])], $f['forces'] ?? []),
+            'setup' => $f['setup'] ?? 'fixed',
+            'ropes' => $f['ropes'] ?? 0,
+            'load' => $f['load'] ?? 0,
+            'effort' => ($facts['machine'] ?? null) === 'pulley' ? round($facts['effort'], 4) : 0,
+            'k' => $f['k'] ?? 0,
+            'force' => $f['force'] ?? 0,
+            'x' => ($facts['machine'] ?? null) === 'spring' ? round($facts['x'], 6) : 0,
+            'view' => $f['view'] ?? 'hang',
+            'unknown' => $f['unknown'] ?? 'none',
+            'values' => ! empty($f['show']['values']),
         ];
     }
 
@@ -3774,6 +3832,13 @@ PROMPT;
                 'shade' => [$figure['motion']['shade_from'] ?? 0, $figure['motion']['shade_to'] ?? 0],
                 'alt' => $figure['alt'] ?? null,
             ]) : null,
+            'machine' => is_array($figure['machine'] ?? null) ? FigureSpec::clean([
+                'kind' => 'machine',
+                'machine' => $figure['machine']['type'] ?? null,
+                'unknown' => ($figure['machine']['unknown'] ?? 'none') === 'none' ? null : $figure['machine']['unknown'],
+                'show' => ['values' => ($figure['machine']['values'] ?? false) === true],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['machine'], array_flip(['length', 'pivot', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

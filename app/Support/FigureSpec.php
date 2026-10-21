@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -151,6 +151,7 @@ final class FigureSpec
             'ph' => self::ph($figure),
             'projectile' => self::projectile($figure),
             'motion' => self::motion($figure),
+            'machine' => self::machine($figure),
         };
         if ($clean === null) {
             return null;
@@ -706,6 +707,85 @@ final class FigureSpec
             + ($at !== null && $at >= 0 ? ['at' => $at] : [])
             + ($show !== [] ? ['show' => $show] : [])
             + ($labels !== [] ? ['labels' => $labels] : []);
+    }
+
+    /**
+     * A simple machine (frontend lib/figures/machine.ts): a lever with up to
+     * four forces, pulleys, or a spring, and what the student finds. A given
+     * the drawing does not keep is turned into one it does: a pulley's pull
+     * into its load, a spring's stretch into its k or force.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function machine(array $f): ?array
+    {
+        $pos = fn ($v) => ($n = self::number($v)) !== null && $n > 0 ? $n : null;
+        $unknown = in_array($f['unknown'] ?? null, Machines::UNKNOWNS, true) ? $f['unknown'] : null;
+        $show = is_bool($f['show']['values'] ?? null) ? ['show' => ['values' => $f['show']['values']]] : [];
+        $machine = $f['machine'] ?? null;
+
+        if ($machine === 'pulley') {
+            $setup = in_array($f['setup'] ?? null, ['fixed', 'movable', 'tackle'], true) ? $f['setup'] : 'fixed';
+            $ropes = $setup === 'tackle' ? (int) max(Machines::ROPES[0], min(Machines::ROPES[1], round((float) ($f['ropes'] ?? 4)))) : null;
+            $n = $ropes ?? ($setup === 'movable' ? 2 : 1);
+            // A load to find comes from the pull the problem gives.
+            $load = $unknown === 'load' && ($effort = $pos($f['effort'] ?? null)) !== null ? $effort * $n : $pos($f['load'] ?? null);
+            if ($load === null) {
+                return null;
+            }
+            $unknown = in_array($unknown, ['effort', 'load'], true) ? $unknown : null;
+
+            return ['machine' => 'pulley', 'setup' => $setup] + ($ropes !== null ? ['ropes' => $ropes] : []) + ['load' => $load]
+                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+        }
+
+        if ($machine === 'spring') {
+            [$k, $force, $x] = [$pos($f['k'] ?? null), $pos($f['force'] ?? null), $pos($f['x'] ?? null)];
+            $unknown = in_array($unknown, ['k', 'x', 'force'], true) ? $unknown : null;
+            if ($unknown === 'k' && $force !== null && $x !== null) {
+                $k = $force / $x;
+            } elseif ($unknown === 'force' && $k !== null && $x !== null) {
+                $force = $k * $x;
+            } elseif ($force === null && $k !== null && $x !== null) {
+                $force = $k * $x;
+            } elseif ($k === null && $force !== null && $x !== null) {
+                $k = $force / $x;
+            }
+            if ($k === null || $force === null) {
+                return null;
+            }
+
+            return ['machine' => 'spring', 'view' => ($f['view'] ?? null) === 'graph' ? 'graph' : 'hang', 'k' => round($k, 4), 'force' => round($force, 4)]
+                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+        }
+
+        if ($machine !== 'lever') {
+            return null;
+        }
+        $length = $pos($f['length'] ?? null);
+        if ($length === null || $length > 100) {
+            return null;
+        }
+        $pivot = self::number($f['pivot'] ?? null);
+        $pivot = $pivot === null ? $length / 2 : max(0, min($length, $pivot));
+        $forces = [];
+        foreach (array_slice(self::list($f['forces'] ?? []), 0, Machines::MAX_FORCES) as $g) {
+            $at = self::number(is_array($g) ? ($g['at'] ?? null) : null);
+            // The unknown force's own size is worked out; any placeholder will do.
+            $size = $pos(is_array($g) ? ($g['size'] ?? null) : null) ?? 1;
+            if ($at === null || $at < 0 || $at > $length) {
+                continue;
+            }
+            $forces[] = ['at' => $at, 'size' => $size] + (! empty($g['up']) ? ['up' => true] : []);
+        }
+        if (count($forces) < 2) {
+            return null;
+        }
+        usort($forces, fn ($a, $b) => $a['at'] <=> $b['at']);
+        $unknown = $unknown !== null && preg_match('/^[Fl]([1-4])$/', $unknown, $m) && (int) $m[1] <= count($forces) ? $unknown : null;
+
+        return ['machine' => 'lever', 'length' => $length, 'pivot' => $pivot, 'forces' => $forces]
+            + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
     }
 
     /**

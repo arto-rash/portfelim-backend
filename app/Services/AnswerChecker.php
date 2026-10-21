@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Support\BareMath;
 use App\Support\ChemMath;
 use App\Support\Kinematics;
+use App\Support\Machines;
 use App\Support\MatrixMath;
 use App\Support\MusicMath;
 use App\Support\StatsMath;
@@ -92,8 +93,8 @@ class AnswerChecker
                 }
             }
             // A throw's height, range or flight time, or a v–t graph's shaded distance, against the figure's own numbers.
-            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion'], true)) {
-                $questions[$i] = $q = $this->checkKinematics($q, $note);
+            if (in_array($q['figure']['kind'] ?? null, ['projectile', 'motion', 'machine'], true)) {
+                $questions[$i] = $q = ($q['figure']['kind'] === 'machine' ? $this->checkMachine($q, $note) : $this->checkKinematics($q, $note));
                 if ($note !== null) {
                     $stats['fixed']++;
                     $explain[$i] = $note;
@@ -579,7 +580,6 @@ class AnswerChecker
     public function checkKinematics(array $q, ?string &$note = null): array
     {
         $note = null;
-        $type = $q['type'] ?? '';
         $prompt = (string) ($q['prompt'] ?? '');
         $figure = $q['figure'] ?? [];
         $value = null;
@@ -591,11 +591,53 @@ class AnswerChecker
         } elseif (Kinematics::asksDistance($prompt) && ($d = Kinematics::shadedDistance($figure)) !== null) {
             $value = abs($d);
         }
-        if ($value === null || ! in_array($type, ['mcq', 'fill_blank'], true) || ($written = StatsMath::numberIn((string) ($q['answer'] ?? ''))) === null) {
+        if ($value === null) {
             return $q;
         }
-        $fmt = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
-        $same = fn (float $n) => abs($n - $value) <= max(0.051, abs($value) * 0.015);
+
+        return $this->keyAgainst($q, $value, false, "The motion's own numbers give", 'kinematics', $note);
+    }
+
+    /**
+     * A simple-machine question checked against its figure: what the drawing
+     * marks "?" (a lever's force or arm, a pulley's pull or load, a spring's
+     * k, stretch or force), worked out so the machine balances — when the
+     * problem's numbers are the drawing's. As checkKinematics otherwise.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    public function checkMachine(array $q, ?string &$note = null): array
+    {
+        $note = null;
+        $figure = $q['figure'] ?? [];
+        if (($value = Machines::value($figure)) === null || ! Machines::matchesPrompt($figure, (string) ($q['prompt'] ?? ''))) {
+            return $q;
+        }
+
+        return $this->keyAgainst($q, $value, Machines::isLength($figure), "The machine's own numbers give", 'machine', $note);
+    }
+
+    /**
+     * The key of a question whose answer is one number worked out by code: a
+     * key that agrees is verified, one that does not moves to the one option
+     * that agrees, a blank gets the number, and with no right option the
+     * question is marked to be replaced. A length may be written in
+     * centimetres. $note is set when the key changed.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private function keyAgainst(array $q, float $value, bool $isLength, string $says, string $what, ?string &$note): array
+    {
+        $note = null;
+        $type = $q['type'] ?? '';
+        if (! in_array($type, ['mcq', 'fill_blank'], true) || ($written = StatsMath::numberIn((string) ($q['answer'] ?? ''))) === null) {
+            return $q;
+        }
+        $fmt = rtrim(rtrim(number_format($value, 3, '.', ''), '0'), '.');
+        $near = fn (float $n, float $v) => abs($n - $v) <= max(0.051, abs($v) * 0.015);
+        $same = fn (float $n) => $near($n, $value) || ($isLength && $near($n, $value * 100));
         if ($same($written)) {
             $q['meta']['verified'] = 'calc';
 
@@ -605,16 +647,16 @@ class AnswerChecker
         if (count($right) === 1) {
             $q['answer'] = $right[0];
             $q = self::settled($q, 'calc');
-            $note = "The motion's own numbers give {$fmt}.";
+            $note = "{$says} {$fmt}.";
         } elseif ($type === 'fill_blank') {
             $q['answer'] = $fmt;
             $q['meta']['accept'] = [$fmt];
             $q = self::settled($q, 'calc');
-            $note = "The motion's own numbers give {$fmt}.";
+            $note = "{$says} {$fmt}.";
         } else {
             $q['meta']['stats_wrong'] = true;
         }
-        Log::info('answer check: kinematics', ['value' => $fmt, 'fixed' => $note !== null, 'prompt' => mb_substr($prompt, 0, 120)]);
+        Log::info("answer check: {$what}", ['value' => $fmt, 'fixed' => $note !== null, 'prompt' => mb_substr((string) ($q['prompt'] ?? ''), 0, 120)]);
 
         return $q;
     }
@@ -1145,7 +1187,7 @@ class AnswerChecker
         // A music figure is put into words too: its notes, their names, the key.
         $music = ($q['figure']['kind'] ?? null) === 'music' ? MusicMath::describe($q['figure']) : null;
         // A throw or a motion graph too: its givens and what follows from them.
-        $motion = Kinematics::describe($q['figure'] ?? []);
+        $motion = Kinematics::describe($q['figure'] ?? []) ?? Machines::describe($q['figure'] ?? []);
         if ((! empty($q['figure']) && $stats === null && $music === null && $motion === null) || ! empty($q['option_figures'])) {
             return null;
         }
