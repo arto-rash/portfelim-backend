@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -155,6 +155,10 @@ final class FigureSpec
             'wave' => self::wave($figure),
             'heating' => self::heating($figure),
             'optics' => self::optics($figure),
+            'pressure' => self::pressure($figure),
+            'ohm' => self::ohm($figure),
+            'energy' => self::energy($figure),
+            'magnet' => self::magnet($figure),
         };
         if ($clean === null) {
             return null;
@@ -844,6 +848,99 @@ final class FigureSpec
             + ($unknown === 'image' ? ['unknown' => 'image'] : []) + $style;
     }
 
+    /**
+     * Pressure in liquids (frontend lib/figures/pressure.ts): connected
+     * vessels and a point's depth, a U-tube, a hydraulic press.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function pressure(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['vessels', 'utube', 'press'], true) ? $f['setup'] : null;
+        if ($setup === null) {
+            return null;
+        }
+        $keys = ['vessels' => ['rho', 'depth'], 'utube' => ['rho1', 'rho2', 'h1', 'h2'], 'press' => ['f1', 'f2', 's1', 's2']][$setup];
+        $out = ['setup' => $setup];
+        foreach ($keys as $k) {
+            if (($n = self::number($f[$k] ?? null)) !== null && $n > 0) {
+                $out[$k] = $n;
+            }
+        }
+        $unknown = in_array($f['unknown'] ?? null, $setup === 'vessels' ? ['p'] : $keys, true) ? $f['unknown'] : null;
+        // All but the one asked (that one is worked out); vessels need their liquid and depth.
+        if (count(array_diff($keys, array_keys($out), $unknown ? [$unknown] : [])) > ($setup === 'vessels' ? 0 : 1)) {
+            return null;
+        }
+
+        return $out + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : []) + ($unknown ? ['unknown' => $unknown] : [])
+            + (is_bool($f['cm'] ?? null) ? ['cm' => $f['cm']] : []) + self::names($f, [...Pressure::UNKNOWNS, 'rho', 'depth']) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /**
+     * A circuit with its numbers (frontend lib/figures/ohm.ts): a source and
+     * 1–3 resistors in series or parallel.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function ohm(array $f): ?array
+    {
+        $rs = array_values(array_filter(array_map(fn ($r) => self::number($r), array_slice(self::list($f['resistors'] ?? []), 0, 3)), fn ($r) => $r !== null && $r > 0));
+        $u = self::number($f['voltage'] ?? null);
+        if ($rs === [] || $u === null || $u <= 0) {
+            return null;
+        }
+        $unknown = in_array($f['unknown'] ?? null, Ohm::UNKNOWNS, true) ? $f['unknown'] : null;
+        $unknown = $unknown !== null && preg_match('/^[RI]([1-3])$/', $unknown, $m) && (int) $m[1] > count($rs) ? null : $unknown;
+
+        return ['wiring' => ($f['wiring'] ?? null) === 'parallel' ? 'parallel' : 'series', 'resistors' => $rs, 'voltage' => $u]
+            + ($unknown ? ['unknown' => $unknown] : []) + self::names($f, Ohm::UNKNOWNS) + self::flags($f, ['values', 'ammeter', 'voltmeter']) + self::unitLang($f);
+    }
+
+    /**
+     * A body sliding along a track (frontend lib/figures/energy.ts): its
+     * mass, 2–4 points' heights, its speed at the first.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function energy(array $f): ?array
+    {
+        $m = self::number($f['mass'] ?? null);
+        $points = [];
+        foreach (array_slice(self::list($f['points'] ?? []), 0, 4) as $p) {
+            $h = self::number(is_array($p) ? ($p['h'] ?? null) : null);
+            if ($h !== null && $h >= 0) {
+                $points[] = ['h' => $h];
+            }
+        }
+        if ($m === null || $m <= 0 || count($points) < 2) {
+            return null;
+        }
+        $speed = self::number($f['speed'] ?? null);
+        $unknown = is_string($f['unknown'] ?? null) && preg_match('/^(Ep|Ek|v|h)([A-D])$/', $f['unknown'], $mm) && strpos('ABCD', $mm[2]) < count($points) ? $f['unknown'] : null;
+
+        return ['mass' => $m, 'points' => $points] + ($speed !== null && $speed > 0 ? ['speed' => $speed] : []) + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : [])
+            + ($unknown ? ['unknown' => $unknown] : []) + self::flags($f, ['values', 'bars', 'track']) + self::unitLang($f);
+    }
+
+    /**
+     * A magnetic field (frontend lib/figures/magnet.ts): a bar magnet, a
+     * straight current, a coil; turned round or not; what is left out.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function magnet(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['bar', 'wire', 'coil'], true) ? $f['setup'] : null;
+        if ($setup === null) {
+            return null;
+        }
+        $allowed = ['bar' => ['pole', 'field'], 'wire' => ['field', 'current'], 'coil' => ['pole', 'current']][$setup];
+
+        return ['setup' => $setup] + (($f['flip'] ?? false) === true ? ['flip' => true] : []) + (($f['compass'] ?? false) === true ? ['compass' => true] : [])
+            + (in_array($f['unknown'] ?? null, $allowed, true) ? ['unknown' => $f['unknown']] : []) + self::unitLang($f);
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -851,7 +948,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'];
 
     /**
      * A physics figure with its units spelt in a test's language

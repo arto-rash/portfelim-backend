@@ -49,7 +49,7 @@ class FigureIntentTest extends TestCase
     {
         $this->assertSame(['projectile', 'motion'], FigureIntent::for('Fizika', 'Kinematika: üfüqi atılan cisim', null, 9)['kinds']);
         $this->assertSame(['machine'], FigureIntent::for('Fizika', 'Sadə mexanizmlər: ling, blok', null, 7)['kinds']);
-        $this->assertSame(['circuit'], FigureIntent::for('Физика', 'Закон Ома для участка цепи')['kinds']);
+        $this->assertSame(['circuit', 'ohm'], FigureIntent::for('Физика', 'Закон Ома для участка цепи')['kinds']);
     }
 
     public function test_topics_that_are_not_drawn_get_none(): void

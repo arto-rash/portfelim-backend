@@ -64,7 +64,7 @@ class Round3FiguresTest extends TestCase
     public function test_a_topic_touching_everything_still_fits_the_provider(): void
     {
         $intent = FigureIntent::for('Fizika', 'İllik təkrar: qüvvə, kinematika, ling, elektrik dövrəsi, linza, dalğa, ərimə', null, 9);
-        $this->assertCount(8, array_unique($intent['kinds']));
+        $this->assertCount(9, array_unique($intent['kinds']));
         $kinds = (new \ReflectionMethod(OpenRouterService::class, 'figureKinds'))->invoke(null, ['figure_intent' => $intent]);
         $schema = (new \ReflectionMethod(OpenRouterService::class, 'figureSchema'))->invoke(null, $kinds);
         $this->assertLessThanOrEqual(7000, strlen(json_encode($schema)));

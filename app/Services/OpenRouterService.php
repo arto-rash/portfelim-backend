@@ -14,10 +14,13 @@ use App\Support\FigureIntent;
 use App\Support\FigureSpec;
 use App\Support\InlinePictures;
 use App\Support\Machines;
+use App\Support\Magnets;
 use App\Support\MapUnits;
 use App\Support\MusicMath;
+use App\Support\Ohm;
 use App\Support\Optics;
 use App\Support\PhysicsScene;
+use App\Support\Pressure;
 use App\Support\VennMath;
 use App\Support\Waves;
 use Illuminate\Http\Client\Batch;
@@ -179,7 +182,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -456,6 +459,50 @@ class OpenRouterService
                 ],
                 'required' => ['setup', 'n1', 'n2', 'angle', 'apex', 'n', 'lenses', 'object_x', 'object_h', 'unknown', 'values'],
             ],
+            // Pressure in liquids (lib/figures/pressure.ts): vessels and a depth, a U-tube, a press (areas in cm²).
+            'pressure' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'vessels', 'utube', 'press']],
+                    'rho' => ['type' => 'number'], 'depth' => ['type' => 'number'],
+                    'rho1' => ['type' => 'number'], 'rho2' => ['type' => 'number'], 'h1' => ['type' => 'number'], 'h2' => ['type' => 'number'],
+                    'f1' => ['type' => 'number'], 'f2' => ['type' => 'number'], 's1' => ['type' => 'number'], 's2' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Pressure::UNKNOWNS]],
+                    'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2', 'unknown', 'values'],
+            ],
+            // A circuit with its numbers (lib/figures/ohm.ts).
+            'ohm' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'wiring' => ['type' => 'string', 'enum' => ['none', 'series', 'parallel']],
+                    'resistors' => ['type' => 'array', 'items' => ['type' => 'number']],
+                    'voltage' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Ohm::UNKNOWNS]],
+                    'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['wiring', 'resistors', 'voltage', 'unknown', 'values'],
+            ],
+            // A body sliding along a track (lib/figures/energy.ts): heights of A, B, C, D in m.
+            'energy' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'mass' => ['type' => 'number'], 'heights' => ['type' => 'array', 'items' => ['type' => 'number']], 'speed' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string'], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['mass', 'heights', 'speed', 'unknown', 'values'],
+            ],
+            // A magnetic field (lib/figures/magnet.ts).
+            'magnet' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'bar', 'wire', 'coil']],
+                    'flip' => ['type' => 'boolean'], 'compass' => ['type' => 'boolean'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Magnets::UNKNOWNS]],
+                ],
+                'required' => ['setup', 'flip', 'compass', 'unknown'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -571,7 +618,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2404,6 +2451,10 @@ PROMPT;
         'wave' => ['wave'],
         'heating' => ['heating'],
         'optics' => ['optics'],
+        'pressure' => ['pressure'],
+        'ohm' => ['ohm'],
+        'energy' => ['energy'],
+        'magnet' => ['magnet'],
         'image' => [],
     ];
 
@@ -2550,6 +2601,22 @@ PROMPT;
             .'diverging lens; "image" is the last image\'s distance from the last lens, the answer). A plane mirror or '
             .'one lens\'s rays alone are kind "physics", scene "lens" or "mirror". White light split into colours by a prism '
             .'(dispersion) is not drawn: such a question has no figure.',
+        'pressure' => 'Pressure in liquids is kind "pressure": connected vessels and a point at a depth {"setup": "vessels", '
+            .'"rho": 1000, "depth": 0.3, "unknown": "p"}; a U-tube, a lighter liquid ρ1 standing h1 over its boundary with a '
+            .'heavier ρ2, which stands h2 over it on the other side {"setup": "utube", "rho1": 800, "rho2": 1000, "h1": 0.1, '
+            .'"h2": 0, "unknown": "h2"} (kg/m³, m); a hydraulic press {"setup": "press", "f1": 100, "s1": 5, "s2": 100, '
+            .'"unknown": "f2"} (N, cm²). The one asked is worked out from the rest: give the others exactly, 0 for unused.',
+        'ohm' => 'A circuit with its numbers – a source and 1–3 resistors in series or parallel, an ammeter in the main line, a '
+            .'voltmeter across R1 (series) or the source (parallel) – is kind "ohm": {"wiring": "series", "resistors": [4, 6], '
+            .'"voltage": 12, "unknown": "I"} ("I", "U", "U1" the voltmeter\'s reading in series, "R" the total, "R1"…, '
+            .'"I1"…); use it for Ohm\'s law and series/parallel questions, kind "circuit" for a circuit\'s parts alone.',
+        'energy' => 'A body sliding without friction along a track through points A, B, C, D is kind "energy": {"mass": 2, '
+            .'"heights": [5, 2, 0], "speed": 0, "unknown": "vC"} (kg, m, m/s at A; "unknown" is "Ep", "Ek", "v" or "h" with '
+            .'the point\'s letter); its bars of potential and kinetic energy show the total kept.',
+        'magnet' => 'A magnetic field is kind "magnet": a bar magnet {"setup": "bar", "flip": false} (N on the right; flip puts '
+            .'it on the left), a straight current end-on {"setup": "wire", "flip": false} (out of the page; flip: into it), '
+            .'a coil {"setup": "coil", "flip": false} (current up its near turns: its left end is N); "compass" adds needles; '
+            .'"unknown" leaves out "pole", "field" (the lines\' arrows) or "current" for the student.',
     ];
 
     /** Said with any physics drawing. */
@@ -3589,7 +3656,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3661,6 +3728,29 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'pressure' => ['setup' => $kind === 'pressure' ? $figure['setup'] : 'none', 'unknown' => $kind === 'pressure' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'pressure' && ! empty($figure['show']['values'])]
+                // The numbers as stored; the one asked is 0, as the model gives it.
+                + array_merge(array_fill_keys(['rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2'], 0), $kind === 'pressure' ? array_diff_key(array_intersect_key($figure, array_flip(['rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2'])), array_flip([$figure['unknown'] ?? ''])) : []),
+            'ohm' => [
+                'wiring' => $kind === 'ohm' ? $figure['wiring'] : 'none',
+                'resistors' => $kind === 'ohm' ? $figure['resistors'] : [],
+                'voltage' => $kind === 'ohm' ? $figure['voltage'] : 0,
+                'unknown' => $kind === 'ohm' ? ($figure['unknown'] ?? 'none') : 'none',
+                'values' => $kind === 'ohm' && ! empty($figure['show']['values']),
+            ],
+            'energy' => [
+                'mass' => $kind === 'energy' ? $figure['mass'] : 0,
+                'heights' => $kind === 'energy' ? array_map(fn ($p) => $p['h'], $figure['points']) : [],
+                'speed' => $kind === 'energy' ? ($figure['speed'] ?? 0) : 0,
+                'unknown' => $kind === 'energy' ? ($figure['unknown'] ?? 'none') : 'none',
+                'values' => $kind === 'energy' && ! empty($figure['show']['values']),
+            ],
+            'magnet' => [
+                'setup' => $kind === 'magnet' ? $figure['setup'] : 'none',
+                'flip' => $kind === 'magnet' && ! empty($figure['flip']),
+                'compass' => $kind === 'magnet' && ! empty($figure['compass']),
+                'unknown' => $kind === 'magnet' ? ($figure['unknown'] ?? 'none') : 'none',
+            ],
             'wave' => [
                 'type' => $kind === 'wave' ? $figure['wave'] : 'none',
                 'axis' => $kind === 'wave' ? ($figure['axis'] ?? 'x') : 'x',
@@ -4017,6 +4107,35 @@ PROMPT;
                 'show' => ($figure['optics']['values'] ?? false) === true ? ['values' => true] : [],
                 'alt' => $figure['alt'] ?? null,
             ] + array_intersect_key($figure['optics'], array_flip(['setup', 'n1', 'n2', 'angle', 'apex', 'n', 'lenses']))) : null,
+            'pressure' => is_array($figure['pressure'] ?? null) ? FigureSpec::clean([
+                'kind' => 'pressure',
+                'unknown' => ($figure['pressure']['unknown'] ?? 'none') === 'none' ? null : $figure['pressure']['unknown'],
+                'show' => ($figure['pressure']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['pressure'], array_flip(['setup', 'rho', 'depth', 'rho1', 'rho2', 'h1', 'h2', 'f1', 'f2', 's1', 's2']))) : null,
+            'ohm' => is_array($figure['ohm'] ?? null) ? FigureSpec::clean([
+                'kind' => 'ohm',
+                'unknown' => ($figure['ohm']['unknown'] ?? 'none') === 'none' ? null : $figure['ohm']['unknown'],
+                'show' => ($figure['ohm']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_intersect_key($figure['ohm'], array_flip(['wiring', 'resistors', 'voltage']))) : null,
+            'energy' => is_array($figure['energy'] ?? null) ? FigureSpec::clean([
+                'kind' => 'energy',
+                'mass' => $figure['energy']['mass'] ?? null,
+                'points' => array_map(fn ($h) => ['h' => $h], (array) ($figure['energy']['heights'] ?? [])),
+                'speed' => $figure['energy']['speed'] ?? null,
+                'unknown' => $figure['energy']['unknown'] ?? null,
+                'show' => ($figure['energy']['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
+            'magnet' => is_array($figure['magnet'] ?? null) ? FigureSpec::clean([
+                'kind' => 'magnet',
+                'setup' => $figure['magnet']['setup'] ?? null,
+                'flip' => ($figure['magnet']['flip'] ?? false) === true,
+                'compass' => ($figure['magnet']['compass'] ?? false) === true,
+                'unknown' => $figure['magnet']['unknown'] ?? null,
+                'alt' => $figure['alt'] ?? null,
+            ]) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),
