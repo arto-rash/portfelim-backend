@@ -722,46 +722,78 @@ final class FigureSpec
     {
         $pos = fn ($v) => ($n = self::number($v)) !== null && $n > 0 ? $n : null;
         $unknown = in_array($f['unknown'] ?? null, Machines::UNKNOWNS, true) ? $f['unknown'] : null;
-        $show = is_bool($f['show']['values'] ?? null) ? ['show' => ['values' => $f['show']['values']]] : [];
         $machine = $f['machine'] ?? null;
+        // How it is written, whatever the machine: values and measuring lines shown, masses or weights, cm or m,
+        // the teacher's own names, the language of the units.
+        $show = [];
+        foreach (['values', 'dims'] as $k) {
+            if (is_bool($f['show'][$k] ?? null)) {
+                $show[$k] = $f['show'][$k];
+            }
+        }
+        $labels = [];
+        foreach ((array) ($f['labels'] ?? []) as $k => $v) {
+            if ((in_array($k, Machines::UNKNOWNS, true) || $k === 'weight') && ($t = self::text($v, 12)) !== null) {
+                $labels[$k] = $t;
+            }
+        }
+        $style = ($show !== [] ? ['show' => $show] : [])
+            + (($f['mass'] ?? false) === true && $machine !== 'spring' ? ['mass' => true] : [])
+            + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : [])
+            + (is_bool($f['cm'] ?? null) ? ['cm' => $f['cm']] : [])
+            + ($labels !== [] ? ['labels' => $labels] : [])
+            + (in_array($f['lang'] ?? null, ['az', 'ru', 'en'], true) ? ['lang' => $f['lang']] : []);
+        $eta = $pos($f['efficiency'] ?? null);
+        $eta = $eta !== null && $eta < 100 ? max(Machines::EFFICIENCY[0], $eta) : null;
+        $effort = $pos($f['effort'] ?? null);
+        $ask = fn (array $allowed) => in_array($unknown, $allowed, true) ? ['unknown' => $unknown] : [];
 
         if ($machine === 'pulley') {
             $setup = in_array($f['setup'] ?? null, ['fixed', 'movable', 'tackle'], true) ? $f['setup'] : 'fixed';
             $ropes = $setup === 'tackle' ? (int) max(Machines::ROPES[0], min(Machines::ROPES[1], round((float) ($f['ropes'] ?? 4)))) : null;
             $n = $ropes ?? ($setup === 'movable' ? 2 : 1);
-            // A load to find comes from the pull the problem gives.
-            $load = $unknown === 'load' && ($effort = $pos($f['effort'] ?? null)) !== null ? $effort * $n : $pos($f['load'] ?? null);
+            $load = $pos($f['load'] ?? null);
+            // What is found comes from the pull the problem gives: F·n·η = mg.
+            if ($unknown === 'load' && $effort !== null) {
+                $load = $effort * $n * ($eta ?? 100) / 100;
+            } elseif ($unknown === 'eta' && $effort !== null && $load !== null) {
+                $eta = min(100, $load / $n / $effort * 100);
+            }
             if ($load === null) {
                 return null;
             }
-            $unknown = in_array($unknown, ['effort', 'load'], true) ? $unknown : null;
 
-            return ['machine' => 'pulley', 'setup' => $setup] + ($ropes !== null ? ['ropes' => $ropes] : []) + ['load' => $load]
-                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+            return ['machine' => 'pulley', 'setup' => $setup] + ($ropes !== null ? ['ropes' => $ropes] : []) + ['load' => round($load, 4)]
+                + ($eta !== null && $eta < 100 ? ['efficiency' => round($eta, 4)] : []) + $ask(['effort', 'load', 'eta']) + $style;
         }
 
-        if ($machine === 'incline') {
-            [$l, $h, $load, $effort] = [$pos($f['length'] ?? null), $pos($f['height'] ?? null), $pos($f['load'] ?? null), $pos($f['effort'] ?? null)];
-            $unknown = in_array($unknown, ['effort', 'load', 'h', 'l'], true) ? $unknown : null;
-            // What is found comes from the pull the problem gives: F·l = P·h.
-            if ($unknown === 'load' && $l && $h && $effort) {
-                $load = $effort * $l / $h;
-            } elseif ($unknown === 'h' && $l && $load && $effort) {
-                $h = $effort * $l / $load;
-            } elseif ($unknown === 'l' && $h && $load && $effort) {
-                $l = $load * $h / $effort;
+        if ($machine === 'incline' || $machine === 'wheel') {
+            // A slope is l long and h high; a wheel and axle has radii R and r: the pull is mg·(h/l or r/R) / η.
+            [$long, $short] = $machine === 'incline' ? ['length', 'height'] : ['radius', 'axle'];
+            [$kl, $ks] = $machine === 'incline' ? ['l', 'h'] : ['R', 'r'];
+            [$l, $h, $load] = [$pos($f[$long] ?? null), $pos($f[$short] ?? null), $pos($f['load'] ?? null)];
+            $e = ($eta ?? 100) / 100;
+            if ($effort !== null) {
+                if ($unknown === 'load' && $l && $h) {
+                    $load = $effort * $l * $e / $h;
+                } elseif ($unknown === $ks && $l && $load) {
+                    $h = $effort * $l * $e / $load;
+                } elseif ($unknown === $kl && $h && $load) {
+                    $l = $load * $h / ($effort * $e);
+                } elseif ($unknown === 'eta' && $l && $h && $load) {
+                    $eta = min(100, $load * $h / $l / $effort * 100);
+                }
             }
             if (! $l || ! $h || ! $load || $h >= $l || $l > 100) {
                 return null;
             }
 
-            return ['machine' => 'incline', 'length' => round($l, 4), 'height' => round($h, 4), 'load' => round($load, 4)]
-                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+            return ['machine' => $machine, $long => round($l, 4), $short => round($h, 4), 'load' => round($load, 4)]
+                + ($eta !== null && $eta < 100 ? ['efficiency' => round($eta, 4)] : []) + $ask(['effort', 'load', $kl, $ks, 'eta']) + $style;
         }
 
         if ($machine === 'spring') {
             [$k, $force, $x] = [$pos($f['k'] ?? null), $pos($f['force'] ?? null), $pos($f['x'] ?? null)];
-            $unknown = in_array($unknown, ['k', 'x', 'force'], true) ? $unknown : null;
             if ($unknown === 'k' && $force !== null && $x !== null) {
                 $k = $force / $x;
             } elseif ($unknown === 'force' && $k !== null && $x !== null) {
@@ -776,7 +808,7 @@ final class FigureSpec
             }
 
             return ['machine' => 'spring', 'view' => ($f['view'] ?? null) === 'graph' ? 'graph' : 'hang', 'k' => round($k, 4), 'force' => round($force, 4)]
-                + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+                + $ask(['k', 'x', 'force']) + $style;
         }
 
         if ($machine !== 'lever') {
@@ -796,7 +828,7 @@ final class FigureSpec
             if ($at === null || $at < 0 || $at > $length) {
                 continue;
             }
-            $forces[] = ['at' => $at, 'size' => $size] + (! empty($g['up']) ? ['up' => true] : []);
+            $forces[] = ['at' => $at, 'size' => $size] + (! empty($g['box']) ? ['box' => true] : (! empty($g['up']) ? ['up' => true] : []));
         }
         if (count($forces) < 2) {
             return null;
@@ -805,7 +837,7 @@ final class FigureSpec
         $unknown = $unknown !== null && preg_match('/^[Fl]([1-4])$/', $unknown, $m) && (int) $m[1] <= count($forces) ? $unknown : null;
 
         return ['machine' => 'lever', 'length' => $length, 'pivot' => $pivot, 'forces' => $forces]
-            + ($unknown !== null ? ['unknown' => $unknown] : []) + $show;
+            + ($unknown !== null ? ['unknown' => $unknown] : []) + $style;
     }
 
     /**

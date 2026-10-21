@@ -166,7 +166,7 @@ class RefineExamJob implements ShouldQueue
             $q = $result['questions'][$i];
             $answer = strip_tags((string) $q['answer']);
             // A figure the model drew anew is checked as at generation; one it returned unchanged is the teacher's.
-            $checked = function (?array $figure, ?array $was) use ($ai, $q) {
+            $checked = function (?array $figure, ?array $was) use ($ai, $q, $language) {
                 // Returned as the model was shown it: the teacher's figure stays exactly as it was —
                 // its colours, parameters and view, which the model never sees.
                 if ($was !== null && ($was['kind'] ?? null) !== 'image' && $figure == OpenRouterService::figureFrom(OpenRouterService::figureForModel($was) + ['slot' => 'question'])) {
@@ -180,6 +180,9 @@ class RefineExamJob implements ShouldQueue
                 }
                 if (Machines::misdrawnPulley($figure, (string) $q['prompt'])) {
                     $figure = Machines::pulleyFor((string) $q['prompt']);
+                }
+                if (($figure['kind'] ?? null) === 'machine') {
+                    $figure = Machines::inLanguage($figure, (string) $language);
                 }
 
                 return FigureImages::validated($figure);

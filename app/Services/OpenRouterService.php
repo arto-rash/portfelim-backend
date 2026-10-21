@@ -394,12 +394,13 @@ class OpenRouterService
             'machine' => [
                 'type' => 'object', 'additionalProperties' => false,
                 'properties' => [
-                    'type' => ['type' => 'string', 'enum' => ['none', 'lever', 'pulley', 'incline', 'spring']],
+                    'type' => ['type' => 'string', 'enum' => ['none', 'lever', 'pulley', 'incline', 'wheel', 'spring']],
                     'length' => ['type' => 'number'], 'pivot' => ['type' => 'number'], 'height' => ['type' => 'number'],
+                    'radius' => ['type' => 'number'], 'axle' => ['type' => 'number'], 'efficiency' => ['type' => 'number'], 'mass' => ['type' => 'boolean'],
                     'forces' => ['type' => 'array', 'items' => [
                         'type' => 'object', 'additionalProperties' => false,
-                        'properties' => ['at' => ['type' => 'number'], 'size' => ['type' => 'number'], 'up' => ['type' => 'boolean']],
-                        'required' => ['at', 'size', 'up'],
+                        'properties' => ['at' => ['type' => 'number'], 'size' => ['type' => 'number'], 'up' => ['type' => 'boolean'], 'box' => ['type' => 'boolean']],
+                        'required' => ['at', 'size', 'up', 'box'],
                     ]],
                     'setup' => ['type' => 'string', 'enum' => ['fixed', 'movable', 'tackle']],
                     'ropes' => ['type' => 'integer'], 'load' => ['type' => 'number'], 'effort' => ['type' => 'number'],
@@ -408,7 +409,7 @@ class OpenRouterService
                     'unknown' => ['type' => 'string', 'enum' => ['none', ...Machines::UNKNOWNS]],
                     'values' => ['type' => 'boolean'],
                 ],
-                'required' => ['type', 'length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
+                'required' => ['type', 'length', 'pivot', 'height', 'radius', 'axle', 'efficiency', 'mass', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view', 'unknown', 'values'],
             ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
@@ -2320,7 +2321,7 @@ PROMPT;
         'geometry' => ['a geometry topic', 'the shape with its given sides, angles and named points (kind "shape", or "construction" for heights, medians, circles and other built points)'],
         'solids' => ['a topic about solids', 'the solid with its given dimensions (kind "solid")'],
         'graphs' => ['a topic about functions and graphs', 'the function\'s graph (kind "graph") where the student reads or interprets it'],
-        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit"), the throw (kind "projectile"), the motion graph – s–t, v–t, a–t (kind "motion"), the lever, pulleys or inclined plane – the simple machines – or a spring, Hooke\'s law (kind "machine")'],
+        'physics' => ['a physics topic', 'the force diagram, circuit or ray diagram (kind "physics" or "circuit"), the throw (kind "projectile"), the motion graph – s–t, v–t, a–t (kind "motion"), the lever, pulleys, inclined plane or wheel and axle – the simple machines – or a spring, Hooke\'s law (kind "machine")'],
         'map' => ['a geography topic', 'the map (kind "map")'],
         'statistics' => ['a statistics topic', 'the data drawn as the question names it – histogram, box plot, dot plot, stem-and-leaf, pie, scatter – or the normal curve (kind "stats"), from raw data the drawing computes itself'],
         'fractions' => ['a topic about fractions', 'a strip or circle cut into equal parts with some shaded (kind "fraction"), for questions about a shaded part of a whole'],
@@ -2460,14 +2461,17 @@ PROMPT;
         .'point, the range, the flight time, a speed or acceleration read off the graph, a distance as the area under it). '
         .'One figure is one throw or one graph: a question comparing two throws has no figure. Each question gives its own '
         .'numbers in full, never "the body from the previous question" – variants and shuffling reorder them. A simple '
-        .'machine – a lever, pulleys, an inclined plane – or a spring is kind "machine": a lever {"type": "lever", "length": 1, "pivot": 0.4, "forces": [{"at": 0, '
-        .'"size": 30, "up": false}, {"at": 1, "size": 20, "up": false}], "unknown": "F2"} (metres from the left end, '
-        .'forces numbered F1… from the left, arms l1…); pulleys {"type": "pulley", "setup": "fixed" | "movable" | "tackle", '
-        .'"ropes": ropes holding the load (tackle), "load": P in N, "effort": F in N}; an inclined plane {"type": "incline", '
-        .'"length": l in m, "height": h in m, "load": P, "effort": F along it} (the gain in force; forces on a body on a '
+        .'machine – a lever, pulleys, an inclined plane, a wheel and axle – or a spring is kind "machine": a lever {"type": "lever", "length": 1, "pivot": 0.4, "forces": [{"at": 0, '
+        .'"size": 30, "up": false, "box": false}, {"at": 1, "size": 20, "up": false, "box": false}], "unknown": "F2"} '
+        .'(metres from the left end, forces numbered F1… from the left, arms l1…; "box" for a load hanging on it); pulleys {"type": "pulley", "setup": "fixed" | "movable" | "tackle", '
+        .'"ropes": ropes holding the load (tackle), "load": the weight mg in N, "effort": the pull F in N}; an inclined plane '
+        .'{"type": "incline", "length": l in m, "height": h in m, "load": mg, "effort": F along it}; a wheel and axle '
+        .'{"type": "wheel", "radius": R of the wheel in m, "axle": r in m, "load": mg on the axle, "effort": F on the wheel} (the gain in force; forces on a body on a '
         .'slope are kind "physics", scene "incline"; a pulley is always kind "machine", never scene "hanging"); a spring {"type": "spring", "k": N/m, '
-        .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds: the drawing writes "?" '
-        .'for it and works it out, so give the other numbers exactly as the problem does; "none" when nothing is found.';
+        .'"force": N, "x": metres, "view": "hang" | "graph"}. "unknown" is what the student finds ("eta" the efficiency): the '
+        .'drawing writes "?" for it and works it out, so give the other numbers exactly as the problem does; "none" when '
+        .'nothing is found. Loads are always in N (mass × g); "mass": true when the problem gives the load as a mass in '
+        .'kg, so the drawing writes it so; "efficiency" in % (100 ideal).';
 
     /**
      * How many questions should show their figure, said plainly: a cheap
@@ -3610,11 +3614,15 @@ PROMPT;
             'length' => $f['length'] ?? 0,
             'pivot' => $f['pivot'] ?? 0,
             'height' => $f['height'] ?? 0,
-            'forces' => array_map(fn ($g) => ['at' => $g['at'], 'size' => $g['size'], 'up' => ! empty($g['up'])], $f['forces'] ?? []),
+            'radius' => $f['radius'] ?? 0,
+            'axle' => $f['axle'] ?? 0,
+            'efficiency' => $f['efficiency'] ?? 100,
+            'mass' => ! empty($f['mass']),
+            'forces' => array_map(fn ($g) => ['at' => $g['at'], 'size' => $g['size'], 'up' => ! empty($g['up']), 'box' => ! empty($g['box'])], $f['forces'] ?? []),
             'setup' => $f['setup'] ?? 'fixed',
             'ropes' => $f['ropes'] ?? 0,
             'load' => $f['load'] ?? 0,
-            'effort' => in_array($facts['machine'] ?? null, ['pulley', 'incline'], true) ? round($facts['effort'], 4) : 0,
+            'effort' => in_array($facts['machine'] ?? null, ['pulley', 'incline', 'wheel'], true) ? round($facts['effort'], 4) : 0,
             'k' => $f['k'] ?? 0,
             'force' => $f['force'] ?? 0,
             'x' => ($facts['machine'] ?? null) === 'spring' ? round($facts['x'], 6) : 0,
@@ -3840,8 +3848,10 @@ PROMPT;
                 'machine' => $figure['machine']['type'] ?? null,
                 'unknown' => ($figure['machine']['unknown'] ?? 'none') === 'none' ? null : $figure['machine']['unknown'],
                 'show' => ($figure['machine']['values'] ?? false) === true ? ['values' => true] : [],
+                // 100 is how the model says "ideal".
+                'efficiency' => ($figure['machine']['efficiency'] ?? 100) < 100 ? $figure['machine']['efficiency'] : null,
                 'alt' => $figure['alt'] ?? null,
-            ] + array_intersect_key($figure['machine'], array_flip(['length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
+            ] + array_intersect_key($figure['machine'], array_flip(['radius', 'axle', 'mass', 'length', 'pivot', 'height', 'forces', 'setup', 'ropes', 'load', 'effort', 'k', 'force', 'x', 'view']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

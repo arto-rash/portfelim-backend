@@ -96,6 +96,34 @@ class MachinesTest extends TestCase
         $this->assertNull(Machines::pulleyFor('Tərpənən və tərpənməz bloklar arasındakı fərq nədir?'));
     }
 
+    public function test_a_wheel_and_axle_and_efficiency(): void
+    {
+        $w = FigureSpec::clean(['kind' => 'machine', 'machine' => 'wheel', 'radius' => 0.5, 'axle' => 0.1, 'load' => 500, 'unknown' => 'effort']);
+        $this->assertEqualsWithDelta(100, Machines::value($w), 1e-9);
+        $this->assertEqualsWithDelta(125, Machines::value(['efficiency' => 80] + $w), 1e-9);
+        // The efficiency to find comes from the pull the problem gives: 50 N up a 5 m slope, 2 m high, 100 N load.
+        $e = FigureSpec::clean(['kind' => 'machine', 'machine' => 'incline', 'length' => 5, 'height' => 2, 'load' => 100, 'effort' => 50, 'unknown' => 'eta']);
+        $this->assertEqualsWithDelta(80, Machines::value($e), 1e-6);
+        $this->assertEquals($w, OpenRouterService::figureFrom(OpenRouterService::figureForModel($w)));
+    }
+
+    public function test_a_load_given_as_a_mass_is_answered_in_kg(): void
+    {
+        // A movable pulley, a 50 N pull: the load is 100 N, a mass of 10 kg.
+        $f = FigureSpec::clean(['kind' => 'machine', 'machine' => 'pulley', 'setup' => 'movable', 'effort' => 50, 'unknown' => 'load', 'mass' => true]);
+        $q = ['type' => 'mcq', 'prompt' => 'Tərpənən blokla 50 N qüvvə ilə hansı kütləli yük qaldırmaq olar?', 'options' => ['5 kq', '10 kq', '25 kq'], 'answer' => '5 kq', 'figure' => $f];
+        $this->assertSame('10 kq', app(AnswerChecker::class)->checkMachine($q, $note)['answer']);
+    }
+
+    public function test_names_units_and_language_are_kept(): void
+    {
+        $f = FigureSpec::clean(['kind' => 'machine', 'machine' => 'pulley', 'setup' => 'fixed', 'load' => 200, 'labels' => ['load' => 'P', 'bogus' => 'x'], 'cm' => true, 'show' => ['dims' => false]]);
+        $this->assertSame(['load' => 'P'], $f['labels']);
+        $this->assertTrue($f['cm']);
+        $this->assertSame('az', Machines::inLanguage($f, 'Azerbaijani')['lang']);
+        $this->assertSame('ru', Machines::inLanguage($f, 'ru')['lang']);
+    }
+
     public function test_the_reviewer_is_told_the_machine(): void
     {
         $this->assertStringContainsString('F2 = 20', Machines::describe($this->lever()));

@@ -615,7 +615,7 @@ class AnswerChecker
             return $q;
         }
 
-        return $this->keyAgainst($q, $value, Machines::isLength($figure), "The machine's own numbers give", 'machine', $note);
+        return $this->keyAgainst($q, $value, Machines::isLength($figure), "The machine's own numbers give", 'machine', $note, Machines::isMass($figure) ? Machines::g($figure) : null);
     }
 
     /**
@@ -623,12 +623,13 @@ class AnswerChecker
      * key that agrees is verified, one that does not moves to the one option
      * that agrees, a blank gets the number, and with no right option the
      * question is marked to be replaced. A length may be written in
-     * centimetres. $note is set when the key changed.
+     * centimetres, a load given as a mass in kg (value / g). $note is set
+     * when the key changed.
      *
      * @param  array<string, mixed>  $q
      * @return array<string, mixed>
      */
-    private function keyAgainst(array $q, float $value, bool $isLength, string $says, string $what, ?string &$note): array
+    private function keyAgainst(array $q, float $value, bool $isLength, string $says, string $what, ?string &$note, ?float $massG = null): array
     {
         $note = null;
         $type = $q['type'] ?? '';
@@ -637,7 +638,10 @@ class AnswerChecker
         }
         $fmt = rtrim(rtrim(number_format($value, 3, '.', ''), '0'), '.');
         $near = fn (float $n, float $v) => abs($n - $v) <= max(0.051, abs($v) * 0.015);
-        $same = fn (float $n) => $near($n, $value) || ($isLength && $near($n, $value * 100));
+        $same = fn (float $n) => $near($n, $value) || ($isLength && $near($n, $value * 100)) || ($massG !== null && $near($n, $value / $massG));
+        if ($massG !== null) {
+            $fmt = rtrim(rtrim(number_format($value / $massG, 3, '.', ''), '0'), '.');
+        }
         if ($same($written)) {
             $q['meta']['verified'] = 'calc';
 
