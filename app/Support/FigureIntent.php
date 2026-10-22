@@ -123,8 +123,11 @@ final class FigureIntent
     {
         // The drawings of the topic the words name most come first: the writer is told to prefer them.
         $hits = [];
+        // A force named for its topic ("Arximed qüvvəsi", "Amper qüvvəsi", "Lorens qüvvəsi", "Kulon qüvvəsi") is that
+        // topic's, not a forces-and-motion one: the generic force diagram is not preferred for it.
+        $plain = preg_replace(self::NAMED_FORCES, ' ', $about);
         foreach (self::PHYSICS_TOPICS as $re => $add) {
-            if (($n = preg_match_all($re, $about)) > 0) {
+            if (($n = preg_match_all($re, $add === ['physics'] ? $plain : $about)) > 0) {
                 $hits[] = [$n, $add];
             }
         }
@@ -162,6 +165,9 @@ final class FigureIntent
         '/(*UCP)\bkepler|\borbit|\bellips|\bperihel|\bafel|\bekssentrisitet|\bfirlanma dovr|кеплер|орбит|эллипс|перигел|афели|эксцентриситет|период обращени|\bellipse|\bperihelion|\baphelion|\beccentric|\borbital period/u' => 'kepler',
     ];
 
+    /** Forces named for another topic, in az/ru/en (folded). */
+    private const NAMED_FORCES = '/(*UCP)\b(arximed|amper|lorens|kulon|itel[eə]yici|italeyici)\w* quvve\w*|сил\w* (архимеда|ампера|лоренца|кулона)|выталкивающ\w* сил\w*|\b(archimedes|buoyant|ampere|lorentz|coulomb)\w* force/u';
+
     /** What a physics test with no named topic is offered. */
     private const PHYSICS_EVERYDAY = ['physics', 'circuit', 'projectile', 'motion', 'machine'];
 
@@ -183,7 +189,7 @@ final class FigureIntent
         '/(*UCP)\bamper quvve|\blorens|\bsol el|\belektromaqnit induks|\binduksiya cereyan|\blens qayda|\btransformator|\bсила ампера|\bлоренц|левой руки|электромагнитн\w* индукц|правило ленца|трансформатор|\bampere force|\blorentz|\bleft.hand|\binduction|\blenz|\btransformer/u' => ['emforce'],
         '/(*UCP)\belektrik gucu|\bcereyanin gucu|\bcereyanin isi|\bsayğac|\bsaygac|\bkvt|\bмощност\w* ток|работа ток|счётчик|счетчик|\bквт|\belectric power|\belectricity meter|\bkwh/u' => ['power'],
         '/(*UCP)\bses\b|\bsesin|\bseslər|\bexo|\beks.seda|\bзвук|\bэхо|\bsound|\becho/u' => ['sound'],
-        '/(*UCP)\bistilikkecirme|\bistilik kecir|\bkonveksiya|\bsualanma|\bistilik miqdar|\bistilik balans|\bkalorimetr|\bxususi istilik|\bтеплопроводн|конвекци|излучени|количеств\w* теплот|теплов\w* баланс|калориметр|удельн\w* теплоёмк|\bconduction|\bconvection|\bradiation|\bheat capacity|\bcalorimeter/u' => ['heat'],
+        '/(*UCP)\bistilikkecirme|\bistilik kecir|\bistilikotur|\bistilik otur|\bkonveksiya|\bsualanma|\bistilik miqdar|\bistilik balans|\bkalorimetr|\bxususi istilik|\bтеплопроводн|конвекци|излучени|количеств\w* теплот|теплов\w* баланс|калориметр|удельн\w* теплоёмк|\bconduction|\bconvection|\bradiation|\bheat capacity|\bcalorimeter/u' => ['heat'],
         '/(*UCP)\bvektor|\bevezleyici|\bproyeksiya|\bparaleloqram qayda|\bвектор|равнодействующ|проекци|\bvector|\bresultant|\bcomponent/u' => ['vectors'],
         '/(*UCP)\btomson|\brezerford|\bbor model|\bplanetar model|\bтомсон|\bрезерфорд|модель бора|планетарн|\bthomson|\brutherford|\bbohr/u' => ['atommodel'],
         // Astronomy is switched off until it is ready (2026-10-22):

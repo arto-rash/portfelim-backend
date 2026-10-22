@@ -38,6 +38,11 @@ class Step14FiguresTest extends TestCase
         $this->assertSame('44 °C', app(AnswerChecker::class)->checkLight($q, $note)['answer']);
         $this->assertContains('emforce', FigureIntent::for('Fizika', 'Elektromaqnit induksiyası, Lens qaydası, transformator', null, 9)['kinds']);
         $this->assertContains('heat', FigureIntent::for('Fizika', 'İstilikkeçirmə, konveksiya, şüalanma', null, 8)['kinds']);
+        $this->assertContains('heat', FigureIntent::for('Fizika', 'İstilikötürmə növləri', null, 8)['kinds']);
         $this->assertContains('vectors', FigureIntent::for('Fizika', 'Vektorlar, əvəzləyici qüvvə', null, 9)['kinds']);
+        // A force named for its topic is that topic's: an Archimedes test prefers the buoyancy drawing, not a force diagram.
+        $this->assertSame(['pressure', 'buoyancy'], FigureIntent::for('Fizika', 'Arximed qüvvəsi və mayelərdə təzyiq', null, 8)['kinds']);
+        $this->assertSame('buoyancy', FigureIntent::for('Fizika', 'Arximed qüvvəsi', null, 8)['kinds'][0]);
+        $this->assertSame('physics', FigureIntent::for('Fizika', 'Sürtünmə qüvvəsi, Nyuton qanunları', null, 8)['kinds'][0]);
     }
 }
