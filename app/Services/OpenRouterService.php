@@ -11,6 +11,7 @@ use App\Support\Charges;
 use App\Support\CodeMarkup;
 use App\Support\Diagrams;
 use App\Support\Elements;
+use App\Support\EmForce;
 use App\Support\ExamMarkup;
 use App\Support\FigureIntent;
 use App\Support\FigureSpec;
@@ -186,7 +187,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -608,6 +609,62 @@ class OpenRouterService
                 ],
                 'required' => ['model', 'from', 'to'],
             ],
+            // Magnetic forces and induction (lib/figures/emforce.ts).
+            'emforce' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'current', 'charge', 'induction', 'transformer']],
+                    'field' => ['type' => 'string', 'enum' => ['in', 'out']], 'dir' => ['type' => 'string', 'enum' => ['left', 'right', 'up', 'down']],
+                    'b' => ['type' => 'number'], 'i' => ['type' => 'number'], 'l' => ['type' => 'number'], 'q' => ['type' => 'number'], 'speed' => ['type' => 'number'],
+                    'pole' => ['type' => 'string', 'enum' => ['N', 'S']], 'motion' => ['type' => 'string', 'enum' => ['in', 'out']],
+                    'n1' => ['type' => 'number'], 'n2' => ['type' => 'number'], 'u1' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...EmForce::UNKNOWNS]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'field', 'dir', 'b', 'i', 'l', 'q', 'speed', 'pole', 'motion', 'n1', 'n2', 'u1', 'unknown', 'values'],
+            ],
+            // Electric power (lib/figures/power.ts).
+            'power' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'lamp', 'meter']],
+                    'u' => ['type' => 'number'], 'i' => ['type' => 'number'], 't' => ['type' => 'number'],
+                    'before' => ['type' => 'number'], 'after' => ['type' => 'number'], 'price' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'P', 'I', 'U', 'R', 'W', 'used', 'cost']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'u', 'i', 't', 'before', 'after', 'price', 'unknown', 'values'],
+            ],
+            // Sound (lib/figures/sound.ts).
+            'sound' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'echo', 'compare']],
+                    'distance' => ['type' => 'number'], 'time' => ['type' => 'number'], 'speed' => ['type' => 'number'],
+                    'waves' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false, 'properties' => ['amplitude' => ['type' => 'number'], 'frequency' => ['type' => 'number']], 'required' => ['amplitude', 'frequency']]],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 's', 't', 'v']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'distance', 'time', 'speed', 'waves', 'unknown', 'values'],
+            ],
+            // Heat transfer (lib/figures/heat.ts).
+            'heat' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'conduction', 'convection', 'radiation', 'calorimeter']],
+                    'bodies' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false, 'properties' => ['m' => ['type' => 'number'], 'c' => ['type' => 'number'], 't' => ['type' => 'number']], 'required' => ['m', 'c', 't']]],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 't', 'Q']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'bodies', 'unknown', 'values'],
+            ],
+            // Vectors (lib/figures/vectors.ts).
+            'vectors' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'add', 'components', 'river']],
+                    'vectors' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false, 'properties' => ['size' => ['type' => 'number'], 'angle' => ['type' => 'number']], 'required' => ['size', 'angle']]],
+                    'rule' => ['type' => 'string', 'enum' => ['parallelogram', 'triangle']], 'quantity' => ['type' => 'string', 'enum' => ['F', 'v']],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', 'R', 'angle', 'x', 'y']], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'vectors', 'rule', 'quantity', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -723,7 +780,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2569,6 +2626,11 @@ PROMPT;
         'circular' => ['circular'],
         'instrument' => ['instrument'],
         'atommodel' => ['atommodel'],
+        'emforce' => ['emforce'],
+        'power' => ['power'],
+        'sound' => ['sound'],
+        'heat' => ['heat'],
+        'vectors' => ['vectors'],
         'image' => [],
     ];
 
@@ -2771,6 +2833,26 @@ PROMPT;
         'atommodel' => 'A model of the atom is kind "atommodel": {"model": "thomson" | "rutherford" | "bohr", "from": 3, "to": 2} '
             .'(Bohr\'s: an electron jumping from orbit n = from to n = to, 0 for none); for questions on the models\' story. '
             .'An atom\'s shells with its electrons, or its nucleus\'s protons and neutrons, is kind "atom".',
+        'emforce' => 'Magnetic forces and induction are kind "emforce": a current in a field {"setup": "current", "field": "out" '
+            .'| "in" (⊙ out of the page, × into it), "dir": "right", "b": 0.5, "i": 2, "l": 0.4, "unknown": "F"} (T, A, m); a '
+            .'charge {"setup": "charge", "field": "in", "dir": "right", "q": 2, "speed": 1000000, "b": 0.5, "unknown": "dir"} '
+            .'(q in μC, − for a negative one); a magnet and a coil {"setup": "induction", "pole": "N", "motion": "in", '
+            .'"unknown": "dir"} (the pole facing the coil, pushed in or pulled out); a transformer {"setup": "transformer", '
+            .'"n1": 100, "n2": 500, "u1": 220, "unknown": "U2"}; "dir" asks the force\'s (or the coil\'s pole\'s) direction.',
+        'power' => 'Electric power is kind "power": a lamp {"setup": "lamp", "u": 220, "i": 0.5, "t": 0, "unknown": "P"} (V, A, s; '
+            .'"unknown" "P", "I", "U", "R", "W" – W needs t); an energy meter {"setup": "meter", "before": 1250.4, "after": '
+            .'1310.9, "price": 0.08, "unknown": "cost"} (kW·h, AZN per kW·h; "used" or "cost").',
+        'sound' => 'Sound is kind "sound": an echo {"setup": "echo", "distance": 0, "time": 2, "speed": 340, "unknown": "s"} (m, s, '
+            .'m/s; the one asked 0); sound waves compared {"setup": "compare", "waves": [{"amplitude": 1, "frequency": 2}, '
+            .'{"amplitude": 0.5, "frequency": 2}]} for "which is louder / higher".',
+        'heat' => 'Heat transfer is kind "heat": a picture {"setup": "conduction" | "convection" | "radiation"}, or a calorimeter '
+            .'{"setup": "calorimeter", "bodies": [{"m": 0.2, "c": 4200, "t": 80}, {"m": 0.3, "c": 4200, "t": 20}], "unknown": '
+            .'"t"} (kg, J/(kg·°C), °C; "t" the final temperature, "Q" the heat passed).',
+        'vectors' => 'Vectors are kind "vectors": two added {"setup": "add", "vectors": [{"size": 3, "angle": 0}, {"size": 4, '
+            .'"angle": 90}], "rule": "parallelogram" | "triangle", "quantity": "F" | "v", "unknown": "R"} (angles in ° from '
+            .'the x axis); one split {"setup": "components", "vectors": [{"size": 10, "angle": 30}], "unknown": "x"}; a boat '
+            .'crossing a river {"setup": "river", "vectors": [{"size": 4, "angle": 90}, {"size": 3, "angle": 0}], "unknown": '
+            .'"R"} (its own velocity across, the current\'s along).',
     ];
 
     /** Said with any physics drawing. */
@@ -3810,7 +3892,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3882,6 +3964,16 @@ PROMPT;
                 'values' => $kind === 'projectile' && ! empty($figure['show']['values']),
             ],
             'machine' => self::machineForModel($kind === 'machine' ? $figure : null),
+            'emforce' => ['setup' => $kind === 'emforce' ? $figure['setup'] : 'none', 'field' => $kind === 'emforce' ? ($figure['field'] ?? 'out') : 'out', 'dir' => $kind === 'emforce' ? ($figure['dir'] ?? 'right') : 'right',
+                'pole' => $kind === 'emforce' ? ($figure['pole'] ?? 'N') : 'N', 'motion' => $kind === 'emforce' ? ($figure['motion'] ?? 'in') : 'in', 'unknown' => $kind === 'emforce' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'emforce' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['b', 'i', 'l', 'q', 'speed', 'n1', 'n2', 'u1'], 0), $kind === 'emforce' ? array_intersect_key($figure, array_flip(['b', 'i', 'l', 'q', 'speed', 'n1', 'n2', 'u1'])) : []),
+            'power' => ['setup' => $kind === 'power' ? $figure['setup'] : 'none', 'unknown' => $kind === 'power' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'power' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['u', 'i', 't', 'before', 'after', 'price'], 0), $kind === 'power' ? array_intersect_key($figure, array_flip(['u', 'i', 't', 'before', 'after', 'price'])) : []),
+            'sound' => ['setup' => $kind === 'sound' ? $figure['setup'] : 'none', 'waves' => $kind === 'sound' ? ($figure['waves'] ?? []) : [], 'unknown' => $kind === 'sound' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'sound' && ! empty($figure['show']['values'])]
+                + array_merge(array_fill_keys(['distance', 'time', 'speed'], 0), $kind === 'sound' ? array_intersect_key($figure, array_flip(['distance', 'time', 'speed'])) : []),
+            'heat' => ['setup' => $kind === 'heat' ? $figure['setup'] : 'none', 'bodies' => $kind === 'heat' ? ($figure['bodies'] ?? []) : [], 'unknown' => $kind === 'heat' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'heat' && ! empty($figure['show']['values'])],
+            'vectors' => ['setup' => $kind === 'vectors' ? $figure['setup'] : 'none', 'vectors' => $kind === 'vectors' ? $figure['vectors'] : [], 'rule' => $kind === 'vectors' ? ($figure['rule'] ?? 'parallelogram') : 'parallelogram',
+                'quantity' => $kind === 'vectors' ? ($figure['quantity'] ?? 'F') : 'F', 'unknown' => $kind === 'vectors' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'vectors' && ! empty($figure['show']['values'])],
             'instrument' => ['instrument' => $kind === 'instrument' ? $figure['instrument'] : 'none', 'unknown' => $kind === 'instrument' ? ($figure['unknown'] ?? 'none') : 'none']
                 + array_merge(array_fill_keys(['min', 'max', 'step', 'minor', 'value', 'start'], 0), $kind === 'instrument' ? array_intersect_key($figure, array_flip(['min', 'max', 'step', 'minor', 'value', 'start'])) : []),
             'atommodel' => ['model' => $kind === 'atommodel' ? $figure['model'] : 'none', 'from' => $kind === 'atommodel' ? ($figure['from'] ?? 0) : 0, 'to' => $kind === 'atommodel' ? ($figure['to'] ?? 0) : 0],
@@ -4419,6 +4511,12 @@ PROMPT;
                 'alt' => $figure['alt'] ?? null,
             ] + array_intersect_key($figure['instrument'], array_flip(['instrument', 'value']))) : null,
             'atommodel' => is_array($figure['atommodel'] ?? null) ? FigureSpec::clean(['kind' => 'atommodel', 'alt' => $figure['alt'] ?? null] + array_intersect_key($figure['atommodel'], array_flip(['model', 'from', 'to']))) : null,
+            'emforce', 'power', 'sound', 'heat', 'vectors' => is_array($figure[$figure['kind']] ?? null) ? FigureSpec::clean([
+                'kind' => $figure['kind'],
+                'unknown' => ($figure[$figure['kind']]['unknown'] ?? 'none') === 'none' ? null : $figure[$figure['kind']]['unknown'],
+                'show' => ($figure[$figure['kind']]['values'] ?? false) === true ? ['values' => true] : [],
+                'alt' => $figure['alt'] ?? null,
+            ] + array_diff_key(array_filter($figure[$figure['kind']], fn ($v) => $v !== 0 && $v !== 0.0), array_flip(['unknown', 'values']))) : null,
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

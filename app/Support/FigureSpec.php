@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -168,6 +168,11 @@ final class FigureSpec
             'circular' => self::circular($figure),
             'instrument' => self::instrument($figure),
             'atommodel' => self::atommodel($figure),
+            'emforce' => self::emforce($figure),
+            'power' => self::power($figure),
+            'sound' => self::sound($figure),
+            'heat' => self::heat($figure),
+            'vectors' => self::vectors($figure),
         };
         if ($clean === null) {
             return null;
@@ -1220,6 +1225,101 @@ final class FigureSpec
         return $out + self::unitLang($f);
     }
 
+    /** Magnetic forces and induction (frontend lib/figures/emforce.ts). @return array<string, mixed>|null */
+    private static function emforce(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['current', 'charge', 'induction', 'transformer'], true) ? $f['setup'] : null;
+        if ($setup === null) {
+            return null;
+        }
+        // Only what each set-up draws: a field and a direction, a magnet's pole and motion, a transformer's turns.
+        $out = ['setup' => $setup] + self::positives($f, match ($setup) {
+            'current' => ['b', 'i', 'l'], 'charge' => ['b', 'speed'], 'transformer' => ['n1', 'n2', 'u1'], default => [],
+        });
+        if ($setup === 'charge' && ($q = self::number($f['q'] ?? null)) !== null && $q != 0) {
+            $out['q'] = $q;
+        }
+        $keys = match ($setup) {
+            'induction' => ['pole' => ['N', 'S'], 'motion' => ['in', 'out']], 'transformer' => [], default => ['field' => ['in', 'out'], 'dir' => ['left', 'right', 'up', 'down']],
+        };
+        foreach ($keys as $k => $allowed) {
+            if (in_array($f[$k] ?? null, $allowed, true)) {
+                $out[$k] = $f[$k];
+            }
+        }
+
+        return $out + (in_array($f['unknown'] ?? null, EmForce::UNKNOWNS, true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /** Electric power (frontend lib/figures/power.ts). @return array<string, mixed>|null */
+    private static function power(array $f): ?array
+    {
+        $setup = ($f['setup'] ?? null) === 'meter' ? 'meter' : 'lamp';
+        $out = ['setup' => $setup] + self::positives($f, $setup === 'meter' ? ['before', 'after', 'price'] : ['u', 'i', 't']);
+        if ($setup === 'meter' && (! isset($out['before'], $out['after']) || $out['after'] < $out['before'])) {
+            return null;
+        }
+
+        return $out + (in_array($f['unknown'] ?? null, ['P', 'I', 'U', 'R', 'W', 'used', 'cost'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /** Sound (frontend lib/figures/sound.ts). @return array<string, mixed>|null */
+    private static function sound(array $f): ?array
+    {
+        if (($f['setup'] ?? null) === 'compare') {
+            $waves = [];
+            foreach (array_slice(self::list($f['waves'] ?? []), 0, 3) as $w) {
+                if (($a = self::number($w['amplitude'] ?? null)) > 0 && ($fr = self::number($w['frequency'] ?? null)) > 0) {
+                    $waves[] = ['amplitude' => $a, 'frequency' => $fr];
+                }
+            }
+
+            return count($waves) >= 2 ? ['setup' => 'compare', 'waves' => $waves] + self::unitLang($f) : null;
+        }
+        $out = self::positives($f, ['distance', 'time', 'speed']);
+        if (! isset($out['distance']) && ! isset($out['time'])) {
+            return null;
+        }
+
+        return ['setup' => 'echo'] + $out + (in_array($f['unknown'] ?? null, ['s', 't', 'v'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /** Heat transfer (frontend lib/figures/heat.ts). @return array<string, mixed>|null */
+    private static function heat(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['conduction', 'convection', 'radiation', 'calorimeter'], true) ? $f['setup'] : null;
+        if ($setup !== 'calorimeter') {
+            return $setup ? ['setup' => $setup] + self::unitLang($f) : null;
+        }
+        $bodies = [];
+        foreach (array_slice(self::list($f['bodies'] ?? []), 0, 2) as $b) {
+            [$m, $c, $t] = [self::number($b['m'] ?? null), self::number($b['c'] ?? null), self::number($b['t'] ?? null)];
+            if ($m > 0 && $c > 0 && $t !== null) {
+                $bodies[] = ['m' => $m, 'c' => $c, 't' => $t];
+            }
+        }
+
+        return count($bodies) === 2 ? ['setup' => 'calorimeter', 'bodies' => $bodies] + (in_array($f['unknown'] ?? null, ['t', 'Q'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f) : null;
+    }
+
+    /** Vectors (frontend lib/figures/vectors.ts). @return array<string, mixed>|null */
+    private static function vectors(array $f): ?array
+    {
+        $setup = in_array($f['setup'] ?? null, ['add', 'components', 'river'], true) ? $f['setup'] : 'add';
+        $vs = [];
+        foreach (array_slice(self::list($f['vectors'] ?? []), 0, $setup === 'components' ? 1 : 2) as $v) {
+            if (($s = self::number($v['size'] ?? null)) > 0) {
+                $vs[] = ['size' => $s, 'angle' => self::number($v['angle'] ?? null) ?? 0];
+            }
+        }
+        if (count($vs) < ($setup === 'components' ? 1 : 2)) {
+            return null;
+        }
+
+        return ['setup' => $setup, 'vectors' => $vs] + (($f['rule'] ?? null) === 'triangle' ? ['rule' => 'triangle'] : []) + (($f['quantity'] ?? null) === 'v' ? ['quantity' => 'v'] : [])
+            + (in_array($f['unknown'] ?? null, ['R', 'angle', 'x', 'y'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values', 'grid']) + self::unitLang($f);
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -1227,7 +1327,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'emforce', 'power', 'sound', 'heat', 'vectors'];
 
     /**
      * A physics figure with its units spelt in a test's language
