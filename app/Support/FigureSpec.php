@@ -1299,7 +1299,12 @@ final class FigureSpec
             }
         }
 
-        return count($bodies) === 2 ? ['setup' => 'calorimeter', 'bodies' => $bodies] + (in_array($f['unknown'] ?? null, ['t', 'Q'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f) : null;
+        // A calorimeter asked about in words alone: drawn with names, no numbers.
+        if (count($bodies) !== 2) {
+            return ['setup' => 'calorimeter', 'show' => ['values' => false]] + self::unitLang($f);
+        }
+
+        return ['setup' => 'calorimeter', 'bodies' => $bodies] + (in_array($f['unknown'] ?? null, ['t', 'Q'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
     }
 
     /** Vectors (frontend lib/figures/vectors.ts). @return array<string, mixed>|null */
