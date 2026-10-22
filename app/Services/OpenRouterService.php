@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\Question;
+use App\Support\Astro;
 use App\Support\AzWords;
 use App\Support\BareMath;
 use App\Support\Buoyancy;
@@ -187,7 +188,7 @@ class OpenRouterService
         'properties' => [
             // Where it goes: under the prompt, as an answer choice, or in the answer key only.
             'slot' => ['type' => 'string', 'enum' => ['question', 'option_1', 'option_2', 'option_3', 'option_4', 'option_5', 'option_6', 'answer']],
-            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors']],
+            'kind' => ['type' => 'string', 'enum' => ['none', 'graph', 'solid', 'shape', 'image', 'construction', 'chart', 'physics', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'solar', 'moon', 'earth', 'sky', 'kepler']],
             'image_query' => ['type' => 'string'],
             // A construction, object by object (FigureSpec::CONSTRUCTION).
             'objects' => ['type' => 'array', 'items' => [
@@ -665,6 +666,51 @@ class OpenRouterService
                 ],
                 'required' => ['setup', 'vectors', 'rule', 'quantity', 'unknown', 'values'],
             ],
+            // Astronomy (lib/figures/solar.ts, moon.ts, earth.ts, sky.ts, kepler.ts).
+            'solar' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'view' => ['type' => 'string', 'enum' => ['none', 'orbits', 'sizes']], 'labels' => ['type' => 'string', 'enum' => ['names', 'numbers']], 'mark' => ['type' => 'integer'],
+                ],
+                'required' => ['view', 'labels', 'mark'],
+            ],
+            'moon' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'phases', 'eclipse']], 'eclipse' => ['type' => 'string', 'enum' => ['solar', 'lunar']],
+                    'mark' => ['type' => 'integer'], 'seen' => ['type' => 'boolean'], 'ask' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'eclipse', 'mark', 'seen', 'ask'],
+            ],
+            'earth' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'seasons', 'daynight', 'zones']], 'mark' => ['type' => 'integer'],
+                    'date' => ['type' => 'string', 'enum' => ['june', 'december', 'equinox']], 'lat' => ['type' => 'number'],
+                    'lonA' => ['type' => 'number'], 'lonB' => ['type' => 'number'], 'nameA' => ['type' => 'string'], 'nameB' => ['type' => 'string'], 'time' => ['type' => 'number'],
+                    'rule' => ['type' => 'string', 'enum' => ['local', 'zone']], 'unknown' => ['type' => 'string', 'enum' => ['none', ...Astro::UNKNOWNS['earth']]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'mark', 'date', 'lat', 'lonA', 'lonB', 'nameA', 'nameB', 'time', 'rule', 'unknown', 'values'],
+            ],
+            'sky' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'dipper', 'trails', 'sphere']], 'turn' => ['type' => 'number'], 'ask' => ['type' => 'boolean'],
+                    'hours' => ['type' => 'number'], 'lat' => ['type' => 'number'], 'dec' => ['type' => 'number'],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Astro::UNKNOWNS['sky']]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'turn', 'ask', 'hours', 'lat', 'dec', 'unknown', 'values'],
+            ],
+            'kepler' => [
+                'type' => 'object', 'additionalProperties' => false,
+                'properties' => [
+                    'setup' => ['type' => 'string', 'enum' => ['none', 'orbit', 'areas', 'third']], 'rp' => ['type' => 'number'], 'ra' => ['type' => 'number'],
+                    'unit' => ['type' => 'string', 'enum' => ['au', 'mkm']], 'e' => ['type' => 'number'],
+                    'a1' => ['type' => 'number'], 't1' => ['type' => 'number'], 'a2' => ['type' => 'number'], 't2' => ['type' => 'number'], 'names' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'unknown' => ['type' => 'string', 'enum' => ['none', ...Astro::UNKNOWNS['kepler']]], 'values' => ['type' => 'boolean'],
+                ],
+                'required' => ['setup', 'rp', 'ra', 'unit', 'e', 'a1', 't1', 'a2', 't2', 'names', 'unknown', 'values'],
+            ],
             // Music (lib/figures/music.ts): a stave as a short note list, a piano's marked keys, a guitar's pressed frets.
             'music' => [
                 'type' => 'object', 'additionalProperties' => false,
@@ -780,7 +826,7 @@ class OpenRouterService
             'ylabel' => ['type' => 'string'],
             'alt' => ['type' => 'string'],
         ],
-        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'stats', 'music', 'venn', 'science', 'alt'],
+        'required' => ['slot', 'kind', 'image_query', 'objects', 'functions', 'areas', 'segments', 'points', 'lines', 'xlabel', 'ylabel', 'solid', 'shape', 'chart', 'physics', 'circuit', 'map', 'fraction', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'solar', 'moon', 'earth', 'sky', 'kepler', 'stats', 'music', 'venn', 'science', 'alt'],
     ];
 
     /** How to draw, and when — only sent while features.figures is on. */
@@ -2583,6 +2629,7 @@ PROMPT;
         'venn' => ['a comparison or a sets topic', 'a Venn diagram (kind "venn"): an open question comparing two or three things written into its parts, or sets with counts in maths'],
         'biology' => ['a biology topic', 'a library diagram (kind "diagram") of the structure the question is about, its parts numbered for the student to name'],
         'chemistry' => ['a chemistry topic', 'the periodic table, an atom, a molecule or lab apparatus (kinds "periodic", "atom", "molecule", "diagram") where the question is about it'],
+        'astronomy' => ['an astronomy topic', 'the drawing the question is about: the planets in order or their sizes (kind "solar"), the Moon\'s phases or an eclipse (kind "moon"), the seasons, day and night or time zones (kind "earth"), the constellations round Polaris, star trails or the celestial sphere (kind "sky"), an orbit, equal areas or T² ∝ a³ (kind "kepler")'],
     ];
 
     /**
@@ -2631,6 +2678,11 @@ PROMPT;
         'sound' => ['sound'],
         'heat' => ['heat'],
         'vectors' => ['vectors'],
+        'solar' => ['solar'],
+        'moon' => ['moon'],
+        'earth' => ['earth'],
+        'sky' => ['sky'],
+        'kepler' => ['kepler'],
         'image' => [],
     ];
 
@@ -2647,6 +2699,7 @@ PROMPT;
         'venn' => ['venn'],
         'biology' => ['diagram'],
         'chemistry' => ['periodic', 'atom', 'molecule', 'diagram'],
+        'astronomy' => Astro::KINDS,
         'picture' => ['image'],
     ];
 
@@ -2855,6 +2908,35 @@ PROMPT;
             .'"R"} (its own velocity across, the current\'s along).',
     ];
 
+    /**
+     * The astronomy drawings, each in full, as the physics ones are: an
+     * astronomy test (or a physics one on Kepler's laws) is told of those its
+     * topic is offered.
+     */
+    private const ASTRO_EXAMPLES = [
+        'solar' => 'The solar system is kind "solar": {"view": "orbits" | "sizes", "labels": "names" | "numbers", "mark": 4} '
+            .'(the planets in order on their orbits, or their sizes to scale; "mark" the planet 1–8 from the Sun drawn "?" for '
+            .'"Şəkildə ? ilə göstərilən planet hansıdır?", 0 for none – never name the planet asked).',
+        'moon' => 'The Moon is kind "moon": its phases {"setup": "phases", "mark": 3, "seen": true} (the Moon at 8 numbered places '
+            .'round the Earth, 1 between the Earth and the Sun, counterclockwise; "mark" the place whose phase is asked, drawn "?"); '
+            .'an eclipse {"setup": "eclipse", "eclipse": "solar" | "lunar", "ask": false} (umbra A, penumbra B; "ask" true hides '
+            .'its name for "which eclipse is it?").',
+        'earth' => 'The Earth and the Sun are kind "earth": the seasons {"setup": "seasons", "mark": 3} (the Earth at 1 22 June, '
+            .'2 23 September, 3 22 December, 4 21 March; "mark" drawn "?"); day and night {"setup": "daynight", "date": "june" | '
+            .'"december" | "equinox", "lat": 40, "unknown": "day" | "night"} (the latitude\'s day and night parts); time zones '
+            .'{"setup": "zones", "lonA": 50, "lonB": 0, "nameA": "Bakı", "nameB": "London", "time": 15, "rule": "local" | "zone", '
+            .'"unknown": "time" | "dt"} (longitudes + east, A\'s time in hours, 13.5 = 13:30; 15° an hour, or whole zones).',
+        'sky' => 'The sky is kind "sky": the Big and Little Dippers and Cassiopeia round Polaris {"setup": "dipper", "turn": 0, '
+            .'"ask": false} ("ask" true draws Polaris "?"); star trails {"setup": "trails", "hours": 4, "unknown": "angle" | '
+            .'"hours"} (15° an hour); the celestial sphere {"setup": "sphere", "lat": 40, "dec": 20, "unknown": "h" | "phi" | '
+            .'"delta" | "pole"} (a star\'s culmination h = 90° − φ + δ; the pole\'s height is the latitude).',
+        'kepler' => 'Kepler\'s laws are kind "kepler": an orbit {"setup": "orbit", "rp": 1, "ra": 3, "unit": "au" | "mkm", '
+            .'"unknown": "a" | "e" | "rp" | "ra"} (perihelion and aphelion distances; a = (r_p + r_a)/2, e = (r_a − r_p)/(r_a + r_p)); '
+            .'equal areas {"setup": "areas", "e": 0.6, "unknown": "ratio"} (v_perihelion / v_aphelion = (1 + e)/(1 − e)); the third '
+            .'law {"setup": "third", "a1": 1, "t1": 1, "a2": 4, "t2": 0, "names": ["Yer", "Mars"], "unknown": "T2" | "a2"} '
+            .'(AU and years, T²/a³ the same; the one asked 0).',
+    ];
+
     /** Said with any physics drawing. */
     private const PHYSICS_RULE = 'Each question gives its own numbers in full, never "the body from the previous question" – '
         .'variants and shuffling reorder them.';
@@ -2862,9 +2944,10 @@ PROMPT;
     /** The physics drawings a test is offered, in full, and the rule for all of them. */
     private static function physicsExample(array $kinds): string
     {
+        $examples = self::PHYSICS_EXAMPLES + self::ASTRO_EXAMPLES;
         // In the topic's own order (the drawings it names most first), and the first ones preferred.
-        $parts = array_values(array_filter(array_map(fn ($k) => self::PHYSICS_EXAMPLES[$k] ?? null, $kinds)));
-        $first = array_values(array_filter($kinds, fn ($k) => isset(self::PHYSICS_EXAMPLES[$k])))[0] ?? null;
+        $parts = array_values(array_filter(array_map(fn ($k) => $examples[$k] ?? null, $kinds)));
+        $first = array_values(array_filter($kinds, fn ($k) => isset($examples[$k])))[0] ?? null;
         $prefer = $first !== null ? "For this topic draw with kind \"{$first}\" first, where a question is about it; a photo only where no drawing fits." : '';
 
         return implode(' ', array_filter([$prefer, ...$parts, self::PHYSICS_RULE]));
@@ -2900,7 +2983,7 @@ PROMPT;
             return "A FEW FIGURES FIT: this is {$topic}. Up to {$target} of the {$total} questions{$which} may show {$shows}; "
                 .'the rest are plain text. Never a chart or graph for a shaded part of a whole. The figure shows the givens, never the answer.';
         }
-        $after = $intent['kind'] === 'physics' ? ' '.self::physicsExample($intent['kinds'] ?? self::TOPIC_KINDS['physics']) : '';
+        $after = in_array($intent['kind'], ['physics', 'astronomy'], true) ? ' '.self::physicsExample($intent['kinds'] ?? self::TOPIC_KINDS[$intent['kind']]) : '';
 
         return "FIGURES ARE EXPECTED: this is {$topic}. Like a real textbook test, about {$target} of the {$total} questions{$which} "
             ."show their figure: {$shows}, and the prompt refers to it{$example}. Not more than that: questions on definitions, facts, "
@@ -3895,7 +3978,7 @@ PROMPT;
      */
     public static function figureForModel(?array $figure): array
     {
-        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors'], true) ? $figure['kind'] : 'none';
+        $kind = in_array($figure['kind'] ?? null, ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'solar', 'moon', 'earth', 'sky', 'kepler'], true) ? $figure['kind'] : 'none';
         $zeros = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, 0), array_intersect_key($from, array_flip($keys)));
         $blanks = fn (array $keys, array $from) => array_merge(array_fill_keys($keys, ''), array_intersect_key($from, array_flip($keys)));
 
@@ -3977,6 +4060,7 @@ PROMPT;
             'heat' => ['setup' => $kind === 'heat' ? $figure['setup'] : 'none', 'bodies' => $kind === 'heat' ? ($figure['bodies'] ?? []) : [], 'unknown' => $kind === 'heat' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'heat' && ! empty($figure['show']['values'])],
             'vectors' => ['setup' => $kind === 'vectors' ? $figure['setup'] : 'none', 'vectors' => $kind === 'vectors' ? $figure['vectors'] : [], 'rule' => $kind === 'vectors' ? ($figure['rule'] ?? 'parallelogram') : 'parallelogram',
                 'quantity' => $kind === 'vectors' ? ($figure['quantity'] ?? 'F') : 'F', 'unknown' => $kind === 'vectors' ? ($figure['unknown'] ?? 'none') : 'none', 'values' => $kind === 'vectors' && ! empty($figure['show']['values'])],
+            ...self::astroForModel($kind, $figure),
             'instrument' => ['instrument' => $kind === 'instrument' ? $figure['instrument'] : 'none', 'unknown' => $kind === 'instrument' ? ($figure['unknown'] ?? 'none') : 'none']
                 + array_merge(array_fill_keys(['min', 'max', 'step', 'minor', 'value', 'start'], 0), $kind === 'instrument' ? array_intersect_key($figure, array_flip(['min', 'max', 'step', 'minor', 'value', 'start'])) : []),
             'atommodel' => ['model' => $kind === 'atommodel' ? $figure['model'] : 'none', 'from' => $kind === 'atommodel' ? ($figure['from'] ?? 0) : 0, 'to' => $kind === 'atommodel' ? ($figure['to'] ?? 0) : 0],
@@ -4333,6 +4417,62 @@ PROMPT;
      *
      * @return array<string, mixed>|null
      */
+    /**
+     * The astronomy figures in the model's shape, each kind's block filled
+     * (a stored figure for its own kind, "none" and zeros for the rest).
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function astroForModel(string $kind, ?array $figure): array
+    {
+        $f = fn (string $k) => $kind === $k ? (array) $figure : [];
+        $s = $f('solar');
+        $m = $f('moon');
+        $e = $f('earth');
+        $k = $f('sky');
+        $p = $f('kepler');
+        $values = fn (array $x) => ! empty($x['show']['values']);
+
+        return [
+            'solar' => ['view' => $s['view'] ?? 'none', 'labels' => $s['labels'] ?? 'names', 'mark' => $s['mark'] ?? 0],
+            'moon' => ['setup' => $m['setup'] ?? 'none', 'eclipse' => $m['eclipse'] ?? 'solar', 'mark' => $m['mark'] ?? 0, 'seen' => ($m['seen'] ?? true) !== false, 'ask' => ! empty($m['ask'])],
+            'earth' => ['setup' => $e['setup'] ?? 'none', 'mark' => $e['mark'] ?? 0, 'date' => $e['date'] ?? 'june', 'lat' => $e['lat'] ?? 0, 'lonA' => $e['lonA'] ?? 0, 'lonB' => $e['lonB'] ?? 0,
+                'nameA' => $e['nameA'] ?? '', 'nameB' => $e['nameB'] ?? '', 'time' => $e['time'] ?? 0, 'rule' => $e['rule'] ?? 'local', 'unknown' => $e['unknown'] ?? 'none', 'values' => $values($e)],
+            'sky' => ['setup' => $k['setup'] ?? 'none', 'turn' => $k['turn'] ?? 0, 'ask' => ! empty($k['ask']), 'hours' => $k['hours'] ?? 0, 'lat' => $k['lat'] ?? 0, 'dec' => $k['dec'] ?? 0,
+                'unknown' => $k['unknown'] ?? 'none', 'values' => $values($k)],
+            'kepler' => ['setup' => $p['setup'] ?? 'none', 'rp' => $p['rp'] ?? 0, 'ra' => $p['ra'] ?? 0, 'unit' => $p['unit'] ?? 'au', 'e' => $p['e'] ?? 0,
+                'a1' => $p['a1'] ?? 0, 't1' => $p['t1'] ?? 0, 'a2' => $p['a2'] ?? 0, 't2' => $p['t2'] ?? 0, 'names' => $p['names'] ?? [], 'unknown' => $p['unknown'] ?? 'none', 'values' => $values($p)],
+        ];
+    }
+
+    /**
+     * An astronomy figure the model wrote, as stored: "none" and 0 mean
+     * nothing where they would (no mark, no unknown, a missing distance),
+     * while a 0° latitude, longitude or declination is real (the equator,
+     * Greenwich). FigureSpec keeps only what the set-up draws.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function astroFrom(array $figure): ?array
+    {
+        $kind = (string) $figure['kind'];
+        $b = is_array($figure[$kind] ?? null) ? $figure[$kind] : null;
+        if ($b === null || ($b['setup'] ?? $b['view'] ?? 'none') === 'none') {
+            return null;
+        }
+        $out = array_filter($b, fn ($v, $key) => ! in_array($key, ['unknown', 'values'], true) && $v !== '' && $v !== [] && ! ($key === 'mark' && (int) $v === 0), ARRAY_FILTER_USE_BOTH);
+        // The Moon drawn as seen from the Earth unless the model said not.
+        if ($kind === 'moon' && ($b['seen'] ?? true) !== false) {
+            unset($out['seen']);
+        }
+
+        return FigureSpec::clean(['kind' => $kind] + $out + [
+            'unknown' => ($b['unknown'] ?? 'none') === 'none' ? null : $b['unknown'],
+            'show' => ($b['values'] ?? false) === true ? ['values' => true] : [],
+            'alt' => $figure['alt'] ?? null,
+        ]);
+    }
+
     public static function figureFrom(mixed $figure): ?array
     {
         if (! is_array($figure)) {
@@ -4520,6 +4660,7 @@ PROMPT;
                 'show' => ($figure[$figure['kind']]['values'] ?? false) === true ? ['values' => true] : [],
                 'alt' => $figure['alt'] ?? null,
             ] + array_diff_key(array_filter($figure[$figure['kind']], fn ($v) => $v !== 0 && $v !== 0.0), array_flip(['unknown', 'values']))) : null,
+            'solar', 'moon', 'earth', 'sky', 'kepler' => self::astroFrom($figure),
             'stats' => self::statsFrom($figure),
             'music' => self::musicFrom($figure),
             'diagram', 'periodic', 'atom', 'molecule' => self::scienceFrom($figure),

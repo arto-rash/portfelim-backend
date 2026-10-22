@@ -42,6 +42,10 @@ final class FigureIntent
             .'|\bcontinent|\bocean|\brelief|\bclimate zone|\bmap\b|\bmountain|\briver/u',
         // Sets in maths: drawn as a Venn diagram with counts in its parts.
         'venn' => '/(*UCP)\bcoxluq|\bkesisme(si|sini)?\b|\bbirlesme(si|sini)?\b|\bvenn|\bмножеств|\bпересечени|\bобъединени|\bвенн|\bsets?\b|\bintersection|\bunion\b/u',
+        // The sky and the solar system, the Moon, the Earth's motions: the astronomy drawings (ASTRO_TOPICS).
+        'astronomy' => '/(*UCP)\bplanet|\bgunes sistem|\byupiter|\bneptun|\bfaza|\btutulma|\baypara|\bfesil|\bgece.?gunduz|\bsaat qursag|\bqursaq vaxt|\bgundonum|\bburc|\bulduz|\bqutb ulduz|\bsema sfer|\bkulminasiya|\bkepler|\borbit|\bperihel|\bafel'
+            .'|планет|солнечн\w* систем|фаз[аы] луны|затмени|времена года|часов\w* пояс|поясн\w* врем|солнцестояни|равноденстви|созвезди|звёзд|звезд|небесн\w* сфер|кульминац|кеплер|орбит|перигел|афели'
+            .'|\bsolar system|\bmoon.s phase|\beclipse|\bseasons?\b|\btime zone|\bsolstice|\bequinox|\bconstellation|\bpolaris|\bcelestial|\bculminat|\bperihelion|\baphelion/u',
         // Notes, the stave, keys, intervals, chords, the piano and the guitar. Only looked for in a music
         // test (area "music"), so "not", "key" or "rest" elsewhere never draw a stave.
         'music' => '/(*UCP)\bnot(\w{1,7})?\b|\bnota|\bnot yazis|\bnot xett|\bacar|\binterval|\bakkord|\btonalliq|\bolcu\b|\bxana olcu|\bpauza|\bdiyez|\bbemol|\bbekar|\bqamma|\bmajor|\bminor|\buscses|\bfortepiano|\bpiano|\bklavis|\bdiller(i|e)?\b|\bgitara|\blad(lar|i|da)?\b|\bsolfec|\btakt|\bmugam|\bsur\b|\bsegah|\bbayati|\bcahargah'
@@ -49,7 +53,7 @@ final class FigureIntent
             .'|\bnotes?\b|\bclef|\binterval|\bchord|\bkey signature|\btime signature|\brests?\b|\bsharps?\b|\bflats?\b|\bscales?\b|\bmajor\b|\bminor\b|\btriad|\bpiano|\bkeyboard|\bguitar|\bfrets?\b|\bstaff|\bstave|\bbars?\b|\bmeasures?\b/u',
     ];
 
-    private const SHARE = ['geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6, 'venn' => 0.3, 'biology' => 0.3, 'chemistry' => 0.3];
+    private const SHARE = ['astronomy' => 0.35, 'geometry' => 0.7, 'solids' => 0.6, 'graphs' => 0.4, 'statistics' => 0.5, 'physics' => 0.4, 'map' => 0.3, 'fractions' => 0.2, 'music' => 0.6, 'venn' => 0.3, 'biology' => 0.3, 'chemistry' => 0.3];
 
     /**
      * Fractions as the early grades teach them: a part of a whole, shown as a
@@ -100,6 +104,9 @@ final class FigureIntent
         if ($intent['kind'] === 'physics') {
             $intent['kinds'] = self::physicsKinds(self::fold(trim(($topic ?? '').' '.($instructions ?? ''))));
         }
+        if ($intent['kind'] === 'astronomy') {
+            $intent['kinds'] = self::astronomyKinds(self::fold(trim(($topic ?? '').' '.($instructions ?? ''))));
+        }
 
         return $intent;
     }
@@ -127,6 +134,34 @@ final class FigureIntent
         return array_values(array_unique($kinds ?: self::PHYSICS_EVERYDAY));
     }
 
+    /**
+     * The astronomy drawings that fit a topic, the one it names most first; a
+     * topic naming none gets them all.
+     *
+     * @return list<string>
+     */
+    public static function astronomyKinds(string $about): array
+    {
+        $hits = [];
+        foreach (self::ASTRO_TOPICS as $re => $kind) {
+            if (($n = preg_match_all($re, $about)) > 0) {
+                $hits[] = [$n, $kind];
+            }
+        }
+        usort($hits, fn ($a, $b) => $b[0] <=> $a[0]);
+
+        return $hits === [] ? Astro::KINDS : array_values(array_unique(array_column($hits, 1)));
+    }
+
+    /** Folded stems of each astronomy topic, and its drawing. */
+    private const ASTRO_TOPICS = [
+        '/(*UCP)\bplanet|\bgunes sistem|\bmerkuri|\bvenera|\bmars\b|\byupiter|\bsaturn|\buran\b|\bneptun|планет|солнечн\w* систем|меркури|венер|юпитер|сатурн|нептун|\bsolar system|\bjupiter|\bneptune/u' => 'solar',
+        '/(*UCP)\bay(in)? faza|\bfaza|\btutulma|\baypara|\btam ay|\byeni ay|фаз[аы] луны|\bлун[аыеу]|затмени|полнолуни|новолуни|\bmoon|\beclipse|\blunar|\bphases?\b/u' => 'moon',
+        '/(*UCP)\bfesil|\bgece.?gunduz|\bgunduzun uzunlug|\bsaat qursag|\bqursaq vaxt|\byerli vaxt|\bcografi uzunluq|\bmeridian|\byerin (oz oxu|firlanma|gunes etraf)|\bgundonum|времена года|смен\w* дня|день и ночь|продолжительност\w* дня|часов\w* пояс|поясн\w* врем|местн\w* врем|долгот|меридиан|солнцестояни|равноденстви|вращени\w* земл|\bseasons?\b|\bday and night|\bday length|\btime zone|\blongitude|\bsolstice|\bequinox|\bearth.s rotation/u' => 'earth',
+        '/(*UCP)\bburc|\bulduz|\bqutb ulduz|\bboyuk ayi|\bkicik ayi|\bsema sfer|\bgoy sfer|\bkulminasiya|\bzenit|\bmeyl(i)?\b|созвезди|звезд|звёзд|медведиц|небесн\w* сфер|кульминац|склонени|зенит|\bconstellation|\bstars?\b|\bpolaris|\bcelestial|\bculminat|\bdeclination|\bbig dipper|\bzenith/u' => 'sky',
+        '/(*UCP)\bkepler|\borbit|\bellips|\bperihel|\bafel|\bekssentrisitet|\bfirlanma dovr|кеплер|орбит|эллипс|перигел|афели|эксцентриситет|период обращени|\bellipse|\bperihelion|\baphelion|\beccentric|\borbital period/u' => 'kepler',
+    ];
+
     /** What a physics test with no named topic is offered. */
     private const PHYSICS_EVERYDAY = ['physics', 'circuit', 'projectile', 'motion', 'machine'];
 
@@ -151,6 +186,7 @@ final class FigureIntent
         '/(*UCP)\bistilikkecirme|\bistilik kecir|\bkonveksiya|\bsualanma|\bistilik miqdar|\bistilik balans|\bkalorimetr|\bxususi istilik|\bтеплопроводн|конвекци|излучени|количеств\w* теплот|теплов\w* баланс|калориметр|удельн\w* теплоёмк|\bconduction|\bconvection|\bradiation|\bheat capacity|\bcalorimeter/u' => ['heat'],
         '/(*UCP)\bvektor|\bevezleyici|\bproyeksiya|\bparaleloqram qayda|\bвектор|равнодействующ|проекци|\bvector|\bresultant|\bcomponent/u' => ['vectors'],
         '/(*UCP)\btomson|\brezerford|\bbor model|\bplanetar model|\bтомсон|\bрезерфорд|модель бора|планетарн|\bthomson|\brutherford|\bbohr/u' => ['atommodel'],
+        '/(*UCP)\bkepler|\bplanetlerin hereket|\bperihel|\bafel|кеплер|движени\w* планет|перигел|\bplanetary motion/u' => ['kepler'],
         '/(*UCP)\bimpuls|\btoqqusma|\bhereket miqdar|\bимпульс|столкновени|удар\b|\bmomentum|\bcollision/u' => ['collision'],
         '/(*UCP)\bcevre uzre|\bmerkezegaci|\bfirlanma|\bbucaq surət|\bbucaq suret|\bпо окружности|центростремительн|угловая скорост|\bcircular motion|\bcentripetal|\bangular velocity/u' => ['circular'],
         '/(*UCP)\blinza|\bguzgu|\bisig|\bsinma|\bprizma|\boptik|\btam daxili|\bлинз|зеркал|\bсвет|преломлени|призм|оптик|полное внутреннее|\blens|\bmirror|\blight\b|\brefract|\bprism|\boptic|\btotal internal/u' => ['physics', 'optics'],
@@ -185,6 +221,10 @@ final class FigureIntent
         if ($area === 'biology' || $area === 'chemistry') {
             return ['kind' => $area, 'share' => self::SHARE[$area]];
         }
+        // Astronomy draws its own: the solar system, the Moon, the Earth and the Sun, the sky, Kepler's laws.
+        if ($area === 'astronomy') {
+            return ['kind' => 'astronomy', 'share' => self::SHARE['astronomy']];
+        }
         if ($area === 'other') {
             return self::NONE;
         }
@@ -198,7 +238,8 @@ final class FigureIntent
         $order = match ($area) {
             'math' => ['geometry', 'solids', 'graphs', 'statistics', 'venn'],
             'physics' => ['physics', 'graphs', 'solids'],
-            'geography' => ['map'],
+            // The Earth's motions in geography (the seasons, day and night, time zones) are astronomy's drawings.
+            'geography' => ['map', 'astronomy'],
             'music' => ['music'],
             default => ['geometry', 'solids', 'graphs', 'statistics', 'physics', 'map'],
         };
@@ -267,7 +308,7 @@ final class FigureIntent
         $concrete = preg_match('/\d/', $plain) === 1
             || preg_match('/\b[A-Z]{2,4}\b|\b[A-Z]\s*[A-Z]\s*=/u', $plain) === 1;
 
-        return preg_match(self::TERMS[$kind], $folded) === 1 && ($concrete || $kind === 'map' || $kind === 'music');
+        return preg_match(self::TERMS[$kind], $folded) === 1 && ($concrete || $kind === 'map' || $kind === 'music' || $kind === 'astronomy');
     }
 
     /** Whether the test is about programming (a language, code, algorithms) rather than school maths. */
@@ -384,7 +425,7 @@ final class FigureIntent
         $kind = self::for($subject, $topic, null, $grade)['kind'];
 
         return match ($kind) {
-            'geometry', 'solids', 'physics' => 'figures',
+            'geometry', 'solids', 'physics', 'astronomy' => 'figures',
             'graphs', 'statistics' => 'graphs',
             'map' => 'map',
             'fractions' => null,
@@ -416,7 +457,7 @@ final class FigureIntent
         return null;
     }
 
-    /** "math", "physics", "geography", "music", "open" (no or an unknown subject) or "other" (nothing drawn). */
+    /** "math", "physics", "astronomy", "geography", "music", "open" (no or an unknown subject) or "other" (nothing drawn). */
     private static function area(?string $subject): string
     {
         $s = self::fold((string) $subject);
@@ -425,6 +466,10 @@ final class FigureIntent
         }
         if (preg_match('/riyaz|hendese|math|матем|геометр|алгебр|subj math/u', $s)) {
             return 'math';
+        }
+        // Before physics: "Fizika və astronomiya" is an astronomy test when its subject says so.
+        if (preg_match('/astronom|астроном|subj astronomy/u', $s)) {
+            return 'astronomy';
         }
         if (preg_match('/fizik|physic|физик|subj physics/u', $s)) {
             return 'physics';

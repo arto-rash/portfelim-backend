@@ -20,7 +20,7 @@ final class FigureSpec
 {
     public const VERSION = 1;
 
-    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors'];
+    public const KINDS = ['graph', 'solid', 'shape', 'image', 'construction', 'chart', 'circuit', 'map', 'fraction', 'stats', 'music', 'venn', 'diagram', 'periodic', 'atom', 'molecule', 'solubility', 'activity', 'ph', 'projectile', 'motion', 'machine', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'atommodel', 'emforce', 'power', 'sound', 'heat', 'vectors', 'solar', 'moon', 'earth', 'sky', 'kepler'];
 
     /** What a statistics figure can draw (frontend lib/figures/stats.ts). */
     public const STATS_PLOTS = ['histogram', 'polygon', 'ogive', 'box', 'dot', 'stem', 'pie', 'scatter', 'dist'];
@@ -173,6 +173,11 @@ final class FigureSpec
             'sound' => self::sound($figure),
             'heat' => self::heat($figure),
             'vectors' => self::vectors($figure),
+            'solar' => self::solar($figure),
+            'moon' => self::moon($figure),
+            'earth' => self::earth($figure),
+            'sky' => self::sky($figure),
+            'kepler' => self::kepler($figure),
         };
         if ($clean === null) {
             return null;
@@ -1325,6 +1330,98 @@ final class FigureSpec
             + (in_array($f['unknown'] ?? null, ['R', 'angle', 'x', 'y'], true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values', 'grid']) + self::unitLang($f);
     }
 
+    /** A whole number in a range, or null. */
+    private static function within(mixed $v, int $lo, int $hi): ?int
+    {
+        return is_int($n = self::number($v)) && $n >= $lo && $n <= $hi ? $n : null;
+    }
+
+    /** A number in a range, or null. */
+    private static function between(mixed $v, float $lo, float $hi): int|float|null
+    {
+        return ($n = self::number($v)) !== null && $n >= $lo && $n <= $hi ? $n : null;
+    }
+
+    /** The planets, one perhaps marked "?" (frontend lib/figures/solar.ts). @return array<string, mixed> */
+    private static function solar(array $f): array
+    {
+        return ['view' => ($f['view'] ?? null) === 'sizes' ? 'sizes' : 'orbits'] + (($f['labels'] ?? null) === 'numbers' ? ['labels' => 'numbers'] : [])
+            + (($m = self::within($f['mark'] ?? null, 1, 8)) !== null ? ['mark' => $m] : []) + self::unitLang($f);
+    }
+
+    /** The Moon's phases or an eclipse (frontend lib/figures/moon.ts). @return array<string, mixed> */
+    private static function moon(array $f): array
+    {
+        if (($f['setup'] ?? null) === 'eclipse') {
+            return ['setup' => 'eclipse', 'eclipse' => ($f['eclipse'] ?? null) === 'lunar' ? 'lunar' : 'solar'] + (($f['ask'] ?? null) === true ? ['ask' => true] : []) + self::unitLang($f);
+        }
+
+        return ['setup' => 'phases'] + (($m = self::within($f['mark'] ?? null, 1, 8)) !== null ? ['mark' => $m] : []) + (($f['seen'] ?? null) === false ? ['seen' => false] : []) + self::unitLang($f);
+    }
+
+    /** The seasons, day and night, time zones (frontend lib/figures/earth.ts). @return array<string, mixed> */
+    private static function earth(array $f): array
+    {
+        $setup = in_array($f['setup'] ?? null, ['daynight', 'zones'], true) ? $f['setup'] : 'seasons';
+        $out = ['setup' => $setup];
+        if ($setup === 'seasons') {
+            return $out + (($m = self::within($f['mark'] ?? null, 1, 4)) !== null ? ['mark' => $m] : []) + self::unitLang($f);
+        }
+        if ($setup === 'daynight') {
+            $out += ['date' => in_array($f['date'] ?? null, ['december', 'equinox'], true) ? $f['date'] : 'june'] + (($lat = self::between($f['lat'] ?? null, -90, 90)) !== null ? ['lat' => $lat] : []);
+        } else {
+            foreach (['lonA', 'lonB'] as $k) {
+                if (($lon = self::between($f[$k] ?? null, -180, 180)) !== null) {
+                    $out[$k] = $lon;
+                }
+            }
+            foreach (['nameA', 'nameB'] as $k) {
+                if (($name = self::text($f[$k] ?? null, 40)) !== null) {
+                    $out[$k] = $name;
+                }
+            }
+            $out += (($t = self::between($f['time'] ?? null, 0, 24)) !== null ? ['time' => $t] : []) + (($f['rule'] ?? null) === 'zone' ? ['rule' => 'zone'] : []);
+        }
+        $unknowns = $setup === 'daynight' ? ['day', 'night'] : ['time', 'dt'];
+
+        return $out + (in_array($f['unknown'] ?? null, $unknowns, true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /** The Dippers, star trails, the celestial sphere (frontend lib/figures/sky.ts). @return array<string, mixed> */
+    private static function sky(array $f): array
+    {
+        $setup = in_array($f['setup'] ?? null, ['trails', 'sphere'], true) ? $f['setup'] : 'dipper';
+        if ($setup === 'dipper') {
+            return ['setup' => 'dipper'] + (($t = self::between($f['turn'] ?? null, -3600, 3600)) ? ['turn' => fmod(fmod($t, 360) + 360, 360)] : []) + (($f['ask'] ?? null) === true ? ['ask' => true] : []) + self::flags($f, ['names']) + self::unitLang($f);
+        }
+        $out = ['setup' => $setup] + ($setup === 'trails'
+            ? (($h = self::between($f['hours'] ?? null, 0.01, 48)) !== null ? ['hours' => $h] : [])
+            : (($lat = self::between($f['lat'] ?? null, 0, 90)) !== null ? ['lat' => $lat] : []) + (($dec = self::between($f['dec'] ?? null, -90, 90)) !== null ? ['dec' => $dec] : []));
+        $unknowns = $setup === 'trails' ? ['angle', 'hours'] : ['h', 'phi', 'delta', 'pole'];
+
+        return $out + (in_array($f['unknown'] ?? null, $unknowns, true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
+    /** Kepler's laws (frontend lib/figures/kepler.ts). @return array<string, mixed> */
+    private static function kepler(array $f): array
+    {
+        $setup = in_array($f['setup'] ?? null, ['areas', 'third'], true) ? $f['setup'] : 'orbit';
+        $out = ['setup' => $setup] + match ($setup) {
+            'orbit' => self::positives($f, ['rp', 'ra']) + (($f['unit'] ?? null) === 'mkm' ? ['unit' => 'mkm'] : []),
+            'areas' => ($e = self::between($f['e'] ?? null, 0, 0.9)) !== null ? ['e' => $e] : [],
+            default => self::positives($f, ['a1', 't1', 'a2', 't2']),
+        };
+        if ($setup === 'third') {
+            $names = array_map(fn ($n) => self::text($n, 30) ?? '', array_slice(array_values(self::list($f['names'] ?? [])), 0, 2));
+            if (array_filter($names) !== []) {
+                $out['names'] = $names;
+            }
+        }
+        $unknowns = ['orbit' => ['a', 'e', 'rp', 'ra'], 'areas' => ['ratio'], 'third' => ['T2', 'a2']][$setup];
+
+        return $out + (in_array($f['unknown'] ?? null, $unknowns, true) ? ['unknown' => $f['unknown']] : []) + self::flags($f, ['values']) + self::unitLang($f);
+    }
+
     /** The language a physics figure spells its units in (lib/figures/units.ts), when it has one. */
     private static function unitLang(array $f): array
     {
@@ -1332,7 +1429,7 @@ final class FigureSpec
     }
 
     /** The physics figures that write units themselves. */
-    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'emforce', 'power', 'sound', 'heat', 'vectors'];
+    public const UNIT_KINDS = ['machine', 'projectile', 'motion', 'wave', 'heating', 'optics', 'pressure', 'ohm', 'energy', 'magnet', 'buoyancy', 'gas', 'charges', 'oscillation', 'nucleus', 'collision', 'circular', 'instrument', 'emforce', 'power', 'sound', 'heat', 'vectors', 'solar', 'moon', 'earth', 'sky', 'kepler'];
 
     /**
      * A physics figure with its units spelt in a test's language
