@@ -1019,7 +1019,7 @@ class OpenRouterService
         .'normal on z). Other distributions are "dist" with their numbers in "dist_params" (0 for the ones they do not use): '
         .'"binomial" (n, p), "poisson" (lambda), "geometric" (p; X counts trials to the first success), "hypergeometric" '
         .'(N, K, n), "negbinomial" (r, p; trials to the r-th success), "duniform" (a, b), "bernoulli" (p), "t" (df), '
-        .'"chi2" (df), "f" (df, df2), "uniform" (a, b), "exponential" (lambda), "gamma" (alpha = shape, beta = scale), '
+        .'"chi2" (df) – in the text written as the symbol χ² alone, never spelled out ("xi-kvadrat", "khi-kvadrat", "chi-square"), "f" (df, df2), "uniform" (a, b), "exponential" (lambda), "gamma" (alpha = shape, beta = scale), '
         .'"beta" (alpha, beta), "lognormal" (mu, sigma). For a discrete one shade the k asked: "points" with "shade_k" '
         .'[3] for P(X = 3), "left" with "shade_a" 3 for P(X ≤ 3), "right" for P(X ≥ a), "between" for a ≤ X ≤ b; '
         .'"cumulative" true draws F(x) as steps. For a continuous one shade like the normal curve. A critical-value '
