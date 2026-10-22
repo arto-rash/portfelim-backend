@@ -12,7 +12,9 @@ git reset --hard origin/main
 
 cd "$REPO/deploy"
 echo "==> build + up"
-docker compose -f docker-compose.prod.yml up -d --build
+# --pull: always the newest patched base image, never a cached one.
+docker compose -f docker-compose.prod.yml build --pull
+docker compose -f docker-compose.prod.yml up -d
 
 echo "==> prune dangling images"
 docker image prune -f

@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1
 FROM php:8.3-fpm-bookworm
 
+# PHP2Shell (CVE-2026-109618, CVE-2026-109619; 21 Oct 2026): 8.3.36 is the first safe 8.3. A cached or
+# mirrored base image older than that must not build.
+RUN php -r 'if (version_compare(PHP_VERSION, "8.3.36", "<")) { fwrite(STDERR, "PHP ".PHP_VERSION." is vulnerable to PHP2Shell: need 8.3.36 or later\n"); exit(1); }'
+
 # PHP extensions (the mlocati helper pulls in all the apt libraries automatically).
 # python3 runs the code in "what does this print?" questions to check their key
 # (resources/python/run_snippet.py); supervisor needs it too, but it is named here
