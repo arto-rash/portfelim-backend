@@ -2862,9 +2862,12 @@ PROMPT;
     /** The physics drawings a test is offered, in full, and the rule for all of them. */
     private static function physicsExample(array $kinds): string
     {
-        $parts = array_values(array_intersect_key(self::PHYSICS_EXAMPLES, array_flip($kinds)));
+        // In the topic's own order (the drawings it names most first), and the first ones preferred.
+        $parts = array_values(array_filter(array_map(fn ($k) => self::PHYSICS_EXAMPLES[$k] ?? null, $kinds)));
+        $first = array_values(array_filter($kinds, fn ($k) => isset(self::PHYSICS_EXAMPLES[$k])))[0] ?? null;
+        $prefer = $first !== null ? "For this topic draw with kind \"{$first}\" first, where a question is about it; a photo only where no drawing fits." : '';
 
-        return implode(' ', [...$parts, self::PHYSICS_RULE]);
+        return implode(' ', array_filter([$prefer, ...$parts, self::PHYSICS_RULE]));
     }
 
     /**

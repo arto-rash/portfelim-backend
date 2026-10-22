@@ -114,12 +114,15 @@ final class FigureIntent
      */
     public static function physicsKinds(string $about): array
     {
-        $kinds = [];
+        // The drawings of the topic the words name most come first: the writer is told to prefer them.
+        $hits = [];
         foreach (self::PHYSICS_TOPICS as $re => $add) {
-            if (preg_match($re, $about)) {
-                array_push($kinds, ...$add);
+            if (($n = preg_match_all($re, $about)) > 0) {
+                $hits[] = [$n, $add];
             }
         }
+        usort($hits, fn ($a, $b) => $b[0] <=> $a[0]);
+        $kinds = array_merge(...array_column($hits, 1) ?: [[]]);
 
         return array_values(array_unique($kinds ?: self::PHYSICS_EVERYDAY));
     }
@@ -130,7 +133,7 @@ final class FigureIntent
     /** Folded stems of each physics topic, and the drawings it is offered. */
     private const PHYSICS_TOPICS = [
         '/(*UCP)\bquvve|\bnyuton|\bmaili mustevi|\bsurtunme|\bagirliq|\bdinamika|\bсил[аыу]\b|ньютон|наклонн|трени|динамик|\bforce|\bnewton|\bfriction|\bdynamics/u' => ['physics'],
-        '/(*UCP)\bkinemati|\batil(an|mis|ir|dig)|\bucus|\btecil|\byerdeyism|\bhereket|\bsuret|\bserbest dusme|кинемат|брош|брос|пол[её]т|ускорен|перемещени|движени|скорост|свободн\w* паден|\bkinematic|\bprojectile|\bthrown|\bacceleration|\bvelocity|\bmotion|\bfree fall/u' => ['projectile', 'motion'],
+        '/(*UCP)\bkinemati|\batil(an|mis|ir|dig)|\bucus|\btecil|\byerdeyism|\bduzxetli|\bberabersuretli|\bberabertecilli|\bhereket qrafik|\bhereket tenlik|\bserbest dusme|кинемат|брош|брос|пол[её]т|ускорен|перемещени|равноускоренн|равномерн\w* движени|свободн\w* паден|\bkinematic|\bprojectile|\bthrown|\bacceleration|\bvelocity|\buniform motion|\baccelerated motion|\bfree fall/u' => ['projectile', 'motion'],
         '/(*UCP)\bling\b|\blingi|\bquvve qolu|\bblok|\bpolispast|\bmexanizm|\bcarx|\bmoment|\byay(in|i|a|da|lar)?\b|\bhuk\b|\belastik|рычаг|\bблок|полиспаст|механизм|ворот|пружин|\bгук|упруг|\blever|\bpulley|\bmachine|\bwheel and axle|\bspring|\bhooke|\belastic/u' => ['machine'],
         '/(*UCP)\belektrik(?! sahe| yuk)|\bdovre|\bcereyan|\bgerginlik|\bmuqavimet|\bom qanun|\bampermetr|\bvoltmetr|\bэлектр|\bцеп[иь]|\bток|напряжени|сопротивлен|\bом[аеу]?\b|\belectric(?! field| charge)|\bcircuit|\bcurrent|\bvoltage|\bresist/u' => ['circuit', 'ohm'],
         '/(*UCP)\btezyiq|\bhidravlik|\bbirlesmis qab|\bhidrostatik|\bmaye suturu|\bdavlen|\bгидравлич|сообщающ|гидростатич|\bpressure|\bhydraulic|\bcommunicating vessel|\bu-tube/u' => ['pressure'],
