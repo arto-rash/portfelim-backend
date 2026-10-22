@@ -40,6 +40,8 @@ class Step14FiguresTest extends TestCase
         $this->assertContains('heat', FigureIntent::for('Fizika', 'İstilikkeçirmə, konveksiya, şüalanma', null, 8)['kinds']);
         $this->assertContains('heat', FigureIntent::for('Fizika', 'İstilikötürmə növləri', null, 8)['kinds']);
         $this->assertContains('vectors', FigureIntent::for('Fizika', 'Vektorlar, əvəzləyici qüvvə', null, 9)['kinds']);
+        // A body in a liquid asked about in words alone is drawn with names, not dropped.
+        $this->assertSame(['v' => 1, 'kind' => 'buoyancy', 'setup' => 'float', 'liquid' => 1000, 'show' => ['values' => false]], FigureSpec::clean(['kind' => 'buoyancy', 'setup' => 'float', 'rho' => 0, 'liquid' => 1000, 'volume' => 0]));
         // A force named for its topic is that topic's: an Archimedes test prefers the buoyancy drawing, not a force diagram.
         $this->assertSame(['pressure', 'buoyancy'], FigureIntent::for('Fizika', 'Arximed qüvvəsi və mayelərdə təzyiq', null, 8)['kinds']);
         $this->assertSame('buoyancy', FigureIntent::for('Fizika', 'Arximed qüvvəsi', null, 8)['kinds'][0]);

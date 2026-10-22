@@ -985,10 +985,15 @@ final class FigureSpec
             $g = (float) ($f['g'] ?? 10) === 9.8 ? 9.8 : 10.0;
             $out['volume'] = round(($out['p1'] - $p2) / (($out['liquid'] ?? 1000) * $g) * 1e6, 4);
         }
-        if ($setup === null || ! isset($out['volume'])) {
+        if ($setup === null || (! isset($out['volume']) && $setup === 'cylinder')) {
             return null;
         }
         $unknown = in_array($f['unknown'] ?? null, Buoyancy::UNKNOWNS, true) ? $f['unknown'] : null;
+        // A body in a liquid asked about in words alone ("tamamilə batmış cisim…"): drawn with names, no numbers.
+        if (! isset($out['volume'])) {
+            return ['setup' => $setup] + array_intersect_key($out, ['rho' => 1, 'liquid' => 1]) + ($unknown ? ['unknown' => $unknown] : [])
+                + self::names($f, Buoyancy::UNKNOWNS) + ['show' => ['values' => false]] + self::unitLang($f);
+        }
 
         return ['setup' => $setup] + $out + ((float) ($f['g'] ?? 10) === 9.8 ? ['g' => 9.8] : []) + ($unknown ? ['unknown' => $unknown] : [])
             + self::names($f, Buoyancy::UNKNOWNS) + self::flags($f, ['values']) + self::unitLang($f);
