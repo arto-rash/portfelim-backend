@@ -109,7 +109,7 @@ final class ExamRequestInterpreter
       The words imtahan, test, sınaq, yoxlama, quiz, exam, экзамен, контрольная on their own mean an ordinary school test: exam "". A grade ("9-lar", "9-cu sinif", "11 класс") on its own is a grade, never a Buraxılış exam.
     - exam_subject: with an exam, the subject key it is for ("Buraxılış, ingilis dili" → subj_english); else "".
     - grade: "1"–"11" ("9-cu sinif", "9 класс", "grade 9"), "university" for university students; "" with an exam or when unsaid.
-    - topic: what the questions are about, as a short title (2–6 words, at most 60 characters) in the sentence's language, first letter capital ("Kvadratik funksiya"). Not the subject name alone, not the grade, count or exam. "" when no topic is given, and "" when the teacher only asks for a test like an earlier one of theirs.
+    - topic: what the questions are about, as a short title (2–6 words, at most 60 characters) in the sentence's language, first letter capital ("Kvadratik funksiya"). When the teacher lists what the test covers, keep the list as they wrote it, never summed up into a general word ("Binomial, Puasson və normal paylanma" stays so, not "Paylanmalar"; up to 100 characters). Not the subject name alone, not the grade, count or exam. "" when no topic is given, and "" when the teacher only asks for a test like an earlier one of theirs.
     - variants: how many variants (versions) of the test are wanted, when the sentence says so ("2 variant", "2 варианта", "two versions", "A və B variantı" → 2); 0 when unsaid. At most 10. Answer options are not variants: "4 variantlı suallar", "hər sualda 5 variant", "4 варианта ответа" leave variants 0 (that is the instructions' business).
     - total: the number of questions in EACH variant if stated, else 0. A count next to variants is per variant: "2 variant, 20 sual", "2 variant, hərəsində 20 sual", "2 варианта по 20 вопросов", "2 versions, 20 questions" all give total 20 – never divide or multiply by the variants. Only an explicit word for "in all" divides: "2 variant, cəmi 20 sual" / "ümumi 20 sual" / "всего 20 вопросов" / "20 questions in total" give total 10.
     - counts: questions per type ONLY as stated; every unstated type 0. The number goes on the type written right after it: "15 sual, 3-ü açıq" → total 15, open 3, the rest 0; "8 sual, 2 boşluq doldurma" → total 8, fill_blank 2, the rest 0. A list of sub-topics in brackets is never a count. Types:
@@ -257,7 +257,7 @@ final class ExamRequestInterpreter
             return null;
         }
 
-        $key = 'exam-interpret:v9:'.sha1($locale."\n".$text);
+        $key = 'exam-interpret:v10:'.sha1($locale."\n".$text);
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached;
