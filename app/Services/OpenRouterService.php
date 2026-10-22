@@ -2629,7 +2629,8 @@ PROMPT;
         'venn' => ['a comparison or a sets topic', 'a Venn diagram (kind "venn"): an open question comparing two or three things written into its parts, or sets with counts in maths'],
         'biology' => ['a biology topic', 'a library diagram (kind "diagram") of the structure the question is about, its parts numbered for the student to name'],
         'chemistry' => ['a chemistry topic', 'the periodic table, an atom, a molecule or lab apparatus (kinds "periodic", "atom", "molecule", "diagram") where the question is about it'],
-        'astronomy' => ['an astronomy topic', 'the drawing the question is about: the planets in order or their sizes (kind "solar"), the Moon\'s phases or an eclipse (kind "moon"), the seasons, day and night or time zones (kind "earth"), the constellations round Polaris, star trails or the celestial sphere (kind "sky"), an orbit, equal areas or T² ∝ a³ (kind "kepler")'],
+        // Astronomy is switched off until it is ready (2026-10-22): no plan marks an item with its drawings.
+        // 'astronomy' => ['an astronomy topic', 'the drawing the question is about: the planets in order or their sizes (kind "solar"), the Moon\'s phases or an eclipse (kind "moon"), the seasons, day and night or time zones (kind "earth"), the constellations round Polaris, star trails or the celestial sphere (kind "sky"), an orbit, equal areas or T² ∝ a³ (kind "kepler")'],
     ];
 
     /**

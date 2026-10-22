@@ -74,19 +74,15 @@ class AstronomyFiguresTest extends TestCase
 
     public function test_topics_and_keys(): void
     {
-        $moon = FigureIntent::for('Astronomiya', 'Ayın fazaları və tutulmalar', null, 11);
-        $this->assertSame('astronomy', $moon['kind']);
-        $this->assertSame('moon', $moon['kinds'][0]);
-        $this->assertSame(['solar', 'moon', 'earth', 'sky', 'kepler'], FigureIntent::for('subj_astronomy', '', null, 11)['kinds']);
-        $this->assertSame('kepler', FigureIntent::for('Астрономия', 'Законы Кеплера', null, 11)['kinds'][0]);
-        $this->assertSame('sky', FigureIntent::for('Astronomiya', 'Bürclər, Qütb ulduzu, səma sferası', null, 11)['kinds'][0]);
-        // The Earth's motions in geography, Kepler in physics.
-        $geo = FigureIntent::for('Coğrafiya', 'Yerin öz oxu ətrafında fırlanması, gecə-gündüz, saat qurşaqları', null, 6);
-        $this->assertSame('astronomy', $geo['kind']);
-        $this->assertSame('earth', $geo['kinds'][0]);
-        $this->assertSame('map', FigureIntent::for('Coğrafiya', 'Materiklər və okeanlar', null, 7)['kind']);
-        $this->assertContains('kepler', FigureIntent::for('Fizika', 'Kepler qanunları, planetlərin hərəkəti', null, 10)['kinds']);
-        $this->assertSame('figures', FigureIntent::hint('Astronomiya', 'Günəş sistemi'));
+        // Switched off until it is ready (2026-10-22): no subject, geography or physics topic is offered its drawings yet.
+        // When it is switched on: 'Ayın fazaları' → kinds moon first, 'Законы Кеплера' → kepler first, geography's
+        // seasons and time zones → earth, physics' Kepler → kepler (see FigureIntent::astronomyKinds).
+        $this->assertNotSame('astronomy', FigureIntent::for('Astronomiya', 'Ayın fazaları və tutulmalar', null, 11)['kind']);
+        $this->assertSame('map', FigureIntent::for('Coğrafiya', 'Yerin öz oxu ətrafında fırlanması, gecə-gündüz, saat qurşaqları', null, 6)['kind']);
+        $this->assertNotContains('kepler', FigureIntent::for('Fizika', 'Kepler qanunları, planetlərin hərəkəti', null, 10)['kinds'] ?? []);
+        // The topics' drawings themselves, ready for then.
+        $this->assertSame('moon', FigureIntent::astronomyKinds('ayin fazalari ve tutulmalar')[0]);
+        $this->assertSame('sky', FigureIntent::astronomyKinds('burcler, qutb ulduzu, sema sferasi')[0]);
 
         $f = FigureSpec::clean(['kind' => 'kepler', 'setup' => 'third', 'a1' => 1, 't1' => 1, 'a2' => 4, 'unknown' => 'T2']);
         $q = ['type' => 'mcq', 'prompt' => 'Planetin Günəşdən orta məsafəsi 4 a.v.-dir. Onun fırlanma dövrü neçə ildir?', 'options' => ['4 il', '8 il', '16 il', '64 il'], 'answer' => '16 il', 'figure' => $f];
@@ -104,7 +100,7 @@ class AstronomyFiguresTest extends TestCase
     {
         $kinds = (new \ReflectionClass(OpenRouterService::class))->getMethod('figureKinds');
         $schema = (new \ReflectionClass(OpenRouterService::class))->getMethod('figureSchema');
-        $offered = $kinds->invoke(null, ['figure_intent' => FigureIntent::for('Astronomiya', '', null, 11)]);
+        $offered = $kinds->invoke(null, ['figure_intent' => ['kind' => 'astronomy', 'share' => 0.35, 'kinds' => Astro::KINDS]]);
         foreach (Astro::KINDS as $k) {
             $this->assertContains($k, $offered);
         }

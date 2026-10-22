@@ -186,7 +186,8 @@ final class FigureIntent
         '/(*UCP)\bistilikkecirme|\bistilik kecir|\bkonveksiya|\bsualanma|\bistilik miqdar|\bistilik balans|\bkalorimetr|\bxususi istilik|\bтеплопроводн|конвекци|излучени|количеств\w* теплот|теплов\w* баланс|калориметр|удельн\w* теплоёмк|\bconduction|\bconvection|\bradiation|\bheat capacity|\bcalorimeter/u' => ['heat'],
         '/(*UCP)\bvektor|\bevezleyici|\bproyeksiya|\bparaleloqram qayda|\bвектор|равнодействующ|проекци|\bvector|\bresultant|\bcomponent/u' => ['vectors'],
         '/(*UCP)\btomson|\brezerford|\bbor model|\bplanetar model|\bтомсон|\bрезерфорд|модель бора|планетарн|\bthomson|\brutherford|\bbohr/u' => ['atommodel'],
-        '/(*UCP)\bkepler|\bplanetlerin hereket|\bperihel|\bafel|кеплер|движени\w* планет|перигел|\bplanetary motion/u' => ['kepler'],
+        // Astronomy is switched off until it is ready (2026-10-22):
+        // '/(*UCP)\bkepler|\bplanetlerin hereket|\bperihel|\bafel|кеплер|движени\w* планет|перигел|\bplanetary motion/u' => ['kepler'],
         '/(*UCP)\bimpuls|\btoqqusma|\bhereket miqdar|\bимпульс|столкновени|удар\b|\bmomentum|\bcollision/u' => ['collision'],
         '/(*UCP)\bcevre uzre|\bmerkezegaci|\bfirlanma|\bbucaq surət|\bbucaq suret|\bпо окружности|центростремительн|угловая скорост|\bcircular motion|\bcentripetal|\bangular velocity/u' => ['circular'],
         '/(*UCP)\blinza|\bguzgu|\bisig|\bsinma|\bprizma|\boptik|\btam daxili|\bлинз|зеркал|\bсвет|преломлени|призм|оптик|полное внутреннее|\blens|\bmirror|\blight\b|\brefract|\bprism|\boptic|\btotal internal/u' => ['physics', 'optics'],
@@ -239,7 +240,8 @@ final class FigureIntent
             'math' => ['geometry', 'solids', 'graphs', 'statistics', 'venn'],
             'physics' => ['physics', 'graphs', 'solids'],
             // The Earth's motions in geography (the seasons, day and night, time zones) are astronomy's drawings.
-            'geography' => ['map', 'astronomy'],
+            // Astronomy is switched off until it is ready (2026-10-22): 'geography' => ['map', 'astronomy'],
+            'geography' => ['map'],
             'music' => ['music'],
             default => ['geometry', 'solids', 'graphs', 'statistics', 'physics', 'map'],
         };
@@ -467,10 +469,11 @@ final class FigureIntent
         if (preg_match('/riyaz|hendese|math|матем|геометр|алгебр|subj math/u', $s)) {
             return 'math';
         }
+        // Astronomy is switched off until it is ready (2026-10-22): an astronomy subject is read as any other until then.
         // Before physics: "Fizika və astronomiya" is an astronomy test when its subject says so.
-        if (preg_match('/astronom|астроном|subj astronomy/u', $s)) {
-            return 'astronomy';
-        }
+        // if (preg_match('/astronom|астроном|subj astronomy/u', $s)) {
+        //     return 'astronomy';
+        // }
         if (preg_match('/fizik|physic|физик|subj physics/u', $s)) {
             return 'physics';
         }

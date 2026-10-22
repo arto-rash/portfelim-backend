@@ -41,7 +41,7 @@ final class ExamRequestInterpreter
         'subj_informatics' => 'Informatics / computer science / programming – "informatika", "информатика"',
         'subj_science' => 'Primary-school science – "həyat bilgisi", "təbiət", "окружающий мир"',
         'subj_music' => 'Music – "musiqi", "solfecio", "musiqi nəzəriyyəsi", "музыка", "сольфеджио", "music"',
-        'subj_astronomy' => 'Astronomy – "astronomiya", "астрономия", "astronomy"',
+        // Astronomy is switched off until it is ready (2026-10-22): 'subj_astronomy' => 'Astronomy – "astronomiya", "астрономия", "astronomy"',
     ];
 
     /** The values the frontend's language list sends (lib/examLanguages.ts). */
