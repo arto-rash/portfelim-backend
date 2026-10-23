@@ -74,7 +74,9 @@ class AnswersRecheckCommand extends Command
                 [$a, $b] = [$runs[0][$i], $runs[1][$i]];
                 $meta = $q->meta ?? [];
                 $note = null;
-                $doubt = fn ($r) => ! empty($r['meta']['check_key']) || ! empty($r['meta']['key_fixed']);
+                // A blank's key doubted in words alone is mostly the same answer said
+                // otherwise ("$25$" / "25", "1-ci" / "I"): only a key the code disproves counts.
+                $doubt = fn ($r) => ! empty($r['meta']['key_fixed']) || (! empty($r['meta']['check_key']) && $q->type !== 'fill_blank');
                 if (count($a['meta']['ambiguous'] ?? []) > 1 && count($b['meta']['ambiguous'] ?? []) > 1) {
                     $meta['ambiguous'] = $a['meta']['ambiguous'];
                     $note = 'several '.implode(',', $a['meta']['ambiguous']);
