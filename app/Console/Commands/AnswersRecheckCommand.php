@@ -17,6 +17,12 @@ use Throwable;
  * old test may already be printed or live as a quiz; the teacher decides.
  * A question the teacher already confirmed, or one already rechecked, is
  * left alone.
+ *
+ * The check runs twice and only what both runs find is marked: one run's
+ * stray doubt would otherwise land on a right key in a test the teacher has
+ * long been using. An answer the check merely rewrote ("$25$" → "25") is no
+ * doubt at all; only its own doubt (check_key) or a key the code ran to
+ * another answer (key_fixed) counts.
  */
 class AnswersRecheckCommand extends Command
 {
@@ -54,7 +60,10 @@ class AnswersRecheckCommand extends Command
                 'explanation' => $q->explanation, 'figure' => $q->figure, 'option_figures' => $q->option_figures, 'meta' => $q->meta ?? [],
             ])->all();
             try {
-                $after = $checker->check($before, (string) ($set->language ?: 'Azerbaijani'), $ai, $set->id);
+                $runs = [];
+                foreach ([1, 2] as $_) {
+                    $runs[] = $checker->check($before, (string) ($set->language ?: 'Azerbaijani'), $ai, $set->id);
+                }
             } catch (Throwable $e) {
                 $this->warn("set {$set->id}: check failed — {$e->getMessage()}");
 
@@ -62,14 +71,15 @@ class AnswersRecheckCommand extends Command
             }
             $marked = [];
             foreach ($todo as $i => $q) {
-                $a = $after[$i];
+                [$a, $b] = [$runs[0][$i], $runs[1][$i]];
                 $meta = $q->meta ?? [];
                 $note = null;
-                if (count($a['meta']['ambiguous'] ?? []) > 1) {
+                $doubt = fn ($r) => ! empty($r['meta']['check_key']) || ! empty($r['meta']['key_fixed']);
+                if (count($a['meta']['ambiguous'] ?? []) > 1 && count($b['meta']['ambiguous'] ?? []) > 1) {
                     $meta['ambiguous'] = $a['meta']['ambiguous'];
                     $note = 'several '.implode(',', $a['meta']['ambiguous']);
                     $total['several']++;
-                } elseif (! empty($a['meta']['check_key']) || (string) $a['answer'] !== (string) $q->answer) {
+                } elseif ($doubt($a) && $doubt($b)) {
                     // The check found another answer (or the code ran to another one): said, never put in its place.
                     $meta['check_key'] = true;
                     $suggestion = ! empty($a['meta']['key_suggestion']) ? $a['meta']['key_suggestion'] : (string) $a['answer'];
