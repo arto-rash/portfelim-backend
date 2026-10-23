@@ -397,6 +397,11 @@ final class CodeMarkup
         // A block at the end of its paragraph leaves an empty one behind.
         $html = preg_replace('#<p>\s*</p>#', '', $html) ?? $html;
 
-        return preg_replace('#<code style="[^"]*">(.*?)</code>#s', '<span style="'.$mono.'">$1</span>', $html) ?? $html;
+        // Inline code: its spaces kept too. Between two coloured words ("return" "None") a space is a text of its
+        // own, and Word's reader drops a text that is only spaces: "return None" came out "returnNone".
+        return preg_replace_callback('#<code style="[^"]*">(.*?)</code>#s', fn (array $m): string => '<span style="'.$mono.'">'
+            .implode('', array_map(fn (string $part): string => str_starts_with($part, '<') ? $part : str_replace(' ', '&nbsp;', $part),
+                preg_split('/(<[^>]+>)/', $m[1], -1, PREG_SPLIT_DELIM_CAPTURE) ?: []))
+            .'</span>', $html) ?? $html;
     }
 }
