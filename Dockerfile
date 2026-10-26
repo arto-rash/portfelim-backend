@@ -48,6 +48,7 @@ RUN composer dump-autoload --optimize --no-dev --no-interaction \
 
 # Runtime config
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-app.ini
+COPY docker/php-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-pool.conf
 COPY docker/nginx.conf.template /etc/nginx/templates/app.conf.template
 COPY docker/supervisord.conf /etc/supervisor/conf.d/app.conf
 COPY docker/start.sh /usr/local/bin/start.sh
