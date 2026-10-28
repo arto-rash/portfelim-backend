@@ -171,6 +171,17 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         return $this->hasOne(TeacherProfile::class);
     }
 
+    /**
+     * The profile slug whose photo stands for this user (the page builds the
+     * address), null without a photo. Load teacherProfile first in lists.
+     */
+    public function avatarSlug(): ?string
+    {
+        $profile = $this->teacherProfile;
+
+        return $profile && filled($profile->avatar_path) && filled($profile->slug) ? $profile->slug : null;
+    }
+
     public function jobPosts(): HasMany
     {
         return $this->hasMany(JobPost::class);

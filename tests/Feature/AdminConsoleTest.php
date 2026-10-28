@@ -91,6 +91,24 @@ class AdminConsoleTest extends TestCase
         $this->assertSame(1, $this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?q=findme')->json('total'));
     }
 
+    public function test_users_carry_their_profile_photo_when_they_have_one(): void
+    {
+        $withPhoto = User::factory()->create(['name' => 'Aa Photo']);
+        TeacherProfile::create(['user_id' => $withPhoto->id, 'slug' => 'aa-photo', 'avatar_path' => 'avatars/a.jpg']);
+        $noPhoto = User::factory()->create(['name' => 'Bb Nophoto']);
+        TeacherProfile::create(['user_id' => $noPhoto->id, 'slug' => 'bb-nophoto']);
+        $admin = $this->admin();
+
+        $rows = collect($this->actingAs($admin, 'sanctum')->getJson('/api/admin/users')->json('data'))->keyBy('id');
+        $this->assertSame('aa-photo', $rows[$withPhoto->id]['avatar_slug']);
+        $this->assertNull($rows[$noPhoto->id]['avatar_slug']);
+        $this->assertNull($rows[$admin->id]['avatar_slug']);
+
+        $this->getJson("/api/admin/users/{$withPhoto->id}")->assertJsonPath('user.avatar_slug', 'aa-photo');
+        $recent = collect($this->getJson('/api/admin/overview')->json('recent_users'))->keyBy('id');
+        $this->assertSame('aa-photo', $recent[$withPhoto->id]['avatar_slug']);
+    }
+
     public function test_user_detail_reports_when_the_user_was_last_seen(): void
     {
         $user = User::factory()->create();

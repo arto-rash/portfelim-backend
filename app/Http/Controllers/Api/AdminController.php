@@ -91,7 +91,11 @@ class AdminController extends Controller
                 'total_azn' => round((float) Purchase::sum('amount_azn'), 2),
                 'this_month_azn' => round((float) Purchase::where('created_at', '>=', LocalTime::startOfMonth())->sum('amount_azn'), 2),
             ],
-            'recent_users' => User::latest()->limit(6)->get(['id', 'name', 'email', 'role', 'created_at']),
+            'recent_users' => User::latest()->limit(6)->with('teacherProfile:id,user_id,slug,avatar_path')->get(['id', 'name', 'email', 'role', 'created_at'])
+                ->map(fn (User $u) => [
+                    'id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role,
+                    'created_at' => $u->created_at, 'avatar_slug' => $u->avatarSlug(),
+                ]),
         ]);
     }
 
@@ -164,7 +168,7 @@ class AdminController extends Controller
     {
         $this->ensureAdmin($request);
 
-        $query = User::query()->withCount(['questionSets', 'jobPosts']);
+        $query = User::query()->withCount(['questionSets', 'jobPosts'])->with('teacherProfile:id,user_id,slug,avatar_path');
 
         if ($role = $request->query('role')) {
             $query->where('role', $role);
@@ -185,6 +189,7 @@ class AdminController extends Controller
             'id' => $u->id,
             'name' => $u->name,
             'email' => $u->email,
+            'avatar_slug' => $u->avatarSlug(),
             'role' => $u->role,
             'is_admin' => $u->is_admin,
             'deactivated_at' => $u->deactivated_at?->toIso8601String(),
@@ -213,7 +218,7 @@ class AdminController extends Controller
         $this->ensureAdmin($request);
 
         $query = QuestionSet::query()
-            ->with('user:id,name,email,is_admin')
+            ->with(['user:id,name,email,is_admin', 'user.teacherProfile:id,user_id,slug,avatar_path'])
             ->withCount('questions')
             // The first variant stands for the exam.
             ->where(fn ($w) => $w->whereNull('group_id')
@@ -246,7 +251,7 @@ class AdminController extends Controller
             'questions' => $set->questions_count,
             'variants' => max(1, (int) $set->variants_total),
             'created_at' => $set->created_at->toIso8601String(),
-            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email, 'is_admin' => (bool) $set->user->is_admin] : null,
+            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email, 'is_admin' => (bool) $set->user->is_admin, 'avatar_slug' => $set->user->avatarSlug()] : null,
         ]);
 
         return response()->json($page);
@@ -259,7 +264,7 @@ class AdminController extends Controller
     public function exam(Request $request, int $id): JsonResponse
     {
         $this->ensureAdmin($request);
-        $set = QuestionSet::with('user:id,name,email,is_admin')->findOrFail($id);
+        $set = QuestionSet::with(['user:id,name,email,is_admin', 'user.teacherProfile:id,user_id,slug,avatar_path'])->findOrFail($id);
         $variants = $set->group_id
             ? QuestionSet::where('group_id', $set->group_id)->orderBy('variant_number')->orderBy('id')->get()
             : collect([$set]);
@@ -274,7 +279,7 @@ class AdminController extends Controller
             'purpose' => $set->purpose,
             'language' => $set->language,
             'created_at' => $set->created_at->toIso8601String(),
-            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email] : null,
+            'user' => $set->user ? ['id' => $set->user->id, 'name' => $set->user->name, 'email' => $set->user->email, 'avatar_slug' => $set->user->avatarSlug()] : null,
             'variants' => $variants->map(fn (QuestionSet $v) => [
                 'id' => $v->id,
                 'variant_number' => $v->variant_number,
@@ -321,7 +326,7 @@ class AdminController extends Controller
                 'questionSets', 'quizzes', 'materials', 'lessons',
                 'classrooms', 'rosterStudents', 'jobPosts', 'jobApplications', 'referrals',
             ])
-            ->with(['referrer:id,name,email'])
+            ->with(['referrer:id,name,email', 'teacherProfile:id,user_id,slug,avatar_path'])
             ->findOrFail($id);
 
         return response()->json([
@@ -329,6 +334,7 @@ class AdminController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
+                'avatar_slug' => $user->avatarSlug(),
                 'email_verified_at' => $user->email_verified_at?->toIso8601String(),
                 'role' => $user->role,
                 'is_admin' => $user->is_admin,
