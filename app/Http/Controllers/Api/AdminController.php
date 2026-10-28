@@ -168,7 +168,7 @@ class AdminController extends Controller
     {
         $this->ensureAdmin($request);
 
-        $query = User::query()->withCount(['questionSets', 'jobPosts'])->with('teacherProfile:id,user_id,slug,avatar_path');
+        $query = User::query()->withCount(['questionSets', 'jobPosts'])->with('teacherProfile:id,user_id,slug,avatar_path,is_public');
 
         if ($role = $request->query('role')) {
             $query->where('role', $role);
@@ -179,10 +179,14 @@ class AdminController extends Controller
                 ->orWhereRaw('lower(email) like ?', [$like]));
         }
 
+        // ?per_page=10|20|50|all; "all" is one page of everyone (capped).
+        $perPage = $request->query('per_page') === 'all' ? 1000 : (int) $request->query('per_page', 20);
+        $perPage = in_array($perPage, [10, 20, 50, 1000], true) ? $perPage : 20;
+
         // ?sort=last_seen: most recently active first, never-seen last.
         $page = ($request->query('sort') === 'last_seen'
             ? $query->orderByRaw('last_seen_at is null')->orderByDesc('last_seen_at')->orderByDesc('id')
-            : $query->latest())->paginate(20);
+            : $query->latest())->paginate($perPage)->withQueryString();
         $exams = ContentStats::examsByUser($page->getCollection()->pluck('id')->all());
 
         $page->getCollection()->transform(fn (User $u) => [
@@ -190,6 +194,8 @@ class AdminController extends Controller
             'name' => $u->name,
             'email' => $u->email,
             'avatar_slug' => $u->avatarSlug(),
+            // The teacher's profile is open to the public (listed, findable).
+            'profile_public' => (bool) $u->teacherProfile?->is_public,
             'role' => $u->role,
             'is_admin' => $u->is_admin,
             'deactivated_at' => $u->deactivated_at?->toIso8601String(),

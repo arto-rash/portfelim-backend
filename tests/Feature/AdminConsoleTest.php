@@ -109,6 +109,25 @@ class AdminConsoleTest extends TestCase
         $this->assertSame('aa-photo', $recent[$withPhoto->id]['avatar_slug']);
     }
 
+    public function test_users_list_marks_public_profiles_and_takes_a_page_size(): void
+    {
+        $open = User::factory()->create();
+        TeacherProfile::create(['user_id' => $open->id, 'slug' => 'open-one', 'is_public' => true]);
+        $hidden = User::factory()->create();
+        TeacherProfile::create(['user_id' => $hidden->id, 'slug' => 'hidden-one', 'is_public' => false]);
+        User::factory()->count(12)->create();
+        $admin = $this->admin();
+
+        $rows = collect($this->actingAs($admin, 'sanctum')->getJson('/api/admin/users?per_page=all')->json('data'))->keyBy('id');
+        $this->assertCount(15, $rows);
+        $this->assertTrue($rows[$open->id]['profile_public']);
+        $this->assertFalse($rows[$hidden->id]['profile_public']);
+        $this->assertFalse($rows[$admin->id]['profile_public']);
+
+        $this->assertCount(10, $this->getJson('/api/admin/users?per_page=10')->json('data'));
+        $this->assertSame(20, $this->getJson('/api/admin/users?per_page=7')->json('per_page'));
+    }
+
     public function test_user_detail_reports_when_the_user_was_last_seen(): void
     {
         $user = User::factory()->create();
