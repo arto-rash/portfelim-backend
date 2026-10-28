@@ -149,7 +149,18 @@ final class ExamRequestInterpreter
         $read = $this->read($text, $locale, $max);
         $tests = $this->tests($user);
         $refs = $this->matchReference($read['reference'] ?? '', $text, $tests);
-        $mix = $read ? $this->mix((int) $read['total'], $read['counts'], $read['only'], $max, $defaultTotal) : ['total' => null, 'counts' => null];
+        if ($read !== null) {
+            $mix = $this->mix((int) $read['total'], $read['counts'], $read['only'], $max, $defaultTotal);
+            $variants = $read['variants'] ?? 0;
+        } else {
+            // The model did not answer: the numbers the sentence says plainly
+            // ("20 sual, 10-u açıq") still count, so the test is not made at
+            // the default size.
+            [$total, $counts, $variants] = self::numbersAlone($text, $max);
+            $mix = $total > 0 || array_sum($counts) > 0
+                ? $this->mix($total, $counts, [], $max, $defaultTotal)
+                : ['total' => null, 'counts' => null];
+        }
 
         $result = [
             'understood' => $read !== null,
@@ -161,7 +172,7 @@ final class ExamRequestInterpreter
             // A course with no narrower topic is the topic itself ("Python").
             'topic' => $read['topic'] ?? $read['course'] ?? null,
             // Questions per variant; null when the sentence names no variants.
-            'variants' => ($read['variants'] ?? 0) > 1 ? $read['variants'] : null,
+            'variants' => $variants > 1 ? $variants : null,
             'total' => $mix['total'],
             'counts' => $mix['counts'],
             'difficulty' => $read['difficulty'] ?? null,
@@ -263,6 +274,7 @@ final class ExamRequestInterpreter
             return $cached;
         }
 
+        $started = microtime(true);
         $answer = $this->ai->structured(
             (string) (config('services.openrouter.interpret_model') ?: config('services.openrouter.model')),
             $this->system($locale),
@@ -270,16 +282,23 @@ final class ExamRequestInterpreter
             'exam_request',
             $this->schema(),
             maxTokens: 500,
-            timeout: 10,
+            timeout: 8,
         );
 
         if ($answer === null) {
+            // At error level: production keeps only errors, and a silent
+            // failure here once made a 20-question test with 12.
+            Log::error('exam interpret: no answer, numbers read from the sentence alone', [
+                'seconds' => round(microtime(true) - $started, 1),
+                'length' => mb_strlen($text),
+            ]);
+
             return null;
         }
 
         $read = $this->validated($answer['data'], $locale, $max, $text);
         if ($read === null) {
-            Log::warning('exam interpret: rejected answer', ['answer' => $answer['data']]);
+            Log::error('exam interpret: rejected answer', ['answer' => $answer['data']]);
 
             return null;
         }
@@ -501,6 +520,26 @@ final class ExamRequestInterpreter
         }
 
         return [$total, $counts, $only];
+    }
+
+    /**
+     * The numbers of a sentence the model did not read: the total ("20
+     * sual"), the counts per type ("10-u açıq") and the variants ("2
+     * variant"), by the same rules as statedNumbers. Zeros where unsaid.
+     *
+     * @return array{0: int, 1: array<string, int>, 2: int}
+     */
+    public static function numbersAlone(string $sentence, int $max): array
+    {
+        $t = ' '.self::fold($sentence).' ';
+        $variants = preg_match('/\b([2-9]|10)\s*(?:variant|вариант|version)(?!li\b)/u', $t, $v) ? (int) $v[1] : 0;
+        $total = 0;
+        if (preg_match('/\b(\d{1,3})\s+(?:sual|вопрос\w*|question\w*|tapsiriq\w*|задани\w*)\b/u', $t, $m) && (int) $m[1] <= $max) {
+            $total = (int) $m[1];
+        }
+        [$total, $counts] = self::statedNumbers($sentence, $variants, $total, array_fill_keys(Question::TYPES, 0), [], $max);
+
+        return [$total, $counts, $variants];
     }
 
     /**

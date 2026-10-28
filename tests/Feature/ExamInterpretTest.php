@@ -280,7 +280,20 @@ class ExamInterpretTest extends TestCase
         $this->fake('not json at all');
         $this->interpret($teacher, 'Həndəsə, 10 sual')->assertOk()->assertJson(['understood' => false]);
         $this->fake([], 500);
-        $this->interpret($teacher, 'Həndəsə, 12 sual')->assertOk()->assertJson(['understood' => false]);
+        $this->interpret($teacher, 'Həndəsə, 12 sual')->assertOk()->assertJson(['understood' => false, 'total' => 12]);
+    }
+
+    public function test_a_failed_call_still_keeps_the_numbers_the_sentence_says(): void
+    {
+        $teacher = User::factory()->create();
+        Http::fake(fn () => throw new ConnectionException('timeout'));
+
+        $this->interpret($teacher, '20 sual, 10-u açıq 2ci sinif Toplama 100 qədər')
+            ->assertOk()
+            ->assertJson(['understood' => false, 'total' => 20, 'counts' => ['mcq' => 10, 'open' => 10]]);
+        $this->interpret($teacher, '2 variant, 15 sual, Kəsrlər')
+            ->assertOk()
+            ->assertJson(['understood' => false, 'total' => 15, 'variants' => 2, 'counts' => null]);
     }
 
     public function test_no_api_key_means_no_call(): void
