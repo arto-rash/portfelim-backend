@@ -11,9 +11,8 @@ use Illuminate\Notifications\Notification;
 
 /**
  * For teachers whose hidden profile has no phone number: a profile can't be
- * opened without one. Lists what else is still missing, and the founding
- * offer while spots are left. Sent by `profiles:remind-phone`, never
- * automatically.
+ * opened without one. Lists what else is still missing and links straight to
+ * the phone step. Sent by `profiles:remind-phone`, never automatically.
  */
 class PhoneMissingReminder extends Notification implements ShouldQueue
 {
@@ -46,21 +45,18 @@ class PhoneMissingReminder extends Notification implements ShouldQueue
         $name = $this->call ?? $notifiable->name;
         $left = array_values(array_intersect_key(self::MISSING, array_flip($this->missing)));
 
-        $mail = (new MailMessage)
-            ->subject("{$name}, profilinizi açmaq üçün telefon nömrəsi lazımdır")
+        return (new MailMessage)
+            ->subject("{$name}, profilinizi açmağa bir addım qalıb")
             ->greeting('Salam, '.$name.'! 👋')
-            ->line('Jabish-də profilinizi hazırlamağa başlamısınız, amma o hələ açılmayıb — telefon nömrəniz yoxdur. Şagirdlər və valideynlər sizinlə məhz bu nömrə ilə əlaqə saxlayır, ona görə nömrəsiz profil açıla bilmir.')
-            ->line('Narahat olmayın: nömrəniz səhifədə açıq yazılmır — ziyarətçi onu yalnız "Əlaqəni göstər" düyməsinə toxunanda görür.')
+            ->line('Jabish-də müəllim profilinizi yaratmısınız, amma o hələ açılmayıb, çünki telefon nömrəniz yoxdur. Şagirdlər və valideynlər sizinlə məhz bu nömrə ilə əlaqə saxlayır.')
+            ->line('Narahat olmayın: nömrəniz səhifədə açıq yazılmır. Ziyarətçi onu yalnız "Əlaqəni göstər" düyməsinə toxunanda görür.')
             ->line($left === ['telefon nömrəsi']
-                ? 'Yalnız telefon nömrəsi qalıb — bir dəqiqəlik işdir.'
-                : 'Profilinizi açmaq üçün qalanlar: '.implode(', ', $left).'.');
-
-        if ($this->spotsLeft > 0) {
-            $mail->line("Xatırladırıq: profilini açan ilk 25 müəllimə AI alətləri ömürlük pulsuzdur — hazırda cəmi {$this->spotsLeft} yer qalıb.");
-        }
-
-        return $mail
-            ->action('Profilimi tamamla', EmailVerificationController::appUrl().'/onboarding')
+                ? 'Yalnız nömrə qalıb, bir dəqiqəlik işdir.'
+                : 'Profilinizi açmaq üçün qalanlar: '.implode(', ', $left).'.')
+            ->line('Aşağıdakı düymə sizi birbaşa nömrə addımına aparır. Nömrəni yazın və "Profilimi aç" düyməsinə toxunun.')
+            ->line('Xatırladırıq: müəllimlər üçün Jabish hələlik tamamilə pulsuzdur.')
+            // Step 5 of the profile setup is the phone, and it ends with "Profilimi aç".
+            ->action('Nömrəni əlavə et və profili aç', EmailVerificationController::appUrl().'/onboarding?step=5')
             ->line('Sualınız olsa, məmnuniyyətlə kömək edərik.')
             ->salutation('Hörmətlə, Jabish komandası');
     }

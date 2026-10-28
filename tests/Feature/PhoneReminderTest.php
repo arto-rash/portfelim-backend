@@ -29,7 +29,8 @@ class PhoneReminderTest extends TestCase
             $mail = $n->toMail($noPhone);
             $text = implode("\n", $mail->introLines);
 
-            return str_contains($mail->subject, 'telefon nömrəsi lazımdır')
+            return str_contains($mail->subject, 'profilinizi açmağa bir addım qalıb')
+                && str_contains($mail->actionUrl, '/onboarding?step=5')
                 && str_contains($text, 'Profilinizi açmaq üçün qalanlar: telefon nömrəsi, fənn, sinif, dərs qiyməti.')
                 && ! str_contains($text, 'dərc');
         });
@@ -42,7 +43,8 @@ class PhoneReminderTest extends TestCase
         $u = User::factory()->create(['name' => 'Alima']);
         $text = implode("\n", (new PhoneMissingReminder(['phone'], 0))->toMail($u)->introLines);
 
-        $this->assertStringContainsString('Yalnız telefon nömrəsi qalıb', $text);
+        $this->assertStringContainsString('Yalnız nömrə qalıb', $text);
+        $this->assertStringContainsString('hələlik tamamilə pulsuzdur', $text);
         $this->assertStringNotContainsString('25 müəllim', $text);
     }
 }
