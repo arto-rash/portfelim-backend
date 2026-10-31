@@ -29,31 +29,31 @@ odlar-api.46-224-126-66.sslip.io {
 }
 
 # Jabish front ends (/opt/jabish-web on this box, moved from Vercel): Next.js
-# containers on the portfelim_default network. The certificate was issued ahead
-# of the DNS switch (DNS-01) and sits in the caddy_data volume; once jabish.az
-# points here, drop the `tls` lines and Caddy manages it like the API's.
-(jabish_tls) {
-	tls /data/manual/jabish/fullchain.pem /data/manual/jabish/privkey.pem
-}
-
+# containers on the portfelim_default network.
 jabish.az {
-	import jabish_tls
 	encode zstd gzip
 	reverse_proxy jabish-landing:3000
 }
 
 www.jabish.az {
-	import jabish_tls
 	redir https://jabish.az{uri} 308
 }
 
 app.jabish.az {
-	import jabish_tls
 	encode zstd gzip
 	reverse_proxy jabish-app:3000
 }
 
 # Small sites (/opt/sites on this box): static files and the EcoTrail front end.
+artoghrul.com {
+	encode zstd gzip
+	reverse_proxy sites-static:8081
+}
+
+www.artoghrul.com {
+	redir https://artoghrul.com{uri} 308
+}
+
 novarc.artoghrul.com {
 	encode zstd gzip
 	reverse_proxy sites-static:8082
