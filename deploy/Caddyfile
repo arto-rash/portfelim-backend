@@ -63,3 +63,17 @@ ecotrail.artoghrul.com {
 	encode zstd gzip
 	reverse_proxy ecotrail-web:3000
 }
+
+# HUG voice assistant (/opt/hug-ai, separate project, github.com/nnrmina/hug-ai) shares this
+# Caddy. Its container joins the portfelim_default network as `hug-api`.
+# If that stack is down, only this host returns 502 — Portfelim is unaffected.
+#
+# Reload Caddy from a fresh copy of THIS file, never from /etc/caddy/Caddyfile inside
+# the container: that single-file bind mount goes stale when the file is replaced
+# (git checkout / editor save), and reloading it drops every newer site.
+#   docker cp deploy/Caddyfile portfelim-caddy-1:/tmp/Caddyfile.current
+#   docker exec portfelim-caddy-1 caddy reload --config /tmp/Caddyfile.current --adapter caddyfile
+hug.46-224-126-66.sslip.io {
+	encode zstd gzip
+	reverse_proxy hug-api:8000
+}
