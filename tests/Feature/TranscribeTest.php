@@ -51,6 +51,19 @@ class TranscribeTest extends TestCase
         });
     }
 
+    public function test_live_previews_use_the_faster_model(): void
+    {
+        config(['services.openrouter.transcribe_live_model' => 'google/gemini-2.5-flash-lite']);
+        Sanctum::actingAs(User::factory()->create());
+        Http::fake(['*/chat/completions' => Http::response(['choices' => [['message' => ['content' => '7-ci sinif']]]])]);
+
+        $this->post('/api/transcribe', ['audio' => $this->wav(), 'live' => '1'], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertExactJson(['text' => '7-ci sinif']);
+
+        Http::assertSent(fn (ClientRequest $r) => $r['model'] === 'google/gemini-2.5-flash-lite');
+    }
+
     public function test_anything_but_a_wav_is_refused_without_calling_the_model(): void
     {
         Sanctum::actingAs(User::factory()->create());
