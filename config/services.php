@@ -42,7 +42,7 @@ return [
         // Comma-separated; empty turns the notice off.
         'signup_notify_emails' => array_values(array_filter(array_map(
             'trim',
-            explode(',', (string) env('ADMIN_SIGNUP_NOTIFY_EMAIL', 'artoghrul@jabish.az,farida@jabish.az')),
+            explode(',', (string) env('ADMIN_SIGNUP_NOTIFY_EMAIL', 'artoghrul@jabish.az')),
         ))),
     ],
 
