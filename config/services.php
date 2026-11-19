@@ -106,6 +106,8 @@ return [
         // Reading the new-exam page's one sentence into its fields: a small,
         // fast model – the call runs as the teacher types.
         'interpret_model' => env('OPENROUTER_INTERPRET_MODEL', 'google/gemini-2.5-flash-lite'),
+        // Voice input on the new-exam page: a short voice note written down.
+        'transcribe_model' => env('OPENROUTER_TRANSCRIBE_MODEL', 'google/gemini-2.5-flash'),
         // Photo check: reading students' handwriting. The everyday model, and a
         // stronger one asked again only when a page reads poorly.
         'vision_model' => env('OPENROUTER_VISION_MODEL', 'google/gemini-2.5-flash'),

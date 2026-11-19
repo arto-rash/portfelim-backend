@@ -41,6 +41,7 @@ use App\Http\Controllers\Api\StudentController;
 use App\Http\Controllers\Api\TaxonomyController;
 use App\Http\Controllers\Api\TeacherDashboardController;
 use App\Http\Controllers\Api\TeacherProfileController;
+use App\Http\Controllers\Api\TranscribeController;
 use Illuminate\Support\Facades\Route;
 
 // Rate limits: AppServiceProvider::registerRateLimits.
@@ -170,6 +171,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::post('/question-sets', [QuestionSetController::class, 'store']);
         // One sentence read into the new-exam form's fields, as the teacher types.
         Route::post('/question-sets/interpret', [QuestionSetController::class, 'interpret'])->middleware('throttle:30,1');
+        Route::post('/transcribe', [TranscribeController::class, 'store'])->middleware('throttle:20,1');
         Route::get('/question-sets/{id}', [QuestionSetController::class, 'show']);
         Route::put('/question-sets/{id}', [QuestionSetController::class, 'update']);
         Route::post('/question-sets/{id}/retry', [QuestionSetController::class, 'retry']);
