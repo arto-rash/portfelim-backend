@@ -102,19 +102,33 @@ return [
     'openrouter' => [
         'key' => env('OPENROUTER_API_KEY'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
-        'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+        // Writing tests, figures, materials and grading. Chosen 2026-11-19 over
+        // Gemini 2.5 Flash (which Google redirects to a lite model on 1 Dec):
+        // on 24 Azerbaijani test requests, no worse on keys, figures or language
+        // and about a fifth of the price, with thinking kept low (exam_reasoning).
+        'model' => env('OPENROUTER_MODEL', 'openai/gpt-6-luna'),
+        // How hard the model thinks while writing a test. 'low' cut Luna's wait
+        // from ~45 s to ~36 s at no loss; null leaves the model's own default.
+        'exam_reasoning' => env('OPENROUTER_EXAM_REASONING', 'low'),
+        // Answer-key recheck: it must know Azerbaijani school facts. On 140
+        // TUMLU questions with 47 planted wrong keys, Gemini Flash-Lite caught 46
+        // and Luna 37-40 at any thinking level, so the check stays on Gemini –
+        // a different model family from the writer, which also helps.
+        'check_model' => env('OPENROUTER_CHECK_MODEL', 'google/gemini-3.5-flash-lite'),
+        // Asked instead whenever the chosen model errors, is rate-limited or is
+        // down (OpenRouter's own fallback). Billed only when it actually answers.
+        'fallback_model' => env('OPENROUTER_FALLBACK_MODEL', 'google/gemini-3.6-flash'),
         // Reading the new-exam page's one sentence into its fields: a small,
         // fast model – the call runs as the teacher types.
         'interpret_model' => env('OPENROUTER_INTERPRET_MODEL', 'google/gemini-2.5-flash-lite'),
-        // Voice input on the new-exam page: a short voice note written down.
-        'transcribe_model' => env('OPENROUTER_TRANSCRIBE_MODEL', 'google/gemini-2.5-flash'),
-        // The words shown while the teacher is still talking. Flash-lite was tried
-        // (2026-11-19): no faster, and it made up whole sentences from the first
-        // second of audio, so the previews use the same model as the final text.
-        'transcribe_live_model' => env('OPENROUTER_TRANSCRIBE_LIVE_MODEL', 'google/gemini-2.5-flash'),
+        // Voice input when the Gemini key below is missing or Google fails.
+        // 3.5 Flash-Lite translated Russian into Azerbaijani; 3.1 Flash-Lite was
+        // the fastest of the accurate ones (2026-11-19).
+        'transcribe_model' => env('OPENROUTER_TRANSCRIBE_MODEL', 'google/gemini-3.1-flash-lite'),
+        'transcribe_live_model' => env('OPENROUTER_TRANSCRIBE_LIVE_MODEL', 'google/gemini-3.1-flash-lite'),
         // Photo check: reading students' handwriting. The everyday model, and a
         // stronger one asked again only when a page reads poorly.
-        'vision_model' => env('OPENROUTER_VISION_MODEL', 'google/gemini-2.5-flash'),
+        'vision_model' => env('OPENROUTER_VISION_MODEL', 'openai/gpt-6-luna'),
         'vision_strong_model' => env('OPENROUTER_VISION_STRONG_MODEL', 'google/gemini-3.8-flash'),
         // PDF parsing engine: 'native' (model reads the PDF itself — free for Gemini/Claude,
         // billed only as input tokens), 'cloudflare-ai' (free OCR), or 'mistral-ocr'
@@ -127,6 +141,15 @@ return [
         'site_url' => env('OPENROUTER_SITE_URL', env('APP_URL')),
         'app_name' => env('OPENROUTER_APP_NAME', env('APP_NAME', 'Jabish')),
         'timeout' => (int) env('OPENROUTER_TIMEOUT', 240),
+    ],
+
+    // Google's own Gemini API, used for voice input: the calls go out on our own
+    // quota, not OpenRouter's shared one (rate-limited several times in testing),
+    // and are paid from the prepaid credit on the Google account.
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
+        'transcribe_model' => env('GEMINI_TRANSCRIBE_MODEL', 'gemini-3.1-flash-lite'),
     ],
 
     // LocRet-small embedding sidecar (deploy/embed) for semantic curriculum

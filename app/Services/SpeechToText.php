@@ -27,57 +27,89 @@ Output only the transcript as plain text, with no quotes or labels. If nothing i
 TXT;
 
     /**
-     * The transcript, '' for silence, or null when the model could not be reached.
-     * $live: a preview while the teacher is still talking, done by the faster model.
+     * The transcript, '' for silence, or null when no model could be reached.
+     * $live: a preview while the teacher is still talking (shorter wait).
+     *
+     * Google's own API first (our quota, paid from the Google credit), then
+     * OpenRouter with the same model family if Google is missing or fails.
      */
     public function transcribe(string $wav, bool $live = false): ?string
     {
-        $apiKey = config('services.openrouter.key');
-        if (empty($apiKey)) {
-            return null;
+        $messages = [
+            ['role' => 'system', 'content' => self::SYSTEM],
+            // Audio only: with a text line next to it, near-silent clips came
+            // back as that line ("Transcribe this voice note") read aloud.
+            ['role' => 'user', 'content' => [
+                ['type' => 'input_audio', 'input_audio' => ['data' => base64_encode($wav), 'format' => 'wav']],
+            ]],
+        ];
+        $base = ['messages' => $messages, 'temperature' => 0, 'max_tokens' => 800];
+
+        $routes = [];
+        if ($key = config('services.gemini.key')) {
+            $routes[] = [
+                'via' => 'google',
+                'url' => rtrim((string) config('services.gemini.base_url'), '/').'/chat/completions',
+                'headers' => ['Authorization' => 'Bearer '.$key],
+                // No thinking: a transcript needs none, and it only adds wait.
+                'payload' => $base + ['model' => config('services.gemini.transcribe_model'), 'reasoning_effort' => 'none'],
+            ];
+        }
+        if ($key = config('services.openrouter.key')) {
+            $routes[] = [
+                'via' => 'openrouter',
+                'url' => rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions',
+                'headers' => [
+                    'Authorization' => 'Bearer '.$key,
+                    'HTTP-Referer' => (string) config('services.openrouter.site_url'),
+                    'X-Title' => (string) config('services.openrouter.app_name'),
+                ],
+                'payload' => $base + [
+                    'model' => config($live ? 'services.openrouter.transcribe_live_model' : 'services.openrouter.transcribe_model'),
+                    'usage' => ['include' => true], // the price, for the log line
+                ],
+            ];
         }
 
-        $payload = [
-            'model' => config($live ? 'services.openrouter.transcribe_live_model' : 'services.openrouter.transcribe_model'),
-            'messages' => [
-                ['role' => 'system', 'content' => self::SYSTEM],
-                // Audio only: with a text line next to it, near-silent clips came
-                // back as that line ("Transcribe this voice note") read aloud.
-                ['role' => 'user', 'content' => [
-                    ['type' => 'input_audio', 'input_audio' => ['data' => base64_encode($wav), 'format' => 'wav']],
-                ]],
-            ],
-            'temperature' => 0,
-            'max_tokens' => 800,
-            'usage' => ['include' => true], // the price of each call, for the log line below
-        ];
+        foreach ($routes as $route) {
+            $text = $this->ask($route, $wav, $live);
+            if ($text !== null) {
+                return $text;
+            }
+        }
 
+        return null;
+    }
+
+    /** @param  array{via: string, url: string, headers: array<string, string>, payload: array<string, mixed>}  $route */
+    private function ask(array $route, string $wav, bool $live): ?string
+    {
         $started = microtime(true);
         try {
-            $response = Http::withHeaders([
-                'Authorization' => 'Bearer '.$apiKey,
-                'HTTP-Referer' => (string) config('services.openrouter.site_url'),
-                'X-Title' => (string) config('services.openrouter.app_name'),
-            ])->connectTimeout(4)->timeout($live ? 10 : 30)->acceptJson()
-                ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', $payload);
+            $response = Http::withHeaders($route['headers'])
+                ->connectTimeout(4)->timeout($live ? 10 : 30)->acceptJson()
+                ->post($route['url'], $route['payload']);
         } catch (ConnectionException $e) {
-            Log::{$live ? 'warning' : 'error'}('speech-to-text: no answer', ['seconds' => round(microtime(true) - $started, 1), 'error' => $e->getMessage()]);
+            Log::warning('speech-to-text: no answer', ['via' => $route['via'], 'seconds' => round(microtime(true) - $started, 1), 'error' => $e->getMessage()]);
 
             return null;
         }
 
         if ($response->failed()) {
-            Log::error('speech-to-text: request failed', ['status' => $response->status(), 'body' => mb_substr($response->body(), 0, 300)]);
+            Log::warning('speech-to-text: request failed', ['via' => $route['via'], 'status' => $response->status(), 'body' => mb_substr($response->body(), 0, 300)]);
 
             return null;
         }
 
         $text = trim((string) $response->json('choices.0.message.content'));
         Log::info('speech-to-text', [
+            'via' => $route['via'],
+            'model' => $route['payload']['model'],
             'live' => $live,
             'audio_seconds' => round(max(0, strlen($wav) - 44) / 32000, 1),
             'seconds' => round(microtime(true) - $started, 2),
             'usd' => $response->json('usage.cost'),
+            'tokens' => $response->json('usage.total_tokens'),
         ]);
 
         // Models sometimes wrap the answer in quotes despite being told not to.

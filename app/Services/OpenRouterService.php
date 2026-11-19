@@ -1142,6 +1142,7 @@ class OpenRouterService
             // uncapped request makes OpenRouter reserve credit for the full max.
             'max_tokens' => $this->maxTokens(array_sum($spec['counts'] ?? []), $this->passageReserve($spec)),
         ];
+        $payload = $this->withExamReasoning($payload);
 
         // Only attach the PDF parser plugin if a PDF was uploaded.
         if ($documents->contains(fn (Document $d) => $d->isPdf())) {
@@ -1216,6 +1217,7 @@ class OpenRouterService
                 ))),
             ),
         ];
+        $payload = $this->withExamReasoning($payload);
 
         // A reply cut off mid-way (the provider drops one now and then) is asked for once more.
         for ($attempt = 1; ; $attempt++) {
@@ -1806,7 +1808,7 @@ PROMPT;
         $user = json_encode(['solve' => $solve, 'explain' => $explain], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
         $payload = [
-            'model' => config('services.openrouter.model'),
+            'model' => config('services.openrouter.check_model') ?: config('services.openrouter.model'),
             'messages' => [
                 ['role' => 'system', 'content' => $system],
                 ['role' => 'user', 'content' => $user],
@@ -3626,6 +3628,24 @@ PROMPT;
         }
 
         return $parts;
+    }
+
+    /**
+     * The thinking level for writing a test (services.openrouter.exam_reasoning).
+     * Without one each model thinks as much as it likes: Luna's default made a
+     * test take ~45 s instead of ~36 s, and some models ran out of room.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withExamReasoning(array $payload): array
+    {
+        $effort = config('services.openrouter.exam_reasoning');
+        if ($effort && ! isset($payload['reasoning'])) {
+            $payload['reasoning'] = ['effort' => (string) $effort, 'exclude' => true];
+        }
+
+        return $payload;
     }
 
     /** @param  list<string>|null  $kinds  the figure kinds the model may write (figureKinds); null: the full schema */

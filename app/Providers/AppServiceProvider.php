@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Models\User;
 use App\Services\Analytics\ClientResolver;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -12,9 +13,11 @@ use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Events\TokenAuthenticated;
+use Psr\Http\Message\RequestInterface;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -34,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
         $this->registerAnalyticsRateLimit();
         $this->registerRateLimits();
         $this->trackLastSeen();
+        $this->registerModelFallback();
 
         // The confirmation mail, in Azerbaijani. The user's UI language lives
         // in their browser's localStorage, which the server cannot see at
@@ -76,6 +80,33 @@ class AppServiceProvider extends ServiceProvider
      * A whole class shares one school IP, so the quiz limits are per quiz and
      * sized for a full room starting at once.
      */
+    /**
+     * Every OpenRouter call gets a second model to fall back on: when the one
+     * asked for errors, is rate-limited or is down, OpenRouter asks
+     * services.openrouter.fallback_model instead and bills only that answer.
+     * One place rather than a line in each of the fifteen call sites.
+     */
+    private function registerModelFallback(): void
+    {
+        Http::globalRequestMiddleware(function (RequestInterface $request) {
+            $fallback = (string) config('services.openrouter.fallback_model');
+            $base = rtrim((string) config('services.openrouter.base_url'), '/');
+            if ($fallback === '' || $base === '' || ! str_starts_with((string) $request->getUri(), $base.'/chat/completions')) {
+                return $request;
+            }
+
+            $body = json_decode((string) $request->getBody(), true);
+            if (! is_array($body) || empty($body['model']) || isset($body['models']) || $body['model'] === $fallback) {
+                return $request;
+            }
+
+            $body['models'] = [$body['model'], $fallback];
+            $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            return $request->withBody(Utils::streamFor($json))->withHeader('Content-Length', (string) strlen($json));
+        });
+    }
+
     private function registerRateLimits(): void
     {
         $email = fn (Request $request) => mb_strtolower(trim((string) $request->input('email')));
