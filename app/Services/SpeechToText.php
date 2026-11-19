@@ -78,6 +78,10 @@ TXT;
             }
         }
 
+        // Each route's own failure is a warning (one of them may still answer);
+        // production logs errors only, so the teacher-facing failure is one.
+        Log::error('speech-to-text: no route answered', ['routes' => array_column($routes, 'via'), 'live' => $live]);
+
         return null;
     }
 
