@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 #[Fillable([
@@ -261,15 +262,61 @@ class TeacherProfile extends Model
      * Unique URL slug from the user's name; falls back to teacher-{id} when
      * the name transliterates to nothing (e.g. non-Latin scripts).
      */
-    public static function generateSlug(User $user): string
+    public static function generateSlug(User $user, ?int $exceptProfileId = null): string
     {
         $base = Str::slug($user->name) ?: 'teacher-'.$user->id;
 
+        // Taken = another profile's current link, or another profile's old
+        // one (which still redirects there). Our own old links are free.
+        $taken = fn (string $s) => static::where('slug', $s)
+            ->when($exceptProfileId, fn ($q) => $q->whereKeyNot($exceptProfileId))
+            ->exists()
+            || DB::table('teacher_profile_old_slugs')->where('slug', $s)
+                ->when($exceptProfileId, fn ($q) => $q->where('teacher_profile_id', '!=', $exceptProfileId))
+                ->exists();
+
         $slug = $base;
-        for ($i = 2; static::where('slug', $slug)->exists(); $i++) {
+        for ($i = 2; $taken($slug); $i++) {
             $slug = "{$base}-{$i}";
         }
 
         return $slug;
+    }
+
+    /** By current link, or by an old one from before a name change. */
+    public static function findBySlugOrFail(string $slug): self
+    {
+        $profile = static::where('slug', $slug)->first();
+        if ($profile) {
+            return $profile;
+        }
+
+        $id = DB::table('teacher_profile_old_slugs')->where('slug', $slug)->value('teacher_profile_id');
+
+        return static::findOrFail($id ?? 0);
+    }
+
+    /**
+     * After the owner's name changes: the link follows the new name, and the
+     * old link is kept so pages already shared still open (they redirect).
+     */
+    public function syncSlugToName(User $user): void
+    {
+        $new = static::generateSlug($user, $this->id);
+        if ($new === $this->slug) {
+            return;
+        }
+
+        DB::transaction(function () use ($new) {
+            DB::table('teacher_profile_old_slugs')->where('slug', $new)->delete();
+            DB::table('teacher_profile_old_slugs')->insertOrIgnore([
+                'teacher_profile_id' => $this->id,
+                'slug' => $this->slug,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $this->slug = $new;
+            $this->save();
+        });
     }
 }

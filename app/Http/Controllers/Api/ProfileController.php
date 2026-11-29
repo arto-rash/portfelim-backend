@@ -32,7 +32,14 @@ class ProfileController extends Controller
             $user->password = $data['password'];
         }
 
+        $nameChanged = $user->isDirty('name');
         $user->save();
+
+        // The public link is made from the name; it follows the new one and
+        // the old link keeps redirecting.
+        if ($nameChanged) {
+            $user->teacherProfile?->syncSlugToName($user);
+        }
 
         return response()->json($request->user()->fresh());
     }

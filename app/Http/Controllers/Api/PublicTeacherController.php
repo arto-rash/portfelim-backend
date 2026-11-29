@@ -160,7 +160,7 @@ class PublicTeacherController extends Controller
     {
         // Avatars skip the is_public check: <img> tags can't send a bearer
         // token, so an owner previewing an unpublished profile needs this.
-        $profile = TeacherProfile::where('slug', $slug)->firstOrFail();
+        $profile = TeacherProfile::findBySlugOrFail($slug);
 
         abort_unless($profile->avatar_path && Storage::disk('local')->exists($profile->avatar_path), 404);
 
@@ -341,7 +341,7 @@ class PublicTeacherController extends Controller
     /** Profile by slug — 404 unless published or viewed by its owner. */
     private function visibleProfile(string $slug): TeacherProfile
     {
-        $profile = TeacherProfile::where('slug', $slug)->firstOrFail();
+        $profile = TeacherProfile::findBySlugOrFail($slug);
 
         $owner = auth('sanctum')->user();
         $suspended = $profile->user?->isDeactivated() ?? false;
