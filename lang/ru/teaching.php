@@ -13,6 +13,7 @@ return [
         'kimya' => 'Химия',
         'biologiya' => 'Биология',
         'informatika' => 'Информатика',
+        'data-analitika' => 'Аналитика данных',
         'azerbaycan-dili' => 'Азербайджанский язык',
         'ingilis-dili' => 'Английский язык',
         'rus-dili' => 'Русский язык',

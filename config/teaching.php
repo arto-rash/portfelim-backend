@@ -31,6 +31,7 @@ return [
         'kimya',
         'biologiya',
         'informatika',
+        'data-analitika',
         'azerbaycan-dili',
         'ingilis-dili',
         'rus-dili',
