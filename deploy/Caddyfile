@@ -77,3 +77,10 @@ hug.46-224-126-66.sslip.io {
 	encode zstd gzip
 	reverse_proxy hug-api:8000
 }
+
+# Seyf (FireWall 26 hackathon, C2; /opt/seyf on this box). Its own Caddy joins portfelim_default
+# as `seyf-edge` and serves the five origins over HTTP; TLS ends here. No encode: the store origin
+# carries presigned uploads and downloads. If that stack is down, only these hosts return 502.
+seyf.46-224-126-66.sslip.io, auth.seyf.46-224-126-66.sslip.io, s3.seyf.46-224-126-66.sslip.io, view.seyf.46-224-126-66.sslip.io, mail.seyf.46-224-126-66.sslip.io {
+	reverse_proxy seyf-edge:80
+}
